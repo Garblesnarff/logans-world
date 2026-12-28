@@ -1,1 +1,5 @@
-{"name":"@logans-world/simulation","private":true}
+{
+  "name": "@logans-world/simulation",
+  "private": true,
+  "exports": "./src/index.ts"
+}

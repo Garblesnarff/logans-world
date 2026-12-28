@@ -1,1 +1,7 @@
-{"name":"@logans-world/web","private":true}
+{
+  "name": "@logans-world/web",
+  "private": true,
+  "dependencies": {
+    "@logans-world/simulation": "workspace:*"
+  }
+}

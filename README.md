@@ -10,3 +10,15 @@ A browser-first cooperative action RPG. Explore a world based on Logan's drawing
 - docs — design decisions
 
 Initial scaffold only. The first playtest should cover two-player movement, free camera rotation, zoom and locked views. Art direction is pending Logan's choice.
+
+## Development
+
+Use Bun 1.4.4 from the repository root.
+
+- `bun install --frozen-lockfile` installs all workspaces.
+- `bun run check` type-checks sources, runs tests and builds the browser module in dist/.
+
+The web workspace imports the simulation directly. Keep game rules free of browser APIs.
+This scaffold has no playable screen or development server yet.
+
+[Design direction](docs/design.md)

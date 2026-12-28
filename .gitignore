@@ -2,3 +2,12 @@ node_modules/
 dist/
 .env*
 .DS_Store
+coverage/
+*.mp4
+*.mov
+*.zip
+Original.jpg
+MapView.png
+*Original-map*
+*Original map*
+private/

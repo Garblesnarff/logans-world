@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>Windfall Meadow preview</title>
+    <style>
+      body { margin: 0; background: #132f34; color: #fff8dc; font: 600 13px system-ui; overflow: hidden; }
+      canvas { display: block; width: 100vw; height: 100dvh; image-rendering: pixelated; touch-action: none; cursor: grab; }
+      canvas.gray { filter: grayscale(1); }
+      #bar { position: fixed; left: 10px; right: 10px; bottom: 10px; display: flex; flex-wrap: wrap; gap: 6px; }
+      #bar fieldset { border: 0; margin: 0; padding: 5px 8px; border-radius: 8px; background: #12293ae8; display: flex; gap: 4px; align-items: center; }
+      legend { float: left; margin-right: 6px; opacity: 0.7; font-size: 11px; }
+      button { font: inherit; color: inherit; background: #2b4a5c; border: 0; border-radius: 6px; padding: 5px 9px; cursor: pointer; }
+      button[aria-pressed="true"] { background: #ffd37a; color: #2a1c10; }
+      #stats { position: fixed; top: 10px; left: 10px; padding: 7px 11px; border-radius: 8px; background: #12293ae8; white-space: pre; }
+      #casting { display: none; }
+    </style>
+  </head>
+  <body>
+    <canvas></canvas>
+    <div id="casting"></div>
+    <div id="stats">Loading</div>
+    <div id="bar"></div>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>

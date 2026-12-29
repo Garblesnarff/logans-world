@@ -1,5 +1,5 @@
 // Renders the evidence frames. captures.py runs this and assembles the sheets and the film.
-//   node capture.mjs OUT_DIR [film FROM TO | stills | way]
+//   node capture.mjs OUT_DIR [film FROM TO | route | stills | way]
 import { writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { open } from "./browser.mjs";
@@ -26,6 +26,10 @@ try {
     await stage({});
     for (let f = +process.argv[4]; f < +process.argv[5]; f++) // 20 frames a second
       save(`film-${String(f).padStart(4, "0")}.png`, await b.page.evaluate((s) => { stage.show(Math.round(s * 60)); stage.draw(lib.showCamera(s), { size: [640, 360] }); return renderer.domElement.toDataURL(); }, f / 20));
+  } else if (job === "route") { // the 20-second route of the speed test at the small size, 10 frames a second
+    await stage({});
+    for (let f = 0; f < 200; f++)
+      save(`route-${String(f).padStart(4, "0")}.png`, await b.page.evaluate((s) => { stage.show(Math.round(s * 60)); stage.draw(lib.showCamera(s), { size: [480, 270] }); return renderer.domElement.toDataURL(); }, 8 + f / 10));
   } else if (job === "way") {
     for (const way of ["down", "up"]) { await stage({ way }); for (const [n, view] of [["low", low], ["orbit", orbit(0.75, 0.5, 21)]]) save(`way-${way}-${n}.png`, await shot([inside, 7.2, view])); }
   } else {

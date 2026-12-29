@@ -12,7 +12,7 @@ from sheets import OUT, label, sheet
 here, raw = Path(__file__).resolve().parent, Path(sys.argv[1])
 raw.mkdir(parents=True, exist_ok=True)
 LENGTH, PARTS = 47 * 20, 3
-jobs = [["stills"], ["way"]] + [["film", str(LENGTH * i // PARTS), str(LENGTH * (i + 1) // PARTS)] for i in range(PARTS)]
+jobs = [["stills"], ["way"], ["route"]] + [["film", str(LENGTH * i // PARTS), str(LENGTH * (i + 1) // PARTS)] for i in range(PARTS)]
 if "--reuse" not in sys.argv:
     runs = [subprocess.Popen(["node", "--no-warnings", here / "capture.mjs", raw, *j]) for j in jobs]
     assert not any([r.wait() for r in runs])
@@ -40,6 +40,9 @@ if "--before" in sys.argv:
     sheet([pair("through", "through", "Before: nothing waits beyond", "After: a giant curl waits"), pair("arrival", "arrival", "Before: a dark hole, no goal", "After: a lit road, a landmark"), pair("bridgeHigh", "bridgeHigh", "Before: the roll hides the way", "After: a wide window, dressed edges")], "revision.webp", quality=82)
 frames = str(raw / "film-%04d.png")
 subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", "20", "-i", frames, "-vf", "format=yuv420p", "-c:v", "libx264", "-preset", "slow", "-crf", "28", "-movflags", "+faststart", OUT / "walkthrough.mp4"], check=True)
+part = lambda k, x: f"scale=iw*{k}:ih*{k}:flags=neighbor,crop=638:720:(iw-638)/2+{x}:(ih-720)/2"
+subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", "20", "-start_number", "160", "-t", "20", "-i", frames, "-framerate", "10", "-i", str(raw / "route-%04d.png"),
+                "-filter_complex", f"[0]fps=10,{part(3, 0)},pad=642:720:0:0:white[a];[1]{part(4, 0)}[b];[a][b]hstack,format=yuv420p", "-frames:v", "200", "-c:v", "libx264", "-preset", "slow", "-crf", "31", "-movflags", "+faststart", OUT / "resolution.mp4"], check=True)
 clip = [Image.open(raw / f"film-{i:04d}.png").convert("RGB").resize((480, 270), Image.BOX) for i in range(48, 208, 4)]
 clip[0].save(OUT / "opening.webp", save_all=True, append_images=clip[1:], duration=100, loop=0, quality=45, method=4)
 for p in sorted(OUT.iterdir()):

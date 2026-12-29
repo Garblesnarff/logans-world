@@ -72,7 +72,7 @@ def place(way="down"):
             y = P.height(mid.z)
             if which == 0:  # plain slate round the far bank, set below the ramp
                 k = r.choice("ab")
-                inner = .55 if abs(mid.x) < 2.6 and mid.z < -14 else -.16  # stone in front of the skirt, but clear of the well road
+                inner = 1.1 if abs(mid.x) < 1.2 and mid.z < -14 else -.16  # stone in front of the skirt, but clear of the well road
                 y = min(P.height(mid.z - .95), P.height(mid.z + .95)) - .05
             put(f"{name}-cliff-{k}", "cliff-" + ("deep-" if which == 0 else "") + k, mid.x - math.sin(yaw) * inner, y - .012, mid.z - math.cos(yaw) * inner, yaw)
             if r.random() < .8:
@@ -186,7 +186,7 @@ def main():
                             "pivot": "world origin" if m.name in ("ground", "great-ribbon") else "base centre" if m.name in used else "joint or block centre"}
                    for n, g in (("gate", gate), ("land", land), ("life", life)) for m in g},
         "sockets": {"start1": [-.8, 0, 9.4], "start2": [.8, 0, 9.0], "threshold": [0, 0, 0], "bridgeEnd": [0, 0, P.END], "balcony": [0, P.LOW, -14.2], "farEye": [round(v, 3) for v in next(m for m in land if m.name == "great-curl").eye + V((0, 1.7, -37.5))], "wellEye": [0, round(batches[[b["id"] for b in batches].index("well-eye")]["transforms"][1], 3), -22.9]},
-        "walk": {"note": "Half width by z, sampled from gate.js halfWidth(). Height is linear between the points.", "line": [[z, P.height(z)] for z in (11.2, 0, P.END, P.RAMP[0], P.RAMP[1], -15.6)], "south": 11.2, "north": -15.6, "lane": 1.2},
+        "walk": {"note": "line holds [z, height], linear between points. Width comes from halfWidth(z) in gate.js.", "line": [[z, P.height(z)] for z in (11.2, 0, P.END, P.RAMP[0], P.RAMP[1], -15.6)], "south": 11.2, "north": -15.6, "lane": 1.2},
         "collision": [{"id": "gate-near", "when": "not passable", "min": [-2.2, 0, .1], "max": [2.2, 4, .75]}, {"id": "gate-far", "when": "not passable", "min": [-2.2, 0, round(P.END - 1, 3)], "max": [2.2, 4, P.END]}],
         "sprays": sprays, "ferns": ferns, "batches": batches,
     }

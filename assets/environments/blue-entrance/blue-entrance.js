@@ -33,6 +33,7 @@ export async function createBlueEntrance(T, GLTFLoader, options = {}) {
   const u = {
     uTime: { value: 0 }, uWind: { value: reducedMotion ? 0 : 1 }, uInside: { value: 0 }, uGhost: { value: 0 },
     uHero: { value: [new T.Vector3(0, -99, 0), new T.Vector3(0, -99, 0)] }, uCut: { value: 1 }, uWide: { value: 0 },
+    uEye: { value: new T.Vector3() }, uGlow: { value: 0 },
     uDay: { value: new T.Color(0xa9d3e6) },
   };
 
@@ -63,7 +64,7 @@ vAt = (modelMatrix * vec4(transformed, 1.)).xyz;
       if (wind) s.fragmentShader = s.fragmentShader.replace("#include <normal_fragment_begin>", "vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;");
       s.fragmentShader = s.fragmentShader
         .replace("#include <common>", `#include <common>
-uniform float uTime, uInside, uGhost, uCut, uWide; uniform vec3 uHero[2], uDay; varying vec3 vAt;${NOISE}${BAYER}`)
+uniform float uTime, uInside, uGhost, uCut, uWide, uGlow; uniform vec3 uHero[2], uDay, uEye; varying vec3 vAt;${NOISE}${BAYER}`)
         .replace("#include <color_fragment>", `#include <color_fragment>
 ${ghost ? "if (uGhost > beBayer(gl_FragCoord.xy)) discard;" : ""}
 ${cut ? `if (vAt.y > cameraPosition.y - 1. && uCut * (1. - smoothstep(1.6, 3., distance(vAt, cameraPosition))) > beBayer(gl_FragCoord.xy)) discard; // stone at the lens dissolves
@@ -74,6 +75,11 @@ for (int i = 0; i < 2; i++) { // open a dithered window where stone stands betwe
     if (uCut * (1. - smoothstep(mix(1.05, 1.9, uWide), mix(1.55, 2.9, uWide), r)) * 1.02 > beBayer(gl_FragCoord.xy)) discard; } }` : ""}
 ${shade ? `{ vec2 p = floor(vAt.xz * 8.) / 8.; float c = beNoise(p * .16 + uTime * vec2(-.02, .035)) * .7 + beNoise(p * .45 + 4. + uTime * .02) * .3;
   float k = floor(smoothstep(.5, .63, c) * 3. + .5) / 3.; diffuseColor.rgb *= mix(vec3(1.), vec3(.74, .82, .95), k); }` : ""}`)
+        .replace("#include <opaque_fragment>", `${haze || wind ? "" : `{ // the golden eye lights the stone round it
+  vec3 l = uEye - vAt; float d = length(l), near = 1. / (1. + d * d * .07) + 1.4 * (1. - smoothstep(.75, 1.15, d));
+  float k = uGlow * near * (.25 + .75 * max(0., dot(normal, normalize((viewMatrix * vec4(l, 0.)).xyz))));
+  outgoingLight += diffuseColor.rgb * vec3(1., .66, .27) * floor(k * 10. + beBayer(gl_FragCoord.xy)) / 10.; }`}
+#include <opaque_fragment>`)
         .replace("#include <fog_fragment>", `{ // the way out stays in daylight
   float out_ = smoothstep(-.1, .75, normalize(vAt - cameraPosition).z) * uInside;
   gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(fogColor, uDay, out_), ${haze ? "max(.44 * smoothstep(9., 27., vFogDepth), " : "("}1. - exp(-fogDensity * fogDensity * vFogDepth * vFogDepth))); }
@@ -288,6 +294,7 @@ void main(){
     }
     const h = hub(p);
     eye.position.set(0, h.y, h.z);
+    u.uEye.value.set(0, h.y, h.z + 1); u.uGlow.value = (0.25 * p.fern + 1.5 * p.stretch) * (1 - 0.35 * p.deck) * (1 - (p.ghost ?? 0));
     eye.rotation.z = p.twist * 3 + p.flare * Math.PI * 1.5;
     for (const { j, mesh } of decks) {
       for (let k = 0; k < mesh.count; k++) { const s = slab(k * 2 + j, p.deck); mesh.setMatrixAt(k, m4.makeTranslation(0, s.y, s.z)); }

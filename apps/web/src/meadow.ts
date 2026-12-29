@@ -223,7 +223,8 @@ export function meadow(scene: T.Scene) {
   boss.rotation.y = Math.PI;
   new GLTFLoader().load(
     new URL("../../../assets/models/tree/tree.glb", import.meta.url).href,
-    ({ scene: model }) => {
+    ({ scene: model, animations }) => {
+      boss.userData.clips = animations;
       model.traverse((m) => {
         m.castShadow = true;
         m.receiveShadow = true;

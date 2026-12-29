@@ -8,3 +8,10 @@ export {
   SWEEP_RECOVERY_START,
 } from "./sweep";
 export { DODGE_DURATION_TICKS } from "./movement";
+export { createCaster, stepCaster, casterConfig } from "./caster";
+export {
+  createProjectiles,
+  stepProjectiles,
+  extractCasterReleases,
+  projectileConfig,
+} from "./projectile";

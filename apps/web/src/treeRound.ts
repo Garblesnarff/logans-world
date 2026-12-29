@@ -1,0 +1,51 @@
+import {
+  createCaster,
+  stepCaster,
+  createProjectiles,
+  stepProjectiles,
+  extractCasterReleases,
+  type Player,
+} from "@logans-world/simulation";
+import { tree } from "./arena";
+export function treeRound() {
+  let caster = createCaster(tree.x, tree.z),
+    shots = createProjectiles(),
+    lostAge = -1,
+    impactAge = -1;
+  let outcomes = ["", ""];
+  return {
+    get frame() {
+      return {
+        caster,
+        bolt: shots.projectiles[0],
+        lostAge,
+        impactAge,
+        outcomes,
+      };
+    },
+    step(players: Player[]) {
+      const next = stepCaster(caster, players);
+      caster = next.caster;
+      if (!caster.age) {
+        lostAge = impactAge = -1;
+        outcomes = ["", ""];
+      }
+      if (caster.aim.lost && lostAge < 0) lostAge = caster.age;
+      const result = stepProjectiles(
+        shots,
+        players,
+        extractCasterReleases(next.events),
+      );
+      shots = result.state;
+      for (const ev of result.events) {
+        if (ev.type === "impact") {
+          impactAge = caster.age;
+          outcomes = ["Safe", "Safe"];
+        }
+      }
+      for (const ev of result.events)
+        if (ev.type !== "impact")
+          outcomes[ev.slot - 1] = ev.type === "hit" ? "Hit" : "Dodged";
+    },
+  };
+}

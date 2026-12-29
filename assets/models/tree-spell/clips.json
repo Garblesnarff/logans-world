@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "sampleRate": 60,
+  "bolt": {
+    "file": "bolt.glb",
+    "forward": [
+      0,
+      0,
+      -1
+    ],
+    "origin": "centre of the bright core",
+    "clips": {
+      "Fly": {
+        "duration": 0.4,
+        "loop": true
+      }
+    }
+  },
+  "impact": {
+    "file": "impact.glb",
+    "up": [
+      0,
+      1,
+      0
+    ],
+    "origin": "contact point on the ground",
+    "clips": {
+      "Burst": {
+        "duration": 0.5,
+        "loop": false,
+        "brightUntil": 0.2,
+        "peakAt": 0.06
+      }
+    }
+  }
+}

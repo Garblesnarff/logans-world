@@ -3,6 +3,9 @@ import {
   stepTraining,
   type Training,
 } from "@logans-world/simulation";
+import { treeView } from "./treeView";
+import { treeRound } from "./treeRound";
+import { tree } from "./arena";
 import { trainer } from "./trainer";
 import * as T from "three";
 import { createSession, stepMovement, TICKS_PER_SECOND } from "./index";
@@ -23,6 +26,16 @@ scene.traverse((node) => {
   if (node instanceof T.Light) node.layers.enable(1);
 });
 const drawTrainer = trainer(scene);
+const tags = document.querySelectorAll<HTMLElement>(".runner");
+const drawTree = treeView(scene, boss);
+let game: ReturnType<typeof treeRound> | null = null;
+const treeButton = document.querySelector<HTMLButtonElement>("#tree-drill")!;
+function toggleTree() {
+  round = null;
+  game = game ? null : treeRound();
+  reset();
+}
+treeButton.onclick = toggleTree;
 let round: Training | null = null;
 let inspect = false;
 const controls = new Controls();
@@ -51,6 +64,14 @@ window.addEventListener("resize", resize);
 function reset() {
   round = round ? createTraining() : null;
   state = round?.world ?? createSession();
+  if (game) {
+    game = treeRound();
+    state.players.forEach((p, i) => {
+      p.x = i ? 2 : -2;
+      p.z = tree.z + 1.6;
+    });
+  }
+  treeButton.textContent = game ? "Exit · B" : "Tree · B";
   prev = state;
   controls.reset();
   controls.clear();
@@ -60,6 +81,7 @@ function reset() {
   });
 }
 function toggleDrill() {
+  game = null;
   round = round ? null : createTraining();
   reset();
   canvas.focus();
@@ -67,6 +89,7 @@ function toggleDrill() {
 document.querySelector("#start")!.addEventListener("click", toggleDrill);
 window.addEventListener("keydown", (e) => {
   if (modal.open || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.code === "KeyB") toggleTree();
   if (e.code === "KeyT") toggleDrill();
   if (e.code === "F3") {
     e.preventDefault();
@@ -124,11 +147,13 @@ function step(pads: readonly (Gamepad | null)[]) {
       p.dodgeTicks,
     );
   });
+  game?.step(state.players);
   if (round) round = stepTraining(round, state);
 }
 const ray = new T.Raycaster();
 const aim = new T.Vector3();
 function draw(t: number) {
+  drawTree(game);
   drawTrainer(round, inspect);
   if (round?.finished) t = 1;
   const positions = state.players.map((p, i) => {
@@ -197,6 +222,26 @@ function draw(t: number) {
     "</span>";
   if (playerLabel.innerHTML !== label) playerLabel.innerHTML = label;
 
+  if (game) {
+    const heads = positions.map((v) =>
+      v
+        .clone()
+        .add(new T.Vector3(0, 1.8, 0))
+        .project(camera),
+    );
+    const dx = ((heads[1].x - heads[0].x) * innerWidth) / 2;
+    const dy = ((heads[1].y - heads[0].y) * innerHeight) / 2;
+    tags.forEach((tag, i) => {
+      tag.hidden = Math.abs(dx) > 100 || Math.abs(dy) > 90;
+      const side = (dx < 0 ? -1 : 1) * (i ? 1 : -1);
+      const x =
+        ((heads[i].x + 1) * innerWidth) / 2 +
+        side * Math.max(0, (52 - Math.abs(dx)) / 2);
+      tag.style.left = Math.max(22, Math.min(innerWidth - 22, x)) + "px";
+      tag.style.top =
+        Math.max(28, ((1 - heads[i].y) * innerHeight) / 2 - 6) + "px";
+    });
+  } else tags.forEach((tag) => (tag.hidden = true));
   renderer.render(scene, camera);
 
   renderer.autoClear = false;
@@ -210,6 +255,7 @@ function draw(t: number) {
   renderer.autoClear = true;
   if (debug) {
     canvas.dataset.frame = JSON.stringify({
+      casting: game?.frame,
       tick: state.tick,
       training: round && {
         health: round.health,

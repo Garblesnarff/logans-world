@@ -21,7 +21,7 @@ import {
 
 const DEG = Math.PI / 180;
 
-type Player = { x: number; z: number };
+type Player = { x: number; z: number; y?: number };
 
 function solve(overrides: Partial<SolveCameraInput> = {}) {
   return solveCamera({
@@ -88,7 +88,8 @@ function expectFramed(
   const aspect = input.aspect ?? 16 / 9;
   const { eye, target } = solve({ ...input, players });
   for (const player of players) {
-    for (const y of [0, PLAYER_HEIGHT_M]) {
+    const footY = player.y ?? 0;
+    for (const y of [footY, footY + PLAYER_HEIGHT_M]) {
       const { depth, ndcX, ndcY } = project(
         { x: player.x, y, z: player.z },
         eye,
@@ -119,6 +120,260 @@ test("target is the players' midpoint at mid-height", () => {
   expect(target.z).toBeCloseTo(-1, 12);
   expect(target.y).toBeCloseTo(TARGET_HEIGHT_M, 12);
   expect(TARGET_HEIGHT_M).toBeCloseTo(0.85, 12);
+});
+
+test("a player raised 1.5 m still frames at close range and low pitch", () => {
+  // Regression case from issue #14: with elevation ignored, the
+  // raised player's head (y = 3.2 m) projects near NDC y = +1.081,
+  // off the top of the screen. Elevation-aware framing must keep
+  // both players' feet and heads within |NDC| <= 0.88.
+  const players = [
+    { x: -1, z: 0 },
+    { x: 1, z: 0, y: 1.5 },
+  ];
+  const { eye, target } = expectFramed(players, {
+    yaw: 0,
+    pitch: 10 * DEG,
+    distance: 5,
+    aspect: 16 / 9,
+    mode: "free",
+  });
+  // XZ midpoint is preserved; the vertical target sits at the mean
+  // foot elevation plus mid-height: (0 + 1.5) / 2 + 0.85 = 1.6 m.
+  expect(target.x).toBeCloseTo(0, 12);
+  expect(target.z).toBeCloseTo(0, 12);
+  expect(target.y).toBeCloseTo(1.6, 12);
+  // The raised target centres the raised head and the low feet, so
+  // the requested 5 m already frames both: no pull-back needed, the
+  // eye simply sits higher than it would on flat ground.
+  expect(eyeDistance(eye, target)).toBeCloseTo(5, 12);
+  expect(eye.y).toBeCloseTo(1.6 + 5 * Math.sin(10 * DEG), 12);
+});
+
+test("elevation frames at both locks, portrait and landscape", () => {
+  const layouts: Player[][] = [
+    [
+      { x: -1, z: 0 },
+      { x: 1, z: 0, y: 1.5 },
+    ],
+    [
+      { x: -6, z: 0, y: 0 },
+      { x: 6, z: 0, y: 3 },
+    ],
+    [
+      { x: 0, z: -6, y: 2.5 },
+      { x: 0, z: 6, y: -0.5 },
+    ],
+  ];
+  for (const players of layouts) {
+    for (const mode of ["low", "high"] as CameraMode[]) {
+      for (const aspect of [9 / 16, 16 / 9]) {
+        expectFramed(players, { mode, aspect, distance: 1 });
+      }
+    }
+  }
+});
+
+test("negative elevations frame and pull the target down", () => {
+  const bothLow = [
+    { x: -3, z: 0, y: -4 },
+    { x: 3, z: 0, y: -4 },
+  ];
+  for (const mode of ["free", "low", "high"] as CameraMode[]) {
+    for (const aspect of [9 / 16, 16 / 9]) {
+      const { target } = expectFramed(bothLow, { mode, aspect, distance: 1 });
+      expect(target.y).toBeCloseTo(-4 + TARGET_HEIGHT_M, 12);
+    }
+  }
+  // One in a dip, one on a rise: mean elevation 0, flat target height.
+  const mixed = [
+    { x: -3, z: 0, y: -1.5 },
+    { x: 3, z: 0, y: 1.5 },
+  ];
+  const { target } = expectFramed(mixed, { mode: "low", aspect: 9 / 16 });
+  expect(target.y).toBeCloseTo(TARGET_HEIGHT_M, 12);
+});
+
+test("swapping the players solves identically, elevation included", () => {
+  const players = [
+    { x: -4, z: 1, y: 2 },
+    { x: 5, z: -2, y: -1 },
+  ];
+  const swapped = [players[1], players[0]];
+  for (const mode of ["free", "low", "high"] as CameraMode[]) {
+    for (const aspect of [9 / 16, 16 / 9]) {
+      expect(solve({ players: swapped, mode, aspect })).toEqual(
+        solve({ players, mode, aspect }),
+      );
+    }
+  }
+});
+
+test("raising both players translates the camera up unchanged", () => {
+  const flat = [
+    { x: -4, z: 1 },
+    { x: 4, z: -1 },
+  ];
+  for (const lift of [3, -2]) {
+    const raised = flat.map((p) => ({ ...p, y: lift }));
+    for (const mode of ["free", "low", "high"] as CameraMode[]) {
+      const before = solve({ players: flat, mode });
+      const after = solve({ players: raised, mode });
+      expect(after.target.y - before.target.y).toBeCloseTo(lift, 12);
+      expect(after.eye.y - before.eye.y).toBeCloseTo(lift, 12);
+      expect(after.eye.x).toBeCloseTo(before.eye.x, 12);
+      expect(after.eye.z).toBeCloseTo(before.eye.z, 12);
+    }
+  }
+});
+
+test("flat results are preserved and explicit y = 0 matches omitted", () => {
+  const players = [
+    { x: -1, z: 0 },
+    { x: 1, z: 0 },
+  ];
+  const pinned = solve({ players, yaw: 0.7, pitch: 0.61, distance: 12 });
+  // Exact eye from the original flat-ground solver (issue #4).
+  expect(pinned.eye.x).toBeCloseTo(6.336381004864469, 12);
+  expect(pinned.eye.y).toBeCloseTo(7.724409521205775, 12);
+  expect(pinned.eye.z).toBeCloseTo(7.522816593267984, 12);
+  expect(pinned.target).toEqual({ x: 0, y: TARGET_HEIGHT_M, z: 0 });
+
+  const explicit = solve({
+    players: players.map((p) => ({ ...p, y: 0 })),
+    yaw: 0.7,
+    pitch: 0.61,
+    distance: 12,
+  });
+  expect(explicit).toEqual(pinned);
+
+  // A non-finite elevation is treated as flat ground, not NaN.
+  const nanY = solve({
+    players: [
+      { x: -1, z: 0, y: Number.NaN },
+      { x: 1, z: 0 },
+    ],
+    yaw: 0.7,
+    pitch: 0.61,
+    distance: 12,
+  });
+  expect(nanY).toEqual(pinned);
+});
+
+/**
+ * Pixel-space readability metrics for a flat, side-by-side pair in a
+ * locked view. Projected height is the on-screen length in pixels of
+ * the smaller player's feet-to-head segment; edge clearance is the
+ * smallest distance in pixels from any feet/head point to any
+ * viewport edge. Internal render resolution is the viewport here:
+ * these are the pixels Logan actually gets before upscale.
+ */
+function pixelMetrics(
+  width: number,
+  height: number,
+  separation: number,
+  mode: CameraMode,
+) {
+  const players = [
+    { x: -separation / 2, z: 0 },
+    { x: separation / 2, z: 0 },
+  ];
+  const { eye, target } = solve({ players, mode, aspect: width / height });
+  let minHeightPx = Infinity;
+  let minClearancePx = Infinity;
+  for (const player of players) {
+    const points = [0, PLAYER_HEIGHT_M].map((y) => {
+      const { ndcX, ndcY } = project(
+        { x: player.x, y, z: player.z },
+        eye,
+        target,
+        width / height,
+      );
+      return { px: ((ndcX + 1) / 2) * width, py: ((1 - ndcY) / 2) * height };
+    });
+    minHeightPx = Math.min(
+      minHeightPx,
+      Math.hypot(points[1].px - points[0].px, points[1].py - points[0].py),
+    );
+    for (const { px, py } of points) {
+      minClearancePx = Math.min(minClearancePx, px, width - px, py, height - py);
+    }
+  }
+  return { minHeightPx, minClearancePx };
+}
+
+test("pixel readability at 640x360 and 360x640 is pinned for Codex", () => {
+  // [width, height, mode, separation m, min projected height px,
+  //  min edge clearance px]. Pinned so a limits change that makes
+  // players smaller on screen is a deliberate, reviewed change.
+  // Framing-limited rows clear exactly 6% of the viewport width at
+  // the side edges: 38.4 px at 640 wide, 21.6 px at 360 wide.
+  const table: [number, number, CameraMode, number, number, number][] = [
+    [640, 360, "low", 2, 68.6, 144.6],
+    [640, 360, "low", 10, 70.0, 98.4],
+    [640, 360, "low", 20, 45.5, 38.4],
+    [640, 360, "high", 2, 27.1, 165.9],
+    [640, 360, "high", 10, 30.3, 165.9],
+    [640, 360, "high", 20, 36.9, 38.4],
+    [360, 640, "low", 2, 122.0, 101.2],
+    [360, 640, "low", 10, 50.1, 21.6],
+    [360, 640, "low", 20, 25.2, 21.6],
+    [360, 640, "high", 2, 48.2, 128.4],
+    [360, 640, "high", 10, 31.4, 21.6],
+    [360, 640, "high", 20, 16.0, 21.6],
+  ];
+  for (const [width, height, mode, separation, heightPx, clearancePx] of table) {
+    const metrics = pixelMetrics(width, height, separation, mode);
+    expect(metrics.minHeightPx).toBeCloseTo(heightPx, 0);
+    expect(metrics.minClearancePx).toBeCloseTo(clearancePx, 0);
+    // The 0.88 NDC limit guarantees at least 6% of the smaller
+    // viewport dimension clear at every edge: 21.6 px here.
+    expect(metrics.minClearancePx).toBeGreaterThanOrEqual(21.6 - 1e-6);
+  }
+
+  // Flagged for Codex, not fixed by cropping: at 20 m separation in
+  // portrait the framed players are tiny sprites (under 32 px tall
+  // internally), and the high view foreshortens players to 27 px
+  // even at 2 m separation in landscape. The solver keeps both
+  // players on screen regardless; arena separation limits or a
+  // higher internal resolution are the readability levers.
+  expect(pixelMetrics(360, 640, 20, "high").minHeightPx).toBeLessThan(32);
+  expect(pixelMetrics(360, 640, 20, "low").minHeightPx).toBeLessThan(32);
+  expect(pixelMetrics(640, 360, 2, "high").minHeightPx).toBeLessThan(32);
+});
+
+test("climbing a slope glides without quantization steps", () => {
+  // Fractional elevations are preserved at full precision: the
+  // camera never snaps world coordinates to a pixel grid.
+  const fractional = solve({
+    players: [
+      { x: -1, z: 0, y: 0.123456789 },
+      { x: 1, z: 0 },
+    ],
+    mode: "low",
+  });
+  expect(fractional.target.y).toBeCloseTo(0.123456789 / 2 + TARGET_HEIGHT_M, 12);
+
+  // One player climbs 0 to 3 m in 0.1 m steps in the locked low
+  // view, portrait: the eye moves proportionally each step, never
+  // by a discontinuous jump, and framing holds throughout.
+  let previous: Vec3 | undefined;
+  for (let y = 0; y <= 3.0001; y += 0.1) {
+    const players = [
+      { x: -5, z: 0 },
+      { x: 5, z: 0, y },
+    ];
+    const { eye } = expectFramed(players, { mode: "low", aspect: 9 / 16 });
+    if (previous) {
+      const step = Math.hypot(
+        eye.x - previous.x,
+        eye.y - previous.y,
+        eye.z - previous.z,
+      );
+      expect(step).toBeLessThan(0.5);
+    }
+    previous = eye;
+  }
 });
 
 test("yaw 0 looks toward -Z and positive yaw puts the eye toward +X", () => {
@@ -208,6 +463,19 @@ test("feet and heads fit with margin across a sweep of requests", () => {
     [
       { x: 40, z: -25 },
       { x: 44, z: -21 },
+    ],
+    // Slopes: one player raised, one lowered, both raised.
+    [
+      { x: -8, z: 0, y: 0 },
+      { x: 8, z: 0, y: 3 },
+    ],
+    [
+      { x: 0, z: -8, y: 2 },
+      { x: 0, z: 8, y: -1 },
+    ],
+    [
+      { x: -2, z: -2, y: 4 },
+      { x: 2, z: 2, y: 4 },
     ],
   ];
   for (const players of layouts) {

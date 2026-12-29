@@ -1,6 +1,6 @@
 # Two adventurers
 
-Two reversible studies in Logan's pixelated 3D direction, each with Idle, Walk and Dodge clips. No final names, identities or classes.
+Two reversible studies in Logan's pixelated 3D direction, each with Idle, Walk, Dodge and Shoot clips. No final names, identities or classes.
 
 ![Front](previews/front.png)
 ![Rear](previews/rear.png)
@@ -22,8 +22,10 @@ More previews: [three-quarter and side](previews/turn.png), [grayscale on grass 
 | Idle, loop | ![](previews/idle-1.gif) 2.0 s. Proud breathing, chin lift, cape sway. | ![](previews/idle-2.gif) 3.0 s. Checks both flanks, hand on the clasp. |
 | Walk, loop | ![](previews/walk-1.gif) 0.5 s, 2.0 m per loop. Big stomps, wide arm swing, flying cape. | ![](previews/walk-2.gif) 0.4 s, 1.6 m per loop. Hunched scurry, small arm swing. |
 | Dodge, once | 0.3 s. Low shoulder barge, pauldron first. | 0.3 s. One full turn on the right foot. |
+| Shoot, once | 0.5 s. Windmill throw with the pauldron arm and a big step. | 0.5 s. Flat side-arm throw. The other hand keeps the clasp. |
 
 ![Dodge at full speed, then at quarter speed](previews/dodge.gif)
+![Shoot at full speed, then at quarter speed](previews/shoot.gif)
 
 `clips.json` holds the durations, loop flags, authored speed and planted-foot times. The clips have one key per 1/60 s with linear interpolation. All motion is in place: no channel targets the root node. The marks in the walk loops move at 4 m/s.
 
@@ -38,13 +40,24 @@ The clips own the position and rotation of every part, so they replace the proce
 5. Dodge: play once with `clampWhenFinished`. Set `timeScale` to 0.3 divided by the simulation dodge time.
 6. Fade into Dodge in 0.05 s or less and out in about 0.08 s. player-2 turns a full circle, so a long fade weakens the turn.
 
+7. Shoot: see below.
+
+### Shoot
+
+- Both throws last 0.5 s. The shot leaves the hand at `releaseAt`, 0.2 s. The model of the shot is in [`../player-shot`](../player-shot).
+- `ShotSocket` is an empty node in the left hand of each model. Read its world position at `releaseAt` and start the shot there. `socketAtRelease` in `clips.json` gives the same point in model space, for code that has no model.
+- Use the socket for position only. Take the direction from the aim, because the hand turns during the throw.
+- Turn the character to the target before the throw. The clip throws toward the front of the model.
+- Play it once with `clampWhenFinished`. Fade in 0.03 s and out in about 0.08 s. The clip starts and ends in the base pose.
+- To throw while running, keep Walk on `LegL` and `LegR` and play Shoot on the other nodes. player-1 stays clean. player-2's boots then pass through the coat hem for some frames.
+
 The clips are visual only. The simulation still owns position, immunity and timing.
 
 ## Measured after reimport
 
 | | player-1 | player-2 |
 | --- | --- | --- |
-| File | 146,892 bytes | 139,152 bytes |
+| File | 156,172 bytes | 148,088 bytes |
 | Triangles (limit 8,000) | 1,530 | 1,306 |
 | Materials (limit 3) | 1 | 1 |
 | Draw calls | 7 | 7 |
@@ -62,7 +75,7 @@ Metres, Y up, feet at y = 0, face toward −Z. The character's right hand is +X.
 
 ## Nodes
 
-`LegL`, `LegR`, `Body`, `Head`, `ArmL`, `ArmR`, and `Cape` or `Mantle` are separate rigid nodes. Each pivot sits at its joint, with identity rotation at rest. The clips move these nodes. There is no skin or collision.
+`LegL`, `LegR`, `Body`, `Head`, `ArmL`, `ArmR`, and `Cape` or `Mantle` are separate rigid nodes. Each pivot sits at its joint, with identity rotation at rest. The clips move these nodes. `ShotSocket` is an empty child of `ArmL`. There is no skin or collision.
 
 ## Limits
 
@@ -74,6 +87,7 @@ Metres, Y up, feet at y = 0, face toward −Z. The character's right hand is +X.
 - Between keys, a shoe can dip up to 1.1 cm below the ground in player-1's Dodge. During a 0.05 s fade the largest measured dip is 2.2 cm.
 - In the unanimated rest pose, player-1's right elbow touches the cape and player-2's sleeves touch the mantle. The clips clear both. Keep one clip active at all times.
 - The cloth check covers legs, forearms and hands. Shoulders and the pauldron stay against the cloth by design.
+- During the windup, player-1's shoulder plates turn upside down behind the arm. They overlap the cape about as much as in Walk.
 - Preview grass and bark colours are stand-ins.
 
 ## Rebuild
@@ -84,7 +98,7 @@ python build_adventurers.py
 python check_adventurers.py
 ```
 
-`motion.py` holds the clips. Checks: clip names and lengths, no root motion, matching loop ends, ground height, planted-foot slip, and cape, mantle and coat hem clearance on every key. Add `idle`, `walk` or `dodge` to render only that preview.
+`motion.py` holds the clips. Checks: clip names and lengths, no root motion, matching loop ends, ground height, planted-foot slip, and cape, mantle and coat hem clearance on every key. For Shoot they also test the socket: in front of the face, just ahead of the fist and moving forward at release. Add `idle`, `walk`, `dodge` or `shoot` to render only that preview.
 
 `--blend DIR` on the first script also saves editable Blender files. The previews load `../tree/tree.glb` and do not change it.
 

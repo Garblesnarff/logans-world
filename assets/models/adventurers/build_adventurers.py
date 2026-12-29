@@ -5,7 +5,7 @@
 Authored in Blender space (Z up, facing +Y). The exporter converts to glTF
 space (Y up, facing -Z). One unit is one metre and one texel is 1/32 m.
 Every texture mark below is placed by hand. There is no noise and no baked light.
-The Idle, Walk and Dodge clips come from motion.py. This script also writes clips.json.
+The Idle, Walk, Dodge and Shoot clips come from motion.py. This script also writes clips.json.
 """
 import json
 import math
@@ -78,7 +78,7 @@ class Part:
 
 class Character:
     def __init__(self, name, palette):
-        self.name, self.palette, self.parts, self.texs = name, palette, [], []
+        self.name, self.palette, self.parts, self.texs, self.sockets = name, palette, [], [], []
 
     def part(self, *args):
         self.parts.append(Part(*args))
@@ -251,6 +251,10 @@ class Character:
             obj = bpy.data.objects.new(part.name, mesh)
             bpy.context.collection.objects.link(obj)
             obj.parent, obj.location, obj.rotation_mode = root, part.pivot, "QUATERNION"
+        for part, at in self.sockets:  # an empty node in the throwing hand
+            hand = bpy.data.objects.new(motion.SOCKET, None)
+            bpy.context.collection.objects.link(hand)
+            hand.parent, hand.location = bpy.data.objects[part.name], V(at) - part.pivot
         self.animate()
         bpy.ops.export_scene.gltf(filepath=str(HERE / f"{self.name}.glb"), export_format="GLB", export_yup=True,
                                   export_animations=True, export_animation_mode="NLA_TRACKS",
@@ -366,6 +370,8 @@ def player_1():
         else:
             c.loft(arm, [(.34, 0, 1.0, .125, .125), (.33, 0, 1.08, .13, .13), (.30, 0, 1.13, .08, .08)],
                    "N", top="M", bottom="n", upright=True).band(-1, 1, "Y")
+        if s < 0:
+            c.sockets.append((arm, f + (f - e).normalized() * .14))
     return c
 
 
@@ -458,15 +464,20 @@ def player_2():
                "T", top="t", bottom="T")
         out = (h - e).normalized()
         c.box(arm, h + V((-s * .065, 0, .035)), (.05, .055, .06), "T")
+        if s < 0:
+            c.sockets.append((arm, h + out * .12))
     return c
 
 
 def main():
     blend = sys.argv[sys.argv.index("--blend") + 1] if "--blend" in sys.argv else None
+    released = {}
     for character in (player_1(), player_2()):
+        (part, at), = character.sockets
+        released[character.name] = motion.release(character.name, {p.name: p.pivot for p in character.parts}, part.name, V(at) - part.pivot)
         character.export(blend)
         print(character.name, "atlas rows used", round(character.used, 2))
-    (HERE / "clips.json").write_text(json.dumps(motion.metadata(), indent=2) + "\n")
+    (HERE / "clips.json").write_text(json.dumps(motion.metadata(released), indent=2) + "\n")
 
 
 main()

@@ -1,4 +1,4 @@
-"""In-place Idle, Walk and Dodge clips for both adventurers.
+"""In-place Idle, Walk, Dodge and Shoot clips for both adventurers.
 
 Blender space: Z up, facing +Y. Angles are degrees. Positive pitch lifts the
 front, so it swings a leg or arm forward and leans a body back. The parts are
@@ -13,6 +13,9 @@ FPS = 60
 WALK_SPEED = 4.0  # metres per second
 V = Vector
 TAU = math.tau
+DODGE, SHOOT = .3, .5  # seconds
+RELEASE = .2  # the shot leaves the hand
+SOCKET = "ShotSocket"
 
 
 def rot(pitch=0, roll=0, yaw=0):
@@ -29,6 +32,14 @@ def smooth(a, b, x):
 def bump(a, b, c, d, x):
     """Ease up from a to b, hold, ease down from c to d."""
     return smooth(a, b, x) * (1 - smooth(c, d, x))
+
+
+def keys(t, *points):
+    """Ease through (seconds, value) points."""
+    for (a, p), (b, q) in zip(points, points[1:]):
+        if t <= b:
+            return p + (q - p) * smooth(a, b, t)
+    return points[-1][1]
 
 
 class Leg:
@@ -145,6 +156,23 @@ def one_dodge(rig, t):
         ArmR=rot(9 - 47 * e, -30 * e), Cape=rot(CAPE - 30 * late, 0, 10 * late))
 
 
+def one_shoot(rig, t):
+    """Windmill throw: the pauldron arm goes back, over the top and down the line."""
+    s = t * SHOOT
+    arm = keys(s, (0, 0), (.13, -172), (.155, -180), (RELEASE, -284), (.29, -300), (SHOOT, -360))
+    wind = keys(s, (0, 0), (.13, 1), (.155, 1), (.21, 0))
+    throw = keys(s, (.13, 0), (RELEASE, 1), (.29, 1), (SHOOT, 0))
+    step = keys(s, (0, 0), (.15, .5), (.21, 1), (.30, 1), (SHOOT, 0))
+    late = keys(s, (.05, 0), (.18, -.4), (.27, 1), (SHOOT, 0))
+    legs = {"R": (27 * step, .05 * step), "L": (-30 * step, -.03 * step)}
+    legs = {k: (p, rig.leg.height(p), 0, y) for k, (p, y) in legs.items()}
+    return rig.pose(
+        legs, (0, .05 * throw - .03 * wind, -.07 * step), rot(9 * wind - 15 * throw, -5 * wind, 26 * wind - 24 * throw),
+        Head=rot(-4 * wind + 10 * throw, 0, -24 * wind + 22 * throw),
+        ArmL=rot(arm, 14 * (wind + throw), -4 * throw), ArmR=rot(9 - 26 * throw + 8 * wind, -16 * throw),
+        Cape=rot(CAPE - 5 * wind - 20 * late, 0, 5 * late))
+
+
 # --- Player 2: quick feet, wary eyes --------------------------------------
 
 LIFT = .03  # rest lift that keeps the mantle clear of both sleeves
@@ -194,9 +222,27 @@ def two_dodge(rig, t):
         ArmL=rot(-3 - 4 * e, 22 * e, 0), Mantle=(rot(yaw=-10 * e), (0, 0, LIFT + .02 * e)))
 
 
+def two_shoot(rig, t):
+    """Side-arm throw: the free arm opens wide and low, then whips round with the whole coat."""
+    s = t * SHOOT
+    wide = keys(s, (0, 0), (.11, 1), (.31, 1), (SHOOT, 0))  # arm out level with the shoulder
+    turn = keys(s, (0, 0), (.12, 46), (.155, 50), (RELEASE, -26), (.28, -62), (SHOOT, 0))
+    whip = keys(s, (.14, 0), (RELEASE, -22), (.27, -34), (SHOOT, 0))
+    crouch = keys(s, (0, 0), (.13, 1), (.22, .5), (.30, .7), (SHOOT, 0))
+    tilt = keys(s, (0, 0), (.12, -8), (.155, -8), (RELEASE, 3), (.28, 5), (SHOOT, 0))
+    late = keys(s, (.04, 0), (.17, 1), (.25, -1), (.38, .4), (SHOOT, 0))
+    legs = {"R": (-6 * crouch, -.01 * crouch), "L": (6 * crouch, .01 * crouch)}
+    legs = {k: (p, rig.leg.height(p), .6 * turn, y) for k, (p, y) in legs.items()}
+    return rig.pose(
+        legs, (.009 * tilt, .02 * wide, -.02 * crouch), rot(-5 * crouch, tilt, turn),
+        Head=(rot(5 * crouch, -1.5 * tilt - 7 * late, -.8 * turn), (0, 0, .01 * wide)),
+        ArmR=(rot(), (0, REACH, 0)), ArmL=(rot(-3 + 3 * wide, (66 - .5 * abs(tilt)) * wide - 1.6 * min(0, tilt), whip), (-.07 * wide, .02 * wide, 0)),
+        Mantle=(rot(0, 0, 7 * late), (0, 0, LIFT + .02 * wide)))
+
+
 CLIPS = {
-    "player-1": (ONE, {"Idle": one_idle, "Walk": one_walk, "Dodge": one_dodge}),
-    "player-2": (TWO, {"Idle": two_idle, "Walk": two_walk, "Dodge": two_dodge}),
+    "player-1": (ONE, {"Idle": one_idle, "Walk": one_walk, "Dodge": one_dodge, "Shoot": one_shoot}),
+    "player-2": (TWO, {"Idle": two_idle, "Walk": two_walk, "Dodge": two_dodge, "Shoot": two_shoot}),
 }
 
 
@@ -205,13 +251,21 @@ def clips(character, pivots):
     settings, table = CLIPS[character]
     rig = Rig(pivots, settings["leg"])
     for name, pose in table.items():
-        frames = round({"Idle": settings["idle"], "Walk": settings["walk"], "Dodge": .3}[name] * FPS)
-        looped = name != "Dodge"
+        frames = round({"Idle": settings["idle"], "Walk": settings["walk"], "Dodge": DODGE, "Shoot": SHOOT}[name] * FPS)
+        looped = name in ("Idle", "Walk")
         yield name, [pose(rig, 0 if looped and f == frames else f / frames) for f in range(frames + 1)]
 
 
-def metadata():
-    """Clip facts for the game. Times are seconds at the authored speed."""
+def release(character, pivots, part, offset):
+    """Socket position when the shot leaves, in glTF axes."""
+    poses = dict(clips(character, pivots))["Shoot"]
+    at, turn = poses[round(RELEASE * FPS)][part]
+    p = at + turn @ offset
+    return [round(c, 3) + 0 for c in (p.x, p.z, -p.y)]
+
+
+def metadata(released):
+    """Clip facts for the game. Times are seconds at the authored speed. released holds each socket position."""
     out = {"version": 1, "sampleRate": FPS, "characters": {}}
     for character, (s, _) in CLIPS.items():
         out["characters"][character] = {
@@ -222,7 +276,8 @@ def metadata():
                          "strideMetres": round(WALK_SPEED * s["walk"], 3),
                          "planted": {"R": [0, round(s["walk"] * s["duty"], 4)],
                                      "L": [s["walk"] / 2, round(s["walk"] * (.5 + s["duty"]), 4)]}},
-                "Dodge": {"duration": .3, "loop": False, "strongestPose": [.05, .1833]},
+                "Dodge": {"duration": DODGE, "loop": False, "strongestPose": [.05, .1833]},
+                "Shoot": {"duration": SHOOT, "loop": False, "releaseAt": RELEASE, "socket": SOCKET, "socketAtRelease": released[character]},
             },
         }
     return out

@@ -102,7 +102,7 @@ function frame(now) {
   if (document.activeElement !== scrub) scrub.value = gate.t;
   out.value = gate.held ? "held: hero" : state;
   for (const [b, on] of buttons) if (on) b.setAttribute("aria-pressed", String(!!on()));
-  const text = "P1 WASD + Space   P2 arrows + right Shift\nE wake or close   drag to orbit   H hide panels";
+  const text = "P1: WASD, Space   |   P2: arrows, right Shift\nE: wake or close   |   Drag: orbit   |   H: hide";
   if (info.textContent !== text) info.textContent = text;
 }
 resize();

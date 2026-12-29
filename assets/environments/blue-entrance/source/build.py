@@ -68,10 +68,11 @@ def place(way="down"):
             else:
                 k = r.choice([c for c in "abc" if c != last])
             last = k
-            inner = .32 if k == "c" and abs(mid.x) < 2 and (abs(mid.z) < .5 or abs(mid.z - P.END) < .5) else .1
+            inner = .32 if k == "c" and abs(mid.x) < 2 and (abs(mid.z) < .5 or abs(mid.z - P.END) < .5) else -.12
             y = P.height(mid.z)
             if which == 0:  # plain slate round the far bank, set below the ramp
                 k = r.choice("ab")
+                inner = .55 if abs(mid.x) < 2.6 and mid.z < -14 else -.16  # stone in front of the skirt, but clear of the well road
                 y = min(P.height(mid.z - .95), P.height(mid.z + .95)) - .05
             put(f"{name}-cliff-{k}", "cliff-" + ("deep-" if which == 0 else "") + k, mid.x - math.sin(yaw) * inner, y - .012, mid.z - math.cos(yaw) * inner, yaw)
             if r.random() < .8:
@@ -83,17 +84,18 @@ def place(way="down"):
     while rad > 1.0:
         s = .55 + .55 * (rad - 1) / 5.5
         x, z = cx + math.cos(a) * rad, cz + math.sin(a) * rad
-        put("well-tread", "well-tread", x, y, z, -a - math.pi / 2, s)
-        put("well-riser", "well-riser", x, y, z, -a - math.pi / 2, s)
+        tip = 0 if way == "up" else .22 * (cz + 6.55 - z) * min(1, max(0, (a - math.radians(82)) / .8))  # the bowl leans to the arriving heroes, so they look into it
+        put("well-tread", "well-tread", x, y + tip, z, -a - math.pi / 2, s)
+        put("well-riser", "well-riser", x, y + tip, z, -a - math.pi / 2, s)
         step = .84 * s / rad
         a += step
         rad -= step / TAU * 2.2
         y += .056 if way == "up" else -.022 - .0005 * n
         n += 1
-    put("well-eye", "curl-eye", cx, y + (.75 if way == "up" else .55), cz, 0, 1.25)
+    put("well-eye", "curl-eye", cx, y + (.75 if way == "up" else .55 + .22 * 6.55), cz, 0, 1.25)
     # Crests round the well. They all lean the same way, so the far wall reads as one breaking wave.
     if way == "down":
-        put("great-curl", "great-curl", 0, .5, -37.5, 0, 1)
+        put("great-curl", "great-curl", 0, 1.7, -37.5, 0, 1)
     ring = [(-158, 12.5, "low", 1.1), (-150, 14.5, "broad", .95), (-131, 14.2, "tall", .92), (-118, 17.5, "broad", 1.05), (-60, 16.6, "tall", 1.05), (-44, 13.8, "broad", 1.02),
             (-24, 12.6, "tall", .84), (-6, 12.0, "low", 1.35), (8, 11.2, "low", 1.0), (-176, 11.4, "low", .95), (-114, 25, "tall", 1.45), (-64, 26, "tall", 1.5), (-88, 29, "broad", 2.1), (-30, 22, "broad", 1.6), (-150, 22, "broad", 1.6)]
     for deg, d, kind, s in ring:
@@ -183,7 +185,7 @@ def main():
         "meshes": {m.name: {"file": n + ".glb", "material": m.material, "triangles": m.triangles, "min": [round(v, 3) for v in m.bounds()[0]], "max": [round(v, 3) for v in m.bounds()[1]],
                             "pivot": "world origin" if m.name in ("ground", "great-ribbon") else "base centre" if m.name in used else "joint or block centre"}
                    for n, g in (("gate", gate), ("land", land), ("life", life)) for m in g},
-        "sockets": {"start1": [-.8, 0, 9.4], "start2": [.8, 0, 9.0], "threshold": [0, 0, 0], "bridgeEnd": [0, 0, P.END], "balcony": [0, P.LOW, -14.2], "farEye": [round(v, 3) for v in next(m for m in land if m.name == "great-curl").eye + V((0, .5, -37.5))], "wellEye": [0, round(batches[[b["id"] for b in batches].index("well-eye")]["transforms"][1], 3), -22.9]},
+        "sockets": {"start1": [-.8, 0, 9.4], "start2": [.8, 0, 9.0], "threshold": [0, 0, 0], "bridgeEnd": [0, 0, P.END], "balcony": [0, P.LOW, -14.2], "farEye": [round(v, 3) for v in next(m for m in land if m.name == "great-curl").eye + V((0, 1.7, -37.5))], "wellEye": [0, round(batches[[b["id"] for b in batches].index("well-eye")]["transforms"][1], 3), -22.9]},
         "walk": {"note": "Half width by z, sampled from gate.js halfWidth(). Height is linear between the points.", "line": [[z, P.height(z)] for z in (11.2, 0, P.END, P.RAMP[0], P.RAMP[1], -15.6)], "south": 11.2, "north": -15.6, "lane": 1.2},
         "collision": [{"id": "gate-near", "when": "not passable", "min": [-2.2, 0, .1], "max": [2.2, 4, .75]}, {"id": "gate-far", "when": "not passable", "min": [-2.2, 0, round(P.END - 1, 3)], "max": [2.2, 4, P.END]}],
         "sprays": sprays, "ferns": ferns, "batches": batches,

@@ -46,7 +46,7 @@ export async function createBlueEntrance(T, GLTFLoader, options = {}) {
     n.material.dispose();
   });
   const horizon = new T.Color();
-  function patch(material, { wind = false, cut = false, ghost = false, shade = !low } = {}) {
+  function patch(material, { wind = false, cut = false, ghost = false, shade = !low, haze = false } = {}) {
     material.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, u);
       s.vertexShader = s.vertexShader
@@ -66,7 +66,8 @@ vAt = (modelMatrix * vec4(transformed, 1.)).xyz;
 uniform float uTime, uInside, uGhost, uCut, uWide; uniform vec3 uHero[2], uDay; varying vec3 vAt;${NOISE}${BAYER}`)
         .replace("#include <color_fragment>", `#include <color_fragment>
 ${ghost ? "if (uGhost > beBayer(gl_FragCoord.xy)) discard;" : ""}
-${cut ? `for (int i = 0; i < 2; i++) { // open a dithered window where stone stands between the eye and a hero
+${cut ? `if (vAt.y > cameraPosition.y - 1. && uCut * (1. - smoothstep(1.6, 3., distance(vAt, cameraPosition))) > beBayer(gl_FragCoord.xy)) discard; // stone at the lens dissolves
+for (int i = 0; i < 2; i++) { // open a dithered window where stone stands between the eye and a hero
   vec3 d = uHero[i] - cameraPosition; float t = dot(vAt - cameraPosition, d) / dot(d, d);
   if (t > 0. && t < .97 && vAt.y > uHero[i].y - .8) {
     float r = length(vAt - cameraPosition - d * t) / t;
@@ -75,11 +76,11 @@ ${shade ? `{ vec2 p = floor(vAt.xz * 8.) / 8.; float c = beNoise(p * .16 + uTime
   float k = floor(smoothstep(.5, .63, c) * 3. + .5) / 3.; diffuseColor.rgb *= mix(vec3(1.), vec3(.74, .82, .95), k); }` : ""}`)
         .replace("#include <fog_fragment>", `{ // the way out stays in daylight
   float out_ = smoothstep(-.1, .75, normalize(vAt - cameraPosition).z) * uInside;
-  gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(fogColor, uDay, out_), 1. - exp(-fogDensity * fogDensity * vFogDepth * vFogDepth)); }
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(fogColor, uDay, out_), ${haze ? "max(.44 * smoothstep(9., 27., vFogDepth), " : "("}1. - exp(-fogDensity * fogDensity * vFogDepth * vFogDepth))); }
 { float down = smoothstep(-1.3, -9.5, vAt.y) * (1. - smoothstep(26., 62., distance(vAt, cameraPosition))); down = floor(down * 9. + beBayer(gl_FragCoord.xy)) / 9.;
   gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(.045, .10, .34), down * .93); }`);
     };
-    material.customProgramCacheKey = () => `blue-${wind}-${cut}-${ghost}-${shade}`;
+    material.customProgramCacheKey = () => `blue-${wind}-${cut}-${ghost}-${shade}-${haze}`;
     return own(material);
   }
   const lit = (extra) => new T.MeshLambertMaterial({ vertexColors: true, flatShading: true, ...extra });
@@ -88,6 +89,7 @@ ${shade ? `{ vec2 p = floor(vAt.xz * 8.) / 8.; float c = beNoise(p * .16 + uTime
     ground: patch(lit({ map: maps.ground })),
     kit: patch(lit({ map: atlas })),
     cut: patch(lit({ map: atlas }), { cut: true }),
+    crest: patch(lit({ map: atlas }), { cut: true, haze: true }), // stands back in the air, so the gate stays in front
     roll: patch(lit({ map: atlas }), { cut: true, ghost: true }),
     far: patch(lit({ map: atlas }), { shade: false }),
     foliage: patch(lit({ flatShading: false, side: T.DoubleSide }), { wind: true }),
@@ -99,6 +101,7 @@ ${shade ? `{ vec2 p = floor(vAt.xz * 8.) / 8.; float c = beNoise(p * .16 + uTime
   const root = new T.Group();
   root.name = "BlueEntrance";
   const m4 = new T.Matrix4(), q = new T.Quaternion(), e = new T.Euler(), v = new T.Vector3(), s3 = new T.Vector3(), X = new T.Vector3(), Y = new T.Vector3(), Z = new T.Vector3(), color = new T.Color();
+  const lens = new T.Vector3(0, 99, 0), dimBud = new T.Color(0.4, 0.5, 0.62);
   const instanced = (name, material, count, shadow = false) => {
     const m = own(new T.InstancedMesh(geometry[name], material, count));
     Object.assign(m, { name, castShadow: shadow, receiveShadow: true, frustumCulled: false });
@@ -114,7 +117,7 @@ ${shade ? `{ vec2 p = floor(vAt.xz * 8.) / 8.; float c = beNoise(p * .16 + uTime
       continue;
     }
     const info = manifest.meshes[b.mesh];
-    const material = info.material !== "kit" ? materials[info.material] : CUT.test(b.mesh) ? materials.cut : materials.kit;
+    const material = info.material !== "kit" ? materials[info.material] : /^crest/.test(b.mesh) ? materials.crest : CUT.test(b.mesh) ? materials.cut : materials.kit;
     const count = Math.ceil(b.count * (low && b.density ? 0.3 : 1));
     // Split wide batches by quarter, so parts behind the camera cost nothing.
     const parts = new Map();
@@ -305,7 +308,7 @@ void main(){
         v.addScaledVector(Y, 0.34 * size);
       }
       buds.setMatrixAt(i, m4.makeScale(1, 1, 1).setPosition(v.x, v.y - 0.02, v.z));
-      buds.setColorAt(i, color.setRGB(1, 1, 1).lerp(X.set(0.36, 0.5, 0.62) && new T.Color(0.4, 0.5, 0.62), 1 - f));
+      buds.setColorAt(i, color.setRGB(1, 1, 1).lerp(dimBud, 1 - f));
     });
     joints.instanceMatrix.needsUpdate = buds.instanceMatrix.needsUpdate = buds.instanceColor.needsUpdate = true;
     const t = u.uTime.value, stir = p.stretch * (1 - p.deck);
@@ -313,7 +316,7 @@ void main(){
       const a = (i * 0.61803) % 1, b = (i * 0.41421) % 1, d = (i * 0.73205) % 1, k = (a + t * (0.02 + 0.02 * b)) % 1;
       const inGap = i % 3 > 0, ang = i * 2.4 + t * 0.25 + stir * 3, r = inGap ? 2.6 + d * 4 : 1 + d * 5.5;
       v.set(Math.cos(ang) * r, mix(-8, 6, k), (inGap ? -4 : -22.9) + Math.sin(ang) * r * 0.7);
-      m4.compose(v, q.setFromEuler(e.set(t * 0.7 + i, i, t * 0.5 + i * 2)), s3.setScalar(Math.max(0.001, ease(0, 0.12, k) * (1 - ease(0.85, 1, k)))));
+      m4.compose(v, q.setFromEuler(e.set(t * 0.7 + i, i, t * 0.5 + i * 2)), s3.setScalar(Math.max(0.001, ease(0, 0.12, k) * (1 - ease(0.85, 1, k)) * ease(6, 12, v.distanceTo(lens)))));
       flakes.setMatrixAt(i, m4);
     }
     flakes.instanceMatrix.needsUpdate = true;
@@ -322,6 +325,7 @@ void main(){
 
   /** Centres the sky, opens windows in front of the heroes and turns the light down as they go in. */
   function view(camera, heroes = []) {
+    lens.copy(camera.position);
     dome.position.set(camera.position.x, 0, camera.position.z);
     heroes.slice(0, 2).forEach((p, i) => u.uHero.value[i].set(p.x, (p.y ?? 0) + 0.9, p.z));
     const lead = heroes.length ? Math.min(...heroes.map((p) => p.z)) : 9;

@@ -13,6 +13,7 @@ export const stills = {
   arrival: [inside, 7.2, low], arrivalHigh: [inside, 7.2, high], reverse: [[{ x: -0.7, z: -10 }, { x: 0.7, z: -9.4 }], 7.2, orbit(PI, 0.25, 10)],
   behind: [near, 0, orbit(2.75, 0.3, 24)], close: [[{ x: -0.8, z: 2.4 }, { x: 0.8, z: 2 }], 0, orbit(0.5, 0.18, 5.5)], split: [[{ x: -0.7, z: 6 }, { x: 0.7, z: -12.8 }], 7.2, low], wide: [near, 0, orbit(0.6, 0.25, 28)],
   portrait0: [near, 0, low, [390, 844]], portrait1: [bridge, 7.2, high, [390, 844]], portrait2: [inside, 7.2, low, [390, 844]],
+  through: [[{ x: -0.7, z: 2.6 }, { x: 0.7, z: 2.2 }], 7.2, low], threshold: [[{ x: -0.9, z: 1 }, { x: 0.9, z: 0.8 }], 7.2, high], bridge270: [bridge, 7.2, low, [480, 270]],
   detailFull: [mouth, 7.2, low], detailLow: [mouth, 7.2, low],
 };
 [0, 1.5, 3.4, 4.4, 5.4, 7.2, 10.2, 12.8].forEach((t, i) => { stills["state" + i] = [mouth, t, orbit(-0.62, 0.24, 12)]; });

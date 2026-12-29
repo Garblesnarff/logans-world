@@ -14,11 +14,19 @@
         "@logans-world/simulation": "workspace:*",
       },
     },
+    "packages/content": {
+      "name": "@logans-world/content",
+    },
     "packages/simulation": {
       "name": "@logans-world/simulation",
+      "dependencies": {
+        "@logans-world/content": "workspace:*",
+      },
     },
   },
   "packages": {
+    "@logans-world/content": ["@logans-world/content@workspace:packages/content"],
+
     "@logans-world/simulation": ["@logans-world/simulation@workspace:packages/simulation"],
 
     "@logans-world/web": ["@logans-world/web@workspace:apps/web"],

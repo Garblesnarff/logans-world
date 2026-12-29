@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "windupTicks": 45,
+  "activeTicks": 6,
+  "recoveryTicks": 36,
+  "radiusMetres": 3,
+  "arcDegrees": 120,
+  "damagePips": 1
+}

@@ -23,7 +23,7 @@ function makeState(): MovementState {
 }
 
 describe("stepMovement", () => {
-  test("advances both players simultaneously in opposite directions at 4 m/s (60 Hz)", () => {
+  test("advances both players simultaneously in opposite directions at the configured speed", () => {
     const initial = makeState();
     const inputs: readonly MovementInput[] = [
       { slot: 1, x: 0, z: -1, dodgePressed: false }, // forward (-Z)
@@ -43,7 +43,7 @@ describe("stepMovement", () => {
     expect(next.players[1].z).toBeCloseTo(WALK_STEP, 10);
     expect(next.players[1].dodgeTicks).toBe(0);
 
-    // 60 ticks = 1 second = 4 metres in opposite X directions
+    // 60 ticks = 1 second = travel in opposite X directions
     let state = makeState();
     for (let i = 0; i < 60; i++) {
       state = stepMovement(state, [
@@ -52,8 +52,8 @@ describe("stepMovement", () => {
       ]);
     }
     expect(state.tick).toBe(60);
-    expect(state.players[0].x).toBeCloseTo(-5, 10);
-    expect(state.players[1].x).toBeCloseTo(5, 10);
+    expect(state.players[0].x).toBeCloseTo(-1 - WALK_SPEED_MPS, 10);
+    expect(state.players[1].x).toBeCloseTo(1 + WALK_SPEED_MPS, 10);
   });
 
   test("produces identical results regardless of input ordering", () => {
@@ -96,13 +96,13 @@ describe("stepMovement", () => {
     const dodging = stepMovement(initial, [
       { slot: 1, x: 0, z: -1, dodgePressed: true },
     ]);
-    expect(dodging.players[0].dodgeTicks).toBe(17);
+    expect(dodging.players[0].dodgeTicks).toBe(DODGE_DURATION_TICKS - 1);
 
     const afterMissing = stepMovement(dodging, []);
     expect(afterMissing.tick).toBe(2);
     expect(afterMissing.players[0].x).toBeCloseTo(dodging.players[0].x, 10);
     expect(afterMissing.players[0].z).toBeCloseTo(dodging.players[0].z, 10);
-    expect(afterMissing.players[0].dodgeTicks).toBe(16);
+    expect(afterMissing.players[0].dodgeTicks).toBe(DODGE_DURATION_TICKS - 2);
   });
 
   test("clamps diagonal and over-unit input to unit length while preserving sub-unit analog input", () => {
@@ -124,14 +124,14 @@ describe("stepMovement", () => {
       10,
     );
 
-    // Diagonal dodge is clamped to 8 m/s
+    // Diagonal dodge is clamped to the configured speed
     const diagonalDodge = stepMovement(initial, [
       { slot: 1, x: -1, z: -1, dodgePressed: true },
     ]);
     const ddx = diagonalDodge.players[0].x - initial.players[0].x;
     const ddz = diagonalDodge.players[0].z - initial.players[0].z;
     expect(Math.hypot(ddx, ddz)).toBeCloseTo(DODGE_STEP, 10);
-    expect(diagonalDodge.players[0].dodgeTicks).toBe(17);
+    expect(diagonalDodge.players[0].dodgeTicks).toBe(DODGE_DURATION_TICKS - 1);
 
     // Sub-unit analog stick input scales linearly without being normalized up
     const halfStick = stepMovement(initial, [
@@ -184,7 +184,7 @@ describe("stepMovement", () => {
     expect(tick2.players[1].dodgeTicks).toBe(DODGE_DURATION_TICKS - 2);
   });
 
-  test("enforces exact 18-tick dodge duration boundary and ignores retriggers while active", () => {
+  test("enforces exact configured dodge duration boundary and ignores retriggers while active", () => {
     let state = makeState();
 
     // Tick 1: trigger moving dodge for slot 1; slot 2 walks
@@ -193,12 +193,12 @@ describe("stepMovement", () => {
       { slot: 2, x: 0, z: -1, dodgePressed: false },
     ]);
     expect(state.tick).toBe(1);
-    expect(state.players[0].dodgeTicks).toBe(17);
+    expect(state.players[0].dodgeTicks).toBe(DODGE_DURATION_TICKS - 1);
     expect(state.players[0].z).toBeCloseTo(-DODGE_STEP, 10);
     expect(state.players[1].dodgeTicks).toBe(0);
     expect(state.players[1].z).toBeCloseTo(-WALK_STEP, 10);
 
-    // Ticks 2..18: keep pressing dodgePressed: true to prove retriggers are ignored,
+    // Remaining ticks: keep pressing dodgePressed: true to prove retriggers are ignored,
     // including on the final active tick (when entering with dodgeTicks === 1).
     for (let tick = 2; tick <= DODGE_DURATION_TICKS; tick++) {
       const prevZ = state.players[0].z;
@@ -211,29 +211,29 @@ describe("stepMovement", () => {
       expect(state.players[0].dodgeTicks).toBe(DODGE_DURATION_TICKS - tick);
     }
 
-    // End of tick 18: exactly 18 boosted steps completed (2.4 m), dodgeTicks === 0
+    // After all boosted steps, dodgeTicks === 0
     expect(state.players[0].dodgeTicks).toBe(0);
     expect(state.players[0].z).toBeCloseTo(-DODGE_DURATION_TICKS * DODGE_STEP, 10);
     expect(state.players[1].z).toBeCloseTo(-DODGE_DURATION_TICKS * WALK_STEP, 10);
 
-    // Tick 19 without dodge press: returns to walking speed (4 m/s)
-    const tick19Walk = stepMovement(state, [
+    // Next tick without dodge press: returns to walking speed
+    const nextWalk = stepMovement(state, [
       { slot: 1, x: 0, z: -1, dodgePressed: false },
     ]);
-    expect(tick19Walk.tick).toBe(19);
-    expect(tick19Walk.players[0].dodgeTicks).toBe(0);
-    expect(tick19Walk.players[0].z - state.players[0].z).toBeCloseTo(
+    expect(nextWalk.tick).toBe(DODGE_DURATION_TICKS + 1);
+    expect(nextWalk.players[0].dodgeTicks).toBe(0);
+    expect(nextWalk.players[0].z - state.players[0].z).toBeCloseTo(
       -WALK_STEP,
       10,
     );
 
-    // Tick 19 with a new moving dodge press: starts a fresh dodge
-    const tick19Redodge = stepMovement(state, [
+    // Next tick with a new moving dodge press: starts a fresh dodge
+    const nextRedodge = stepMovement(state, [
       { slot: 1, x: 0, z: -1, dodgePressed: true },
     ]);
-    expect(tick19Redodge.tick).toBe(19);
-    expect(tick19Redodge.players[0].dodgeTicks).toBe(17);
-    expect(tick19Redodge.players[0].z - state.players[0].z).toBeCloseTo(
+    expect(nextRedodge.tick).toBe(DODGE_DURATION_TICKS + 1);
+    expect(nextRedodge.players[0].dodgeTicks).toBe(DODGE_DURATION_TICKS - 1);
+    expect(nextRedodge.players[0].z - state.players[0].z).toBeCloseTo(
       -DODGE_STEP,
       10,
     );

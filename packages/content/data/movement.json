@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "walkMps": 4,
+  "dodgeMps": 8,
+  "dodgeTicks": 18,
+  "immuneFrom": 3,
+  "immuneThrough": 11
+}

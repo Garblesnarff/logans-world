@@ -1,4 +1,4 @@
-"""Reimport tree.glb, check it against the brief and render the previews.
+"""Reimport tree.glb, check the model and both poses and render the still previews. See check_clips.py for motion.
 
     python check_tree.py [--no-render]     (pip install bpy==5.3.1)
 """
@@ -17,11 +17,21 @@ POSES = json.loads((HERE / "poses.json").read_text())
 V = Vector
 
 
+def document():
+    raw = GLB.read_bytes()
+    return raw[20:20 + struct.unpack_from("<I", raw, 12)[0]]
+
+
 def load(offset=(0, 0, 0), pose="healer", yaw=0, pitch=0):
     before = set(bpy.data.objects)
     bpy.ops.import_scene.gltf(filepath=str(GLB))
     new = [o for o in bpy.data.objects if o not in before]
     named = {o.name.split(".")[0]: o for o in new}
+    for node in json.loads(document())["nodes"]:  # drop the clips and return to the file's rest pose
+        o, (x, y, z) = named[node["name"]], node.get("translation", (0, 0, 0))
+        o.animation_data_clear()
+        o.rotation_mode = "QUATERNION"
+        o.location, o.rotation_quaternion, o.scale = (x, -z, y), (1, 0, 0, 0), (1, 1, 1)
     for name, (x, y, z, w) in POSES[pose].items():
         named[name].rotation_mode = "QUATERNION"
         named[name].rotation_quaternion = Quaternion((w, x, -z, y))  # glTF to Blender axes
@@ -44,7 +54,7 @@ def bounds(ps):
 
 def check():
     raw = GLB.read_bytes()
-    doc = json.loads(raw[20:20 + struct.unpack_from("<I", raw, 12)[0]])
+    doc = json.loads(document())
     prims = [p for m in doc["meshes"] for p in m["primitives"]]
     tris = sum(doc["accessors"][p["indices"]]["count"] // 3 for p in prims)
     nodes = {n["name"]: n for n in doc["nodes"]}
@@ -65,7 +75,7 @@ def check():
     assert tris <= 15000 and len(doc["materials"]) <= 3
     assert abs(low[1]) < .002 and 3.8 <= high[1] <= 4.2, "feet or height"
     assert min(p.y for p in glow) > .4, "eyes must be on the -Z side"  # Blender +Y is glTF -Z
-    assert "animations" not in doc and "skins" not in doc and "images" not in doc
+    assert "skins" not in doc and "images" not in doc
     assert not doc.get("extensionsRequired")
     for n in ("Tree", "Aim", "ArmL", "ArmR", "ForearmL", "ForearmR", "BrowL", "BrowR"):
         assert "rotation" not in nodes[n] and "scale" not in nodes[n], n

@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "file": "tree.glb",
+  "sampleRate": 60,
+  "role": "caster",
+  "clipOwns": [
+    "Body",
+    "BrowL",
+    "BrowR",
+    "ArmL",
+    "ArmR",
+    "ForearmL",
+    "ForearmR"
+  ],
+  "runtimeOwns": [
+    "Tree",
+    "Aim"
+  ],
+  "clips": {
+    "CastWindup": {
+      "duration": 0.9,
+      "loop": false,
+      "startPose": "caster",
+      "endPose": "coil",
+      "aimTrueUntil": 0.9
+    },
+    "CastRelease": {
+      "duration": 0.7,
+      "loop": false,
+      "startPose": "coil",
+      "endPose": "caster",
+      "releaseAt": 0.1,
+      "aimTrueUntil": 0.2
+    },
+    "LoseAim": {
+      "duration": 4.1,
+      "loop": false,
+      "startPose": "caster",
+      "endPose": "caster",
+      "searchLoop": [
+        0.45,
+        3.45
+      ],
+      "aimTrueUntil": 0
+    }
+  }
+}

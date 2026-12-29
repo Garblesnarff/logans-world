@@ -266,6 +266,8 @@ void main(){
   sun.shadow.mapSize.setScalar(low ? 512 : 1024);
   Object.assign(sun.shadow.camera, { left: -13, right: 13, top: 13, bottom: -13, near: 0.1, far: 45 });
   sun.shadow.normalBias = 0.04;
+  sun.shadow.autoUpdate = false; // redrawn only when stone moves, see view()
+  let drawn = "";
   const ambient = new T.HemisphereLight(0xe4f2ff, 0x5f78b4, 1.5);
   const fill = new T.DirectionalLight(0xcfe2ff, 0.3); // follows the eye, so faces never turn black on the way back
   for (const l of [sun, ambient, fill]) l.layers.enable(1); // the game draws the heroes on layer 1
@@ -338,6 +340,8 @@ void main(){
     heroes.slice(0, 2).forEach((p, i) => u.uHero.value[i].set(p.x, (p.y ?? 0) + 0.9, p.z));
     const lead = heroes.length ? Math.min(...heroes.map((p) => p.z)) : 9;
     rise(reducedMotion ? 1 : clamp((-6.2 - lead) / 6.6));
+    const now = [current.fern, current.twist, current.stretch, current.flare, current.deck, risen].map((x) => x.toFixed(3)).join();
+    if (now !== drawn) { drawn = now; sun.shadow.needsUpdate = true; }
     const focus = heroes[0];
     u.uWide.value = focus ? ease(0.45, 0.75, (camera.position.y - focus.y) / camera.position.distanceTo(v.copy(focus))) : 0;
     const z = heroes.length ? heroes.reduce((s, p) => s + p.z, 0) / heroes.length : 9;
@@ -356,7 +360,7 @@ void main(){
       if (scene) throw new Error("The blue entrance is already mounted");
       scene = target; before = { background: scene.background, fog: scene.fog };
       scene.background = horizon; scene.fog = fog;
-      scene.add(root); apply(track(0)); view({ position: new T.Vector3(0, 4, 12) });
+      drawn = ""; scene.add(root); apply(track(0)); view({ position: new T.Vector3(0, 4, 12) });
     },
     unmount() { if (!scene) return; scene.remove(root); Object.assign(scene, before); scene = null; },
     dispose() { this.unmount(); sun.shadow.dispose(); for (const x of owned) x.dispose(); owned.clear(); root.clear(); },

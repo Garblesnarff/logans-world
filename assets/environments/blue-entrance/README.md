@@ -77,7 +77,7 @@ gate.step(dt, players); env.apply(gate.pose, seconds); env.view(camera, players)
 env.dispose();
 ```
 
-Turn shadow maps on in the renderer. The game must supply its own trigger and use its own collision.
+Turn shadow maps on in the renderer. The sun redraws its shadows only when the gate moves, so other moving objects need their own ground shadow, as the heroes have here. The game must supply its own trigger and use its own collision.
 
 ## Rebuild and verify
 
@@ -92,17 +92,17 @@ Add `--bench` for the speed test. `preview/captures.py` makes the evidence again
 
 ## Measured
 
-Software renderer (SwiftShader, 4 cores), same 20-second route of the walkthrough, 80 frames per row. Times on real hardware will differ. Use the rows only to compare with each other.
+Software renderer (SwiftShader, 4 cores), same 20-second route of the walkthrough, 80 frames per row. Times on real hardware will differ. Use the rows only to compare with each other. Raw data: [bench.json](captures/bench.json).
 
 | | 640 x 360 median / p95 | 480 x 270 median / p95 | Draw calls | Triangles in view |
 |---|---|---|---|---|
-| Full | 113.5 / 150.5 ms | 92.3 / 120.4 ms | 115 | 160,512 |
-| Low | 87.9 / 141.4 ms | 73.2 / 104.4 ms | 103 | 140,080 |
+| Full | 97.2 / 133.9 ms | 76.9 / 99.5 ms | 101 | 160,512 |
+| Low | 86.1 / 117.8 ms | 62.4 / 71.9 ms | 89 | 140,080 |
 
 - Draw calls are the highest of 37 views and include the shadow pass and both heroes. Target: 160.
-- Triangles in view include both heroes. Target: 180,000. **With the shadow pass the total is 211,936** (low: 174,096).
-- Runtime files: 1.10 MiB with gzip, 1.95 MiB raw. Target: 3 MiB.
-- Biggest cost: pixels painted more than once, not triangles. Drawing near stone first cut the median of two test views from 122 to 105 ms. The light of the golden eye was added later. The route was measured one time before it (98.0 ms) and one time after it (113.5 ms), so it costs some of that back.
+- Triangles in view include both heroes. Target: 180,000. **While the gate moves, the shadow pass brings the total to 209,100** (low: 171,260). While it is still, the shadows are not redrawn and the bridge view needs 72 calls and 155,820 triangles in total.
+- Runtime files: 1.10 MiB with gzip, 1.90 MiB raw. Target: 3 MiB.
+- Two costs were cut. Drawing near stone first: 122 to 105 ms. Redrawing shadows only when stone moves: 116 to 102 ms. Each is the median of two or three fixed views, old and new measured in turns.
 - Two heroes side by side have 43 cm of free space on each side in the tunnel.
 - Rules: 60 simulated parties, one hour of play in total, with requests at random moments. Nobody was caught or cut off.
 - Five mount and dispose cycles leave no geometry or texture behind. The rebuild gives identical files.

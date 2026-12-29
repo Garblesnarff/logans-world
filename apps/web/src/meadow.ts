@@ -1,3 +1,6 @@
+import { bindMotion } from "./motion";
+import { DODGE_DURATION_TICKS } from "@logans-world/simulation";
+import metadata from "../../../assets/models/adventurers/clips.json";
 import * as T from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { height, obstacle, tree } from "./arena";
@@ -252,7 +255,15 @@ export function meadow(scene: T.Scene) {
             "../../../assets/models/adventurers/player-2.glb",
             import.meta.url,
           );
-    new GLTFLoader().load(url.href, ({ scene: model }) => {
+    let motion: ReturnType<typeof bindMotion> | undefined;
+    new GLTFLoader().load(url.href, ({ scene: model, animations }) => {
+      const profile = metadata.characters[i === 0 ? "player-1" : "player-2"];
+      motion = bindMotion(
+        model,
+        animations,
+        profile.clips.Walk.speedMps,
+        DODGE_DURATION_TICKS,
+      );
       model.rotation.y = Math.PI;
       model.traverse((node) => node.layers.set(1));
       body.add(model);
@@ -268,7 +279,15 @@ export function meadow(scene: T.Scene) {
     shadow.rotation.x = -Math.PI / 2;
     shadow.position.y = 0.015;
     g.add(shadow);
-    return { g, body, ring, shadow };
+    return {
+      g,
+      body,
+      ring,
+      shadow,
+      get motion() {
+        return motion;
+      },
+    };
   });
   return { actors, boss, pillar };
 }

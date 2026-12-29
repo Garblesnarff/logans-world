@@ -54,7 +54,10 @@ function reset() {
   prev = state;
   controls.reset();
   controls.clear();
-  actors.forEach((a) => a.body.rotation.set(0, 0, 0));
+  actors.forEach((a) => {
+    a.body.rotation.set(0, 0, 0);
+    a.motion?.reset();
+  });
 }
 function toggleDrill() {
   round = round ? null : createTraining();
@@ -115,6 +118,11 @@ function step(pads: readonly (Gamepad | null)[]) {
         p.z = o.z + 0.82 * Math.sin(a);
       }
     }
+    actors[i].motion?.step(
+      Math.hypot(p.x - old.x, p.z - old.z),
+      old.dodgeTicks,
+      p.dodgeTicks,
+    );
   });
   if (round) round = stepTraining(round, state);
 }
@@ -129,16 +137,10 @@ function draw(t: number) {
       z = T.MathUtils.lerp(old.z, p.z, t);
     const { g, ring, body, shadow } = actors[i];
     g.position.set(x, height(z), z);
-    body.rotation.x = p.dodgeTicks ? 0.5 : 0;
+    body.rotation.x = 0;
     ring.rotation.x =
       -Math.PI / 2 + (height(z) > 0 && height(z) < 1.5 ? Math.atan(0.5) : 0);
     shadow.rotation.x = ring.rotation.x;
-    const stride = Math.hypot(x - prev.players[i].x, z - prev.players[i].z);
-    const swing = stride > 0 ? Math.sin((state.tick + t) * 0.32) * 0.46 : 0;
-    for (const part of ["LegL", "LegR"]) {
-      const leg = body.getObjectByName(part);
-      if (leg) leg.rotation.x = part === "LegL" ? swing : -swing;
-    }
     const f = round?.feedback[i];
     const hit = f?.kind === "hit" && state.tick - f.tick < 14;
     ring.scale.setScalar(hit ? 1.75 : p.dodgeTicks ? 1.45 : 1);
@@ -216,6 +218,7 @@ function draw(t: number) {
         finished: round.finished,
       },
       players: state.players,
+      clips: actors.map((a) => [a.motion?.name, a.motion?.time]),
       mode,
       eye: camera.position.toArray(),
       pillar: !pillar.userData.blocked,

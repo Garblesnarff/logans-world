@@ -1,10 +1,11 @@
-"""Generate the returning tree and export tree.glb and poses.json.
+"""Generate the returning tree and export tree.glb, poses.json and clips.json.
 
     python build_tree.py [--blend out.blend]     (pip install bpy==5.3.1)
     blender -b -P build_tree.py -- [--blend out.blend]
 
 Authored in Blender space (Z up, face toward +Y). The exporter converts to
 glTF space (Y up, face toward -Z). One unit is one metre. Output is seeded.
+The caster clips come from motion.py.
 """
 import json
 import math
@@ -16,6 +17,10 @@ import bpy
 from mathutils import Matrix, Quaternion, Vector, noise
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+sys.dont_write_bytecode = True
+import motion  # noqa: E402
+
 RNG = random.Random(17)
 V = Vector
 BARK, LEAVES, GLOW = 0, 1, 2
@@ -366,6 +371,41 @@ def material(name, roughness, glow=None):
     return m
 
 
+def animate(made):
+    """Key the joints on named NLA tracks. The exporter merges tracks by name into clips."""
+    scene = bpy.context.scene
+    scene.render.fps, scene.frame_start = motion.FPS, 0
+    rest = {}
+    for s, tag in ((1, "R"), (-1, "L")):
+        shoulder, elbow, wrist = arm_points(s)
+        rest.update({"Brow" + tag: on_trunk(s * .28, 2.47), "Arm" + tag: elbow - shoulder, "Forearm" + tag: wrist - elbow})
+    clips = list(motion.clips(rest))
+    scene.frame_end = max(len(frames) for _, frames in clips) - 1
+    for clip, frames in clips:
+        for name in frames[0]:
+            obj = made[name]
+            home = obj.location.copy()
+            obj.rotation_mode = "QUATERNION"
+            data = obj.animation_data_create()
+            data.action = bpy.data.actions.new(f"{clip} {name}")
+            last = None
+            for f, pose in enumerate(frames):
+                at, q, scale = pose[name]
+                if last and last.dot(q) < 0:  # keep neighbouring keys on the short way round
+                    q = -q
+                obj.rotation_quaternion = last = q
+                obj.keyframe_insert("rotation_quaternion", frame=f)
+                if at:
+                    obj.location, obj.scale = at, scale
+                    obj.keyframe_insert("location", frame=f)
+                    obj.keyframe_insert("scale", frame=f)
+            action, data.action = data.action, None
+            track = data.nla_tracks.new()
+            track.name, track.mute = clip, True
+            track.strips.new(clip, 0, action).name = clip
+            obj.location, obj.rotation_quaternion, obj.scale = home, (1, 0, 0, 0), (1, 1, 1)
+
+
 def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     mats = [material("Bark", .9), material("Leaves", .75), material("Glow", .5, (1, .62, .12))]
@@ -390,12 +430,16 @@ def main():
         obj.location = part.pivot - (parent.pivot if parent else V((0, 0, 0)))
         made[part.name] = obj
 
+    animate(made)
     bpy.ops.export_scene.gltf(filepath=str(HERE / "tree.glb"), export_format="GLB", export_yup=True,
-                              export_animations=False, export_texcoords=False,
+                              export_animations=True, export_animation_mode="NLA_TRACKS",
+                              export_force_sampling=True, export_frame_step=1, export_optimize_animation_size=True,
+                              export_skins=False, export_morph=False, export_texcoords=False,
                               export_vertex_color="MATERIAL", export_copyright="Original work for Logan's World")
     caster = {k: gltf_quaternion(q) for k, q in caster_pose().items()}
     healer = {k: [0.0, 0.0, 0.0, 1.0] for k in caster}
     (HERE / "poses.json").write_text(json.dumps({"healer": healer, "caster": caster}, indent=2) + "\n")
+    (HERE / "clips.json").write_text(json.dumps(motion.metadata(), indent=2) + "\n")
     if "--blend" in sys.argv:
         bpy.ops.wm.save_as_mainfile(filepath=str(Path(sys.argv[sys.argv.index("--blend") + 1]).resolve()))
 

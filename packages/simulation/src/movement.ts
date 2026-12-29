@@ -1,4 +1,4 @@
-import { TICKS_PER_SECOND } from "./index";
+import { TICKS_PER_SECOND } from "./timing";
 
 export const WALK_SPEED_MPS = 4;
 export const DODGE_SPEED_MPS = 8;

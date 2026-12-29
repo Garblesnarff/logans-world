@@ -1,1 +1,1 @@
-export { createSession, TICKS_PER_SECOND } from "@logans-world/simulation";
+export { createSession, stepMovement, TICKS_PER_SECOND } from "@logans-world/simulation";

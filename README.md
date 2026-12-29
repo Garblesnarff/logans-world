@@ -29,3 +29,5 @@ Press H for controls. Move together with WASD and arrows. Dodge with Space and r
 ## Content and rendering
 
 See [architecture and balance settings](docs/architecture.md). Run `bun run validate:content` to check the game data.
+
+**Sweep drill** · T enters or leaves practice. F3 toggles trainer details. Enter resets both players. See [controls and evidence](docs/playtests/trainer/README.md).

@@ -10,7 +10,9 @@ import {
   MAX_PITCH_RADIANS,
   MIN_DISTANCE_M,
   MIN_PITCH_RADIANS,
+  PLAYER_DEPTH_M,
   PLAYER_HEIGHT_M,
+  PLAYER_WIDTH_M,
   TARGET_HEIGHT_M,
   VERTICAL_FOV_RADIANS,
   solveCamera,
@@ -80,7 +82,37 @@ function project(point: Vec3, eye: Vec3, target: Vec3, aspect: number) {
   };
 }
 
-/** Assert both players' feet and heads fit inside the margin. */
+/**
+ * Full-body bound corners for one player: the wider adventurer's
+ * footprint (PLAYER_WIDTH_M x PLAYER_DEPTH_M) at foot and head
+ * height, rotated through several facing angles. The solver frames
+ * a conservative square around this, so every corner must land
+ * inside the margin at any facing.
+ */
+function bodyCorners(player: Player): Vec3[] {
+  const footY = player.y ?? 0;
+  const corners: Vec3[] = [];
+  for (const y of [footY, footY + PLAYER_HEIGHT_M]) {
+    for (const facing of [0, Math.PI / 4, Math.PI / 2]) {
+      const cos = Math.cos(facing);
+      const sin = Math.sin(facing);
+      for (const side of [-1, 1]) {
+        for (const depth of [-1, 1]) {
+          const localX = (side * PLAYER_WIDTH_M) / 2;
+          const localZ = (depth * PLAYER_DEPTH_M) / 2;
+          corners.push({
+            x: player.x + localX * cos - localZ * sin,
+            y,
+            z: player.z + localX * sin + localZ * cos,
+          });
+        }
+      }
+    }
+  }
+  return corners;
+}
+
+/** Assert both players' full bodies fit inside the margin. */
 function expectFramed(
   players: readonly Player[],
   input: Partial<SolveCameraInput>,
@@ -88,21 +120,15 @@ function expectFramed(
   const aspect = input.aspect ?? 16 / 9;
   const { eye, target } = solve({ ...input, players });
   for (const player of players) {
-    const footY = player.y ?? 0;
-    for (const y of [footY, footY + PLAYER_HEIGHT_M]) {
-      const { depth, ndcX, ndcY } = project(
-        { x: player.x, y, z: player.z },
-        eye,
-        target,
-        aspect,
-      );
-      const context = JSON.stringify({ players, input, player, y, depth, ndcX, ndcY });
-      if (!(depth > 0)) throw new Error(`point behind camera: ${context}`);
+    for (const corner of bodyCorners(player)) {
+      const { depth, ndcX, ndcY } = project(corner, eye, target, aspect);
+      const context = JSON.stringify({ players, input, player, corner, depth, ndcX, ndcY });
+      if (!(depth > 0)) throw new Error(`body corner behind camera: ${context}`);
       if (Math.abs(ndcX) > FRAME_LIMIT_NDC + 1e-9) {
-        throw new Error(`point outside horizontal margin: ${context}`);
+        throw new Error(`body corner outside horizontal margin: ${context}`);
       }
       if (Math.abs(ndcY) > FRAME_LIMIT_NDC + 1e-9) {
-        throw new Error(`point outside vertical margin: ${context}`);
+        throw new Error(`body corner outside vertical margin: ${context}`);
       }
     }
   }
@@ -119,14 +145,14 @@ test("target is the players' midpoint at mid-height", () => {
   expect(target.x).toBeCloseTo(1, 12);
   expect(target.z).toBeCloseTo(-1, 12);
   expect(target.y).toBeCloseTo(TARGET_HEIGHT_M, 12);
-  expect(TARGET_HEIGHT_M).toBeCloseTo(0.85, 12);
+  expect(TARGET_HEIGHT_M).toBeCloseTo(0.865, 12);
 });
 
 test("a player raised 1.5 m still frames at close range and low pitch", () => {
   // Regression case from issue #14: with elevation ignored, the
-  // raised player's head (y = 3.2 m) projects near NDC y = +1.081,
-  // off the top of the screen. Elevation-aware framing must keep
-  // both players' feet and heads within |NDC| <= 0.88.
+  // raised player's head projects near NDC y = +1.081, off the top
+  // of the screen. Elevation-aware framing must keep both players'
+  // full bodies within |NDC| <= 0.88.
   const players = [
     { x: -1, z: 0 },
     { x: 1, z: 0, y: 1.5 },
@@ -139,15 +165,15 @@ test("a player raised 1.5 m still frames at close range and low pitch", () => {
     mode: "free",
   });
   // XZ midpoint is preserved; the vertical target sits at the mean
-  // foot elevation plus mid-height: (0 + 1.5) / 2 + 0.85 = 1.6 m.
+  // foot elevation plus mid-height: (0 + 1.5) / 2 + 0.865 = 1.615 m.
   expect(target.x).toBeCloseTo(0, 12);
   expect(target.z).toBeCloseTo(0, 12);
-  expect(target.y).toBeCloseTo(1.6, 12);
+  expect(target.y).toBeCloseTo(1.615, 12);
   // The raised target centres the raised head and the low feet, so
   // the requested 5 m already frames both: no pull-back needed, the
   // eye simply sits higher than it would on flat ground.
   expect(eyeDistance(eye, target)).toBeCloseTo(5, 12);
-  expect(eye.y).toBeCloseTo(1.6 + 5 * Math.sin(10 * DEG), 12);
+  expect(eye.y).toBeCloseTo(1.615 + 5 * Math.sin(10 * DEG), 12);
 });
 
 test("elevation frames at both locks, portrait and landscape", () => {
@@ -227,15 +253,18 @@ test("raising both players translates the camera up unchanged", () => {
   }
 });
 
-test("flat results are preserved and explicit y = 0 matches omitted", () => {
+test("requested zoom is preserved when full bodies already fit", () => {
   const players = [
     { x: -1, z: 0 },
     { x: 1, z: 0 },
   ];
   const pinned = solve({ players, yaw: 0.7, pitch: 0.61, distance: 12 });
-  // Exact eye from the original flat-ground solver (issue #4).
+  // Bounds fit at the requested 12 m, so the distance is preserved
+  // exactly; only the target height moved with the taller body
+  // (0.865 m mid-height).
+  expect(eyeDistance(pinned.eye, pinned.target)).toBeCloseTo(12, 12);
   expect(pinned.eye.x).toBeCloseTo(6.336381004864469, 12);
-  expect(pinned.eye.y).toBeCloseTo(7.724409521205775, 12);
+  expect(pinned.eye.y).toBeCloseTo(0.865 + 12 * Math.sin(0.61), 12);
   expect(pinned.eye.z).toBeCloseTo(7.522816593267984, 12);
   expect(pinned.target).toEqual({ x: 0, y: TARGET_HEIGHT_M, z: 0 });
 
@@ -264,8 +293,8 @@ test("flat results are preserved and explicit y = 0 matches omitted", () => {
  * Pixel-space readability metrics for a flat, side-by-side pair in a
  * locked view. Projected height is the on-screen length in pixels of
  * the smaller player's feet-to-head segment; edge clearance is the
- * smallest distance in pixels from any feet/head point to any
- * viewport edge. Internal render resolution is the viewport here:
+ * smallest distance in pixels from any full-body bound corner to
+ * any viewport edge. Internal render resolution is the viewport here:
  * these are the pixels Logan actually gets before upscale.
  */
 function pixelMetrics(
@@ -295,32 +324,90 @@ function pixelMetrics(
       minHeightPx,
       Math.hypot(points[1].px - points[0].px, points[1].py - points[0].py),
     );
-    for (const { px, py } of points) {
+    for (const corner of bodyCorners(player)) {
+      const { ndcX, ndcY } = project(corner, eye, target, width / height);
+      const px = ((ndcX + 1) / 2) * width;
+      const py = ((1 - ndcY) / 2) * height;
       minClearancePx = Math.min(minClearancePx, px, width - px, py, height - py);
     }
   }
   return { minHeightPx, minClearancePx };
 }
 
+test("portrait full bodies stay inside the margin, slopes included", () => {
+  // Issue #28 regression: point framing put body corners past the
+  // portrait edge (NDC about 1.01, negative clearance) at 10 m
+  // separation. Full-body bounds must keep every corner inside
+  // |NDC| <= 0.88 in free and both locks, flat and on a slope, and
+  // for opposite (depth) separation.
+  const layouts: Player[][] = [
+    [
+      { x: -5, z: 0 },
+      { x: 5, z: 0 },
+    ],
+    [
+      { x: -5, z: 0 },
+      { x: 5, z: 0, y: 1.5 },
+    ],
+    [
+      { x: 0, z: -8, y: 1.5 },
+      { x: 0, z: 8 },
+    ],
+    [
+      { x: -10, z: 0, y: -1 },
+      { x: 10, z: 0, y: 2 },
+    ],
+  ];
+  for (const players of layouts) {
+    for (const mode of ["free", "low", "high"] as CameraMode[]) {
+      for (const aspect of [9 / 16, 16 / 9]) {
+        expectFramed(players, {
+          mode,
+          aspect,
+          yaw: 0.7,
+          pitch: 0.61,
+          distance: 5,
+        });
+      }
+    }
+  }
+  // Zoom is preserved when bounds already fit: close pair, wide
+  // aspect, requested distance and lock bases unchanged.
+  const close = [
+    { x: -1, z: 0 },
+    { x: 1, z: 0 },
+  ];
+  expect(
+    eyeDistance(
+      solve({ players: close, distance: 12 }).eye,
+      solve({ players: close, distance: 12 }).target,
+    ),
+  ).toBeCloseTo(12, 12);
+  const low = solve({ players: close, mode: "low", aspect: 9 / 16 });
+  expect(eyeDistance(low.eye, low.target)).toBeCloseTo(LOW_DISTANCE_M, 12);
+});
+
 test("pixel readability at 640x360 and 360x640 is pinned for Codex", () => {
   // [width, height, mode, separation m, min projected height px,
-  //  min edge clearance px]. Pinned so a limits change that makes
-  // players smaller on screen is a deliberate, reviewed change.
-  // Framing-limited rows clear exactly 6% of the viewport width at
-  // the side edges: 38.4 px at 640 wide, 21.6 px at 360 wide.
+  //  min full-body edge clearance px]. Pinned so a limits change
+  // that makes players smaller on screen is a deliberate, reviewed
+  // change. Full-body framing (issue #28) pulls framing-limited
+  // rows back until body corners clear the 6% margin; because the
+  // solver's bound is conservative, actual body clearance lands
+  // above 38.4 px at 640 wide and 21.6 px at 360 wide.
   const table: [number, number, CameraMode, number, number, number][] = [
-    [640, 360, "low", 2, 68.6, 144.6],
-    [640, 360, "low", 10, 70.0, 98.4],
-    [640, 360, "low", 20, 45.5, 38.4],
-    [640, 360, "high", 2, 27.1, 165.9],
-    [640, 360, "high", 10, 30.3, 165.9],
-    [640, 360, "high", 20, 36.9, 38.4],
-    [360, 640, "low", 2, 122.0, 101.2],
-    [360, 640, "low", 10, 50.1, 21.6],
-    [360, 640, "low", 20, 25.2, 21.6],
-    [360, 640, "high", 2, 48.2, 128.4],
-    [360, 640, "high", 10, 31.4, 21.6],
-    [360, 640, "high", 20, 16.0, 21.6],
+    [640, 360, "low", 2, 69.9, 132.2],
+    [640, 360, "low", 10, 71.2, 58.4],
+    [640, 360, "low", 20, 40.9, 47.6],
+    [640, 360, "high", 2, 27.6, 149.0],
+    [640, 360, "high", 10, 30.8, 149.0],
+    [640, 360, "high", 20, 32.5, 45.2],
+    [360, 640, "low", 2, 124.2, 40.4],
+    [360, 640, "low", 10, 43.1, 25.5],
+    [360, 640, "low", 20, 23.5, 23.7],
+    [360, 640, "high", 2, 49.0, 89.6],
+    [360, 640, "high", 10, 27.1, 24.2],
+    [360, 640, "high", 20, 14.9, 23.0],
   ];
   for (const [width, height, mode, separation, heightPx, clearancePx] of table) {
     const metrics = pixelMetrics(width, height, separation, mode);
@@ -331,13 +418,15 @@ test("pixel readability at 640x360 and 360x640 is pinned for Codex", () => {
     expect(metrics.minClearancePx).toBeGreaterThanOrEqual(21.6 - 1e-6);
   }
 
-  // Flagged for Codex, not fixed by cropping: at 20 m separation in
-  // portrait the framed players are tiny sprites (under 32 px tall
-  // internally), and the high view foreshortens players to 27 px
-  // even at 2 m separation in landscape. The solver keeps both
-  // players on screen regardless; arena separation limits or a
-  // higher internal resolution are the readability levers.
+  // Flagged for Codex, not fixed by cropping: full-body framing
+  // makes wide-separation sprites smaller still — portrait high at
+  // 10 m is already under 32 px, 20 m portrait is 15-24 px, and
+  // the high view foreshortens players to 28 px even at 2 m
+  // separation in landscape. The solver keeps both full bodies on
+  // screen regardless; arena separation limits or a higher internal
+  // resolution are the readability levers.
   expect(pixelMetrics(360, 640, 20, "high").minHeightPx).toBeLessThan(32);
+  expect(pixelMetrics(360, 640, 10, "high").minHeightPx).toBeLessThan(32);
   expect(pixelMetrics(360, 640, 20, "low").minHeightPx).toBeLessThan(32);
   expect(pixelMetrics(640, 360, 2, "high").minHeightPx).toBeLessThan(32);
 });
@@ -438,7 +527,7 @@ test("opposite separation frames along X, Z and the diagonal", () => {
   }
 });
 
-test("feet and heads fit with margin across a sweep of requests", () => {
+test("full bodies fit with margin across a sweep of requests", () => {
   const layouts: Player[][] = [
     [
       { x: 0, z: 0 },

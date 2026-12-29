@@ -16,9 +16,11 @@
  *   are never quantized here — pixelation is a rendering choice, and
  *   snapping the camera or the players to a grid would make slopes
  *   step instead of glide.
- * - Each player is {@link PLAYER_HEIGHT_M} tall: feet at their
- *   elevation `y`, head at `y + 1.7`. Elevations may be negative
- *   (a dip or pit below the reference height).
+ * - Each player is framed as a full body, not a point: the wider
+ *   adventurer is {@link PLAYER_WIDTH_M} wide, {@link PLAYER_DEPTH_M}
+ *   deep and {@link PLAYER_HEIGHT_M} tall, feet at their elevation
+ *   `y`. Elevations may be negative (a dip or pit below the
+ *   reference height).
  * - Angles are radians. Pitch is measured above the horizontal, so a
  *   larger pitch puts the eye higher and looks down more steeply.
  * - Yaw 0 puts the eye on the +Z side of the target, looking toward
@@ -43,15 +45,14 @@
  * -----------------
  * The target is the players' midpoint: the XZ midpoint horizontally,
  * and vertically the mean foot elevation plus mid-height
- * ({@link TARGET_HEIGHT_M}, 0.85 m). For two players that is also
+ * ({@link TARGET_HEIGHT_M}, 0.865 m). For two players that is also
  * the midpoint between the lowest feet and the highest head, so a
  * player up a slope raises the target by half their elevation gain
- * and the eye rises with it. On flat ground (every `y` omitted or 0)
- * the target is y = 0.85 m and results are identical to the original
- * flat-ground solver.
+ * and the eye rises with it.
  * The effective distance is never less than the exact distance at
- * which every player's feet and head, at their actual elevations,
- * project inside {@link FRAME_LIMIT_NDC} in normalised device
+ * which every player's conservative full-body bounds, at their
+ * actual elevations, project inside {@link FRAME_LIMIT_NDC} in
+ * normalised device
  * coordinates (0.88, which leaves 6% of the full viewport dimension
  * clear at every edge) under the 50 degree vertical FOV. Framing
  * wins over zoom: if the players separate far enough, the camera
@@ -68,11 +69,15 @@
  *
  * Pixel-resolution readability is a consequence, not a constraint:
  * this solver never crops a player or caps the distance to make
- * sprites bigger. At wide separations in portrait the framed players
- * get small at low internal resolutions (the test suite pins the
- * projected heights at 640x360 and 360x640); if they read too small,
- * that is an art/arena decision for the caller, flagged rather than
- * hidden by losing someone off-screen.
+ * sprites bigger. Full-body framing pulls the camera back farther
+ * than the old feet/head-point framing did, especially in portrait,
+ * so at wide separations the framed players get smaller at low
+ * internal resolutions (the test suite pins the projected heights
+ * and body edge clearance at 640x360 and 360x640). If they read too
+ * small, that is an art/arena decision for the caller, flagged
+ * rather than hidden by clipping someone at the edge. When the
+ * bounds already fit at the requested zoom, the requested distance
+ * is preserved exactly.
  *
  * Invalid input (non-finite numbers, a non-positive aspect, an empty
  * player list) falls back to safe defaults instead of producing NaN
@@ -82,15 +87,30 @@
 const DEG = Math.PI / 180;
 
 /**
- * Height of each player in metres; feet at their elevation `y`
- * (default 0), head at `y + 1.7`.
+ * Height of the taller adventurer in metres; feet at their
+ * elevation `y` (default 0), head at `y + 1.73`.
  */
-export const PLAYER_HEIGHT_M = 1.7;
+export const PLAYER_HEIGHT_M = 1.73;
+
+/** Width of the wider adventurer in metres. */
+export const PLAYER_WIDTH_M = 1.28;
+
+/** Depth of the wider adventurer in metres. */
+export const PLAYER_DEPTH_M = 0.81;
+
+/**
+ * Conservative horizontal body radius in metres: half the diagonal
+ * of the wider adventurer's width/depth footprint. Framing a square
+ * of this half-extent around each player, in the camera's right and
+ * forward axes, contains the body at any facing angle.
+ */
+export const PLAYER_BODY_RADIUS_M =
+  Math.hypot(PLAYER_WIDTH_M, PLAYER_DEPTH_M) / 2;
 
 /**
  * Height of the look-at target above the players' mean foot
- * elevation: mid-height, 0.85 m. On flat ground the target is at
- * y = 0.85 m.
+ * elevation: mid-height, 0.865 m. On flat ground the target is at
+ * y = 0.865 m.
  */
 export const TARGET_HEIGHT_M = PLAYER_HEIGHT_M / 2;
 
@@ -98,7 +118,7 @@ export const TARGET_HEIGHT_M = PLAYER_HEIGHT_M / 2;
 export const VERTICAL_FOV_RADIANS = 50 * DEG;
 
 /**
- * Feet and heads are kept within this fraction of the screen
+ * Full-body bounds are kept within this fraction of the screen
  * half-extent in normalised device coordinates. 0.88 leaves 0.12 of
  * the half-extent clear at each edge, which is 6% of the full
  * viewport dimension per edge (e.g. 21.6 px at 360 px wide, 38.4 px
@@ -217,8 +237,7 @@ export function solveCamera(input: SolveCameraInput): CameraSolution {
   // for two players). Horizontally that is the XZ midpoint;
   // vertically it is the mean foot elevation plus mid-height, so
   // the target (and with it the eye) rises by half of one player's
-  // elevation gain on a slope. Flat ground gives y = 0.85 m exactly
-  // as before.
+  // elevation gain on a slope.
   let midX = 0;
   let midY = 0;
   let midZ = 0;
@@ -289,30 +308,53 @@ export function solveCamera(input: SolveCameraInput): CameraSolution {
   // same for the horizontal FOV implied by the aspect ratio.
   const tanV = Math.tan(VERTICAL_FOV_RADIANS / 2);
   const tanH = tanV * aspect;
+  // Horizontal forward axis (target toward eye, flattened). Body
+  // bounds are a square of PLAYER_BODY_RADIUS_M half-extent in the
+  // camera's right/forward axes at foot and head height: eight
+  // corners per player. The radius is half the footprint diagonal,
+  // so the square contains the wider adventurer (1.28 x 0.81 m) at
+  // any facing angle, including depth toward the camera. That is
+  // deliberately conservative — a point-framed camera clipped
+  // bodies at portrait edges (issue #28) — and it is still a
+  // maximum of linear functions, so distance stays continuous as
+  // players move, climb or orbit.
+  const forward = { x: sinYaw, z: cosYaw };
   let requiredDistance = 0;
   for (const player of framed) {
-    // Feet and head at the player's actual elevation.
     for (const y of [player.y, player.y + PLAYER_HEIGHT_M]) {
-      const vx = player.x - target.x;
-      const vy = y - target.y;
-      const vz = player.z - target.z;
-      const alongBack = vx * back.x + vy * back.y + vz * back.z;
-      const alongRight = vx * right.x + vy * right.y + vz * right.z;
-      const alongUp = vx * up.x + vy * up.y + vz * up.z;
-      const needed =
-        alongBack +
-        Math.max(
-          Math.abs(alongRight) / (FRAME_LIMIT_NDC * tanH),
-          Math.abs(alongUp) / (FRAME_LIMIT_NDC * tanV),
-        );
-      if (needed > requiredDistance) {
-        requiredDistance = needed;
+      for (const side of [-1, 1]) {
+        for (const depth of [-1, 1]) {
+          const vx =
+            player.x +
+            side * PLAYER_BODY_RADIUS_M * right.x +
+            depth * PLAYER_BODY_RADIUS_M * forward.x -
+            target.x;
+          const vy = y - target.y;
+          const vz =
+            player.z +
+            side * PLAYER_BODY_RADIUS_M * right.z +
+            depth * PLAYER_BODY_RADIUS_M * forward.z -
+            target.z;
+          const alongBack = vx * back.x + vy * back.y + vz * back.z;
+          const alongRight = vx * right.x + vy * right.y + vz * right.z;
+          const alongUp = vx * up.x + vy * up.y + vz * up.z;
+          const needed =
+            alongBack +
+            Math.max(
+              Math.abs(alongRight) / (FRAME_LIMIT_NDC * tanH),
+              Math.abs(alongUp) / (FRAME_LIMIT_NDC * tanV),
+            );
+          if (needed > requiredDistance) {
+            requiredDistance = needed;
+          }
+        }
       }
     }
   }
 
   // Framing wins over zoom: never sit closer than the distance that
-  // keeps both players' feet and heads inside the margin.
+  // keeps both players' full bodies inside the margin. When the
+  // bounds already fit, the requested/base distance is preserved.
   const distance = Math.max(baseDistance, requiredDistance);
 
   return {

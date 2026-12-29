@@ -126,7 +126,7 @@ python assets/environments/windfall/preview/captures.py
 
 Both need Node and Playwright with Chromium. `check.mjs` proves:
 
-- a rebuild gives identical files, and every mesh and reference exists;
+- a rebuild matches the committed art and every mesh and reference exists. If PNG compression differs across platforms, the check compares decoded RGBA, geometry, GLB metadata and manifest, then requires two local builds to match byte for byte. Add `--strict-bytes` to require exact committed bytes too;
 - bounds, scales, unique IDs, instance counts and at least 18 different shapes;
 - nothing solid rises more than 3 cm above the walk surface, bridge planks stay within 1.2 cm of the slope, and no plant within reach is taller than 40 cm;
 - nothing grows in the circling lane, and the fallen piece fills the pillar's collision circle;

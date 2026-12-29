@@ -1,6 +1,6 @@
 // Executable checks for the Windfall kit.
 //   node check.mjs [--python PATH] [--bench]
-// --python rebuilds the kit in a temporary folder and compares every byte. --bench also times the 20-second orbit.
+// --python rebuilds the kit in a temporary folder and compares content. Add --strict-bytes to require identical compression. --bench also times the 20-second orbit.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -102,10 +102,21 @@ console.log(`placement: ${manifest.batches.length} batches, ${instances} instanc
 // --- Rebuild -------------------------------------------------------------------
 if (arg("--python")) {
   const out = mkdtempSync(join(tmpdir(), "windfall-build-"));
-  execFileSync(arg("--python"), [root + "source/build.py", "--out", out], { stdio: "ignore" });
-  for (const f of FILES) assert(readFileSync(join(out, f)).equals(readFileSync(root + f)), f + " differs after a rebuild");
-  rmSync(out, { recursive: true });
-  console.log("rebuild: all files identical");
+  try {
+    const build = (dir) => execFileSync(arg("--python"), [root + "source/build.py", "--out", dir], { stdio: ["ignore", "ignore", "inherit"] });
+    build(out);
+    const changed = FILES.filter((f) => !readFileSync(join(out, f)).equals(readFileSync(root + f)));
+    if (changed.length) {
+      assert(!process.argv.includes("--strict-bytes"), "Rebuild bytes differ: " + changed.join(", "));
+      execFileSync(arg("--python"), [root + "source/compare.py", root, out, ...FILES], { stdio: "inherit" });
+      const repeat = mkdtempSync(join(out, "repeat-"));
+      build(repeat);
+      for (const f of FILES) assert(readFileSync(join(out, f)).equals(readFileSync(join(repeat, f))), f + " is nondeterministic");
+      console.log("rebuild: same content, byte-identical local repeats. PNG encoding differs in " + changed.join(", "));
+    } else console.log("rebuild: all files identical");
+  } finally {
+    rmSync(out, { recursive: true });
+  }
 }
 
 // --- Mood ----------------------------------------------------------------------

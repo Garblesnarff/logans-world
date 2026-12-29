@@ -13,4 +13,4 @@ Production Vite preview with Playwright and local Chrome on a Mac, 1120 × 630 a
 3. At sweep age 41 dispatch KeyD, ArrowLeft, Space and ShiftRight together. Both players move inward. At tick 46 both received dodged feedback. At recovery, hitSlots was empty and health remained [3,3]. Exit the drill and verify that exploration resumes.
 4. Check the warning edges against the ground and the controls at narrow width. No page exceptions or HTTP errors occurred.
 
-This evidence uses the default attack profile from the initial #18 submission. Repeat after the updated data-driven branch lands. The threshold for the joint reset is either player reaching zero. This is a practice rule only.
+Retested with the data-driven sweep from #18. The threshold for the joint reset is either player reaching zero. This is a practice rule only.

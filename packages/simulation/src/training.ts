@@ -1,4 +1,3 @@
-import { trainerSweep } from "@logans-world/content";
 import { createSession, type WorldState } from "./world";
 import { createSweep, stepSweep, type SweepState } from "./sweep";
 
@@ -34,7 +33,7 @@ export function stepTraining(previous: Training, world: WorldState): Training {
     if (event.type === "phase") continue;
     const i = event.slot - 1;
     if (event.type === "hit")
-      health[i] = Math.max(0, health[i] - trainerSweep.damagePips);
+      health[i] = Math.max(0, health[i] - event.damagePips);
     else if (feedback[i]?.swing === event.swing) continue;
     feedback[i] = { kind: event.type, tick: world.tick, swing: event.swing };
   }

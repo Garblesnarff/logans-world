@@ -1,19 +1,25 @@
-"""Generate player-1.glb and player-2.glb with hand-placed pixel textures.
+"""Generate the animated player-1.glb and player-2.glb with hand-placed pixel textures.
 
     python build_adventurers.py [--blend DIR]     (pip install bpy==5.3.1)
 
 Authored in Blender space (Z up, facing +Y). The exporter converts to glTF
 space (Y up, facing -Z). One unit is one metre and one texel is 1/32 m.
 Every texture mark below is placed by hand. There is no noise and no baked light.
+The Idle, Walk and Dodge clips come from motion.py. This script also writes clips.json.
 """
+import json
 import math
 import sys
 from pathlib import Path
 
 import bpy
-from mathutils import Matrix, Vector
+from mathutils import Vector
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+sys.dont_write_bytecode = True
+import motion  # noqa: E402
+
 V = Vector
 DENSITY = 32  # texels per metre
 ATLAS = 256, 128  # width, height
@@ -191,6 +197,32 @@ class Character:
         self.used = (y + shelf) / ATLAS[1]
         return rgba
 
+    def animate(self):
+        """Key every node on named NLA tracks. The exporter merges tracks by name into clips."""
+        scene = bpy.context.scene
+        scene.render.fps, scene.frame_start = motion.FPS, 0
+        objects = {p.name: bpy.data.objects[p.name] for p in self.parts}
+        for clip, poses in motion.clips(self.name, {p.name: p.pivot for p in self.parts}):
+            scene.frame_end = max(scene.frame_end if scene.frame_end != 250 else 0, len(poses) - 1)
+            for name, obj in objects.items():
+                data = obj.animation_data_create()
+                data.action = bpy.data.actions.new(f"{clip} {name}")
+                last = None
+                for frame, pose in enumerate(poses):
+                    obj.location, q = pose[name]
+                    if last and last.dot(q) < 0:  # keep neighbouring keys on the short way round
+                        q = -q
+                    obj.rotation_quaternion = last = q
+                    obj.keyframe_insert("location", frame=frame)
+                    obj.keyframe_insert("rotation_quaternion", frame=frame)
+                action, data.action = data.action, None
+                track = data.nla_tracks.new()
+                track.name, track.mute = clip, True
+                track.strips.new(clip, 0, action).name = clip
+        for part in self.parts:  # leave the file in its rest pose
+            obj = objects[part.name]
+            obj.location, obj.rotation_quaternion = part.pivot, (1, 0, 0, 0)
+
     def export(self, blend_dir=None):
         bpy.ops.wm.read_factory_settings(use_empty=True)
         rgba = self.pack()
@@ -218,9 +250,12 @@ class Character:
                     layer.data[loop].uv = ((t.at[0] + u) / ATLAS[0], 1 - (t.at[1] + v) / ATLAS[1])
             obj = bpy.data.objects.new(part.name, mesh)
             bpy.context.collection.objects.link(obj)
-            obj.parent, obj.location = root, part.pivot
+            obj.parent, obj.location, obj.rotation_mode = root, part.pivot, "QUATERNION"
+        self.animate()
         bpy.ops.export_scene.gltf(filepath=str(HERE / f"{self.name}.glb"), export_format="GLB", export_yup=True,
-                                  export_animations=False, export_copyright="Original work for Logan's World")
+                                  export_animations=True, export_animation_mode="NLA_TRACKS",
+                                  export_force_sampling=True, export_frame_step=1, export_optimize_animation_size=True,
+                                  export_skins=False, export_morph=False, export_copyright="Original work for Logan's World")
         if blend_dir:
             bpy.ops.wm.save_as_mainfile(filepath=str(Path(blend_dir).resolve() / f"{self.name}.blend"))
 
@@ -431,6 +466,7 @@ def main():
     for character in (player_1(), player_2()):
         character.export(blend)
         print(character.name, "atlas rows used", round(character.used, 2))
+    (HERE / "clips.json").write_text(json.dumps(motion.metadata(), indent=2) + "\n")
 
 
 main()

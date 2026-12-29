@@ -1,19 +1,32 @@
+import { movement, trainerSweep } from "@logans-world/content";
 import type { Player, Slot } from "./index";
-import { DODGE_DURATION_TICKS } from "./movement";
+
+export type SweepConfig = typeof trainerSweep;
+export type MovementConfig = typeof movement;
 
 export const SWEEP_WINDUP_START = 0;
-export const SWEEP_WINDUP_END = 44;
-export const SWEEP_ACTIVE_START = 45;
-export const SWEEP_ACTIVE_END = 50;
-export const SWEEP_RECOVERY_START = 51;
-export const SWEEP_RECOVERY_END = 86;
-export const SWEEP_CYCLE_TICKS = SWEEP_RECOVERY_END + 1;
+export const SWEEP_WINDUP_END = trainerSweep.windupTicks - 1;
+export const SWEEP_ACTIVE_START = trainerSweep.windupTicks;
+export const SWEEP_ACTIVE_END =
+  trainerSweep.windupTicks + trainerSweep.activeTicks - 1;
+export const SWEEP_RECOVERY_START =
+  trainerSweep.windupTicks + trainerSweep.activeTicks;
+export const SWEEP_RECOVERY_END =
+  trainerSweep.windupTicks +
+  trainerSweep.activeTicks +
+  trainerSweep.recoveryTicks -
+  1;
+export const SWEEP_CYCLE_TICKS =
+  trainerSweep.windupTicks +
+  trainerSweep.activeTicks +
+  trainerSweep.recoveryTicks;
 
-export const SWEEP_RADIUS_METRES = 3;
-export const SWEEP_SECTOR_DEGREES = 120;
+export const SWEEP_RADIUS_METRES = trainerSweep.radiusMetres;
+export const SWEEP_SECTOR_DEGREES = trainerSweep.arcDegrees;
+export const SWEEP_DAMAGE_PIPS = trainerSweep.damagePips;
 
-export const DODGE_IMMUNITY_START_AGE = 3;
-export const DODGE_IMMUNITY_END_AGE = 11;
+export const DODGE_IMMUNITY_START_AGE = movement.immuneFrom;
+export const DODGE_IMMUNITY_END_AGE = movement.immuneThrough;
 
 const GEOMETRY_EPSILON = 1e-9;
 const DEFAULT_DIRECTION: Vec2XZ = { x: 0, z: -1 };
@@ -25,12 +38,17 @@ export interface Vec2XZ {
   readonly z: number;
 }
 
+export interface SweepStepConfig {
+  readonly sweep?: SweepConfig;
+  readonly movement?: MovementConfig;
+}
+
 export interface SweepState {
   /** Trainer foot position in world metres (XZ plane). */
   readonly origin: Vec2XZ;
   /** Phase of the most recently evaluated tick (defaults to "windup" before first step). */
   readonly phase: SweepPhase;
-  /** Evaluated age within the 87-tick cycle (0–86), or -1 before the first step. */
+  /** Evaluated age within the configured sweep cycle (0..cycleTicks - 1), or -1 before the first step. */
   readonly age: number;
   /** 1-based swing index incremented each time a new windup starts at age 0 (0 before first step). */
   readonly swing: number;
@@ -40,6 +58,8 @@ export interface SweepState {
   readonly radius: number;
   /** Total sweep sector arc in degrees, centered on direction. */
   readonly sectorDegrees: number;
+  /** Damage pips dealt per hit during this swing. */
+  readonly damagePips: number;
   /** Player slots already damaged during the current swing. */
   readonly hitSlots: readonly Slot[];
 }
@@ -61,6 +81,7 @@ export interface SweepHitEvent {
   readonly phase: "active";
   readonly age: number;
   readonly slot: Slot;
+  readonly damagePips: number;
   readonly origin: Vec2XZ;
   readonly direction: Vec2XZ;
   readonly dodgeAge: number | null;
@@ -86,36 +107,66 @@ export interface SweepStepResult {
 
 /**
  * Derives zero-based dodge age from remaining boosted movement ticks after stepMovement.
- * A fresh 18-tick dodge leaves 17 remaining ticks (age 0); 14 -> age 3; 6 -> age 11; 0 -> null.
+ * Age equals movement.dodgeTicks - 1 - dodgeTicks while dodgeTicks is in [1, dodgeTicks - 1];
+ * 0 or out-of-range timers return null (no immunity).
  */
-export function getDodgeAge(dodgeTicks: number): number | null {
+export function getDodgeAge(
+  dodgeTicks: number,
+  movementConfig: MovementConfig = movement,
+): number | null {
   if (
     !Number.isFinite(dodgeTicks) ||
     dodgeTicks <= 0 ||
-    dodgeTicks >= DODGE_DURATION_TICKS
+    dodgeTicks >= movementConfig.dodgeTicks
   ) {
     return null;
   }
-  return DODGE_DURATION_TICKS - 1 - dodgeTicks;
+  return movementConfig.dodgeTicks - 1 - dodgeTicks;
 }
 
 /**
- * Returns true when remaining boosted ticks correspond to dodge immunity ages 3–11 inclusive.
+ * Returns true when remaining boosted ticks fall within the configured inclusive dodge immunity window.
  */
-export function isDodgeImmune(dodgeTicks: number): boolean {
-  const dodgeAge = getDodgeAge(dodgeTicks);
+export function isDodgeImmune(
+  dodgeTicks: number,
+  movementConfig: MovementConfig = movement,
+): boolean {
+  const dodgeAge = getDodgeAge(dodgeTicks, movementConfig);
   return (
     dodgeAge !== null &&
-    dodgeAge >= DODGE_IMMUNITY_START_AGE &&
-    dodgeAge <= DODGE_IMMUNITY_END_AGE
+    dodgeAge >= movementConfig.immuneFrom &&
+    dodgeAge <= movementConfig.immuneThrough
   );
 }
 
-function phaseForAge(age: number): SweepPhase {
-  if (age <= SWEEP_WINDUP_END) {
+function getPhaseBounds(sweepConfig: SweepConfig) {
+  const windupStart = 0;
+  const windupEnd = sweepConfig.windupTicks - 1;
+  const activeStart = sweepConfig.windupTicks;
+  const activeEnd = sweepConfig.windupTicks + sweepConfig.activeTicks - 1;
+  const recoveryStart = sweepConfig.windupTicks + sweepConfig.activeTicks;
+  const recoveryEnd =
+    sweepConfig.windupTicks +
+    sweepConfig.activeTicks +
+    sweepConfig.recoveryTicks -
+    1;
+
+  return {
+    windupStart,
+    windupEnd,
+    activeStart,
+    activeEnd,
+    recoveryStart,
+    recoveryEnd,
+  };
+}
+
+function phaseForAge(age: number, sweepConfig: SweepConfig): SweepPhase {
+  const { windupEnd, activeEnd } = getPhaseBounds(sweepConfig);
+  if (age <= windupEnd) {
     return "windup";
   }
-  if (age <= SWEEP_ACTIVE_END) {
+  if (age <= activeEnd) {
     return "active";
   }
   return "recovery";
@@ -182,6 +233,10 @@ function isInsideSweepSector(
     return false;
   }
 
+  if (sectorDegrees >= 360) {
+    return true;
+  }
+
   const nx = dx / dist;
   const nz = dz / dist;
   const dot = nx * direction.x + nz * direction.z;
@@ -191,10 +246,15 @@ function isInsideSweepSector(
 }
 
 /**
- * Creates a practice trainer sweep anchored at world XZ (x, z).
+ * Creates a practice trainer sweep anchored at world XZ (x, z) using the validated
+ * trainer sweep configuration from @logans-world/content by default.
  * The first call to stepSweep evaluates windup tick 0 and locks onto the nearest target.
  */
-export function createSweep(x: number, z: number): SweepState {
+export function createSweep(
+  x: number,
+  z: number,
+  sweepConfig: SweepConfig = trainerSweep,
+): SweepState {
   return {
     origin: {
       x: Number.isFinite(x) ? x : 0,
@@ -204,25 +264,38 @@ export function createSweep(x: number, z: number): SweepState {
     age: -1,
     swing: 0,
     direction: { ...DEFAULT_DIRECTION },
-    radius: SWEEP_RADIUS_METRES,
-    sectorDegrees: SWEEP_SECTOR_DEGREES,
+    radius: sweepConfig.radiusMetres,
+    sectorDegrees: sweepConfig.arcDegrees,
+    damagePips: sweepConfig.damagePips,
     hitSlots: [],
   };
 }
 
 /**
  * Advances the practice trainer sweep by one 60 Hz tick using post-movement player states.
- * Evaluates tick 0 on the first call, cycles 0–86 (windup 0–44, active 45–50, recovery 51–86),
- * and returns a fresh SweepState plus overlay/feedback events without mutating inputs.
+ * Evaluates tick 0 on the first call, derives phase boundaries, geometry, damagePips, and
+ * dodge immunity from @logans-world/content (or optional config overrides), and returns a
+ * fresh SweepState plus overlay/feedback events without mutating inputs.
  */
 export function stepSweep(
   sweep: SweepState,
   players: readonly Player[],
+  config?: SweepStepConfig,
 ): SweepStepResult {
-  const startingNewSwing = sweep.age < 0 || sweep.age >= SWEEP_RECOVERY_END;
-  const age = startingNewSwing ? SWEEP_WINDUP_START : sweep.age + 1;
+  const sweepConfig = config?.sweep ?? trainerSweep;
+  const movementConfig = config?.movement ?? movement;
+  const bounds = getPhaseBounds(sweepConfig);
+
+  const startingNewSwing = sweep.age < 0 || sweep.age >= bounds.recoveryEnd;
+  const age = startingNewSwing ? bounds.windupStart : sweep.age + 1;
   const swing = startingNewSwing ? sweep.swing + 1 : sweep.swing;
-  const phase = phaseForAge(age);
+  const phase = phaseForAge(age, sweepConfig);
+
+  const radius = config?.sweep ? sweepConfig.radiusMetres : sweep.radius;
+  const sectorDegrees = config?.sweep
+    ? sweepConfig.arcDegrees
+    : sweep.sectorDegrees;
+  const damagePips = config?.sweep ? sweepConfig.damagePips : sweep.damagePips;
 
   const origin: Vec2XZ = { x: sweep.origin.x, z: sweep.origin.z };
   const direction: Vec2XZ = startingNewSwing
@@ -234,9 +307,9 @@ export function stepSweep(
   const events: SweepEvent[] = [];
 
   if (
-    age === SWEEP_WINDUP_START ||
-    age === SWEEP_ACTIVE_START ||
-    age === SWEEP_RECOVERY_START
+    age === bounds.windupStart ||
+    age === bounds.activeStart ||
+    age === bounds.recoveryStart
   ) {
     events.push({
       type: "phase",
@@ -245,8 +318,8 @@ export function stepSweep(
       age,
       origin,
       direction,
-      radius: sweep.radius,
-      sectorDegrees: sweep.sectorDegrees,
+      radius,
+      sectorDegrees,
     });
   }
 
@@ -259,22 +332,16 @@ export function stepSweep(
       }
 
       if (
-        !isInsideSweepSector(
-          origin,
-          direction,
-          sweep.radius,
-          sweep.sectorDegrees,
-          player,
-        )
+        !isInsideSweepSector(origin, direction, radius, sectorDegrees, player)
       ) {
         continue;
       }
 
-      const dodgeAge = getDodgeAge(player.dodgeTicks);
+      const dodgeAge = getDodgeAge(player.dodgeTicks, movementConfig);
       if (
         dodgeAge !== null &&
-        dodgeAge >= DODGE_IMMUNITY_START_AGE &&
-        dodgeAge <= DODGE_IMMUNITY_END_AGE
+        dodgeAge >= movementConfig.immuneFrom &&
+        dodgeAge <= movementConfig.immuneThrough
       ) {
         events.push({
           type: "dodged",
@@ -295,6 +362,7 @@ export function stepSweep(
           phase: "active",
           age,
           slot: player.slot,
+          damagePips,
           origin,
           direction,
           dodgeAge,
@@ -310,8 +378,9 @@ export function stepSweep(
       age,
       swing,
       direction,
-      radius: sweep.radius,
-      sectorDegrees: sweep.sectorDegrees,
+      radius,
+      sectorDegrees,
+      damagePips,
       hitSlots,
     },
     events,

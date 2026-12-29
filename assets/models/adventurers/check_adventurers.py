@@ -1,6 +1,6 @@
-"""Reimport the adventurers, check them against the brief and render previews.
+"""Reimport the adventurers, check the models and clips, and render previews.
 
-    python check_adventurers.py [--no-render | sheets | wide | orbit]
+    python check_adventurers.py [--no-render | sheets | wide | orbit | idle | walk | dodge]
     (pip install bpy==5.3.1 pillow==13.0.0)
 
 All renders use one sample per pixel, flat suns and no smoothing, so they show
@@ -14,20 +14,35 @@ from pathlib import Path
 
 import bpy
 from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 from PIL import Image
 
 HERE = Path(__file__).resolve().parent
 TREE = HERE.parent / "tree"
 OUT = HERE / "previews"
 NAMES = ("player-1", "player-2")
+CLIPS = json.loads((HERE / "clips.json").read_text())
+FPS = CLIPS["sampleRate"]
 GRASS, BARK = (126, 200, 80), (74, 50, 36)  # preview backdrops, not project colours
 V = Vector
 
 
+def read(path):
+    raw = path.read_bytes()
+    size = struct.unpack_from("<I", raw, 12)[0]
+    return json.loads(raw[20:20 + size]), raw[28 + size:], len(raw)
+
+
 def load(path, at=(0, 0), turn=0, pose=None):
     before = set(bpy.data.objects)
+    bpy.context.scene.render.fps = FPS
     bpy.ops.import_scene.gltf(filepath=str(path))
     new = [o for o in bpy.data.objects if o not in before]
+    if path.stem in NAMES:  # the importer leaves the first clip applied, so read the rest pose from the file
+        for node in read(path)[0]["nodes"]:
+            x, y, z = node.get("translation", (0, 0, 0))
+            next(o for o in new if o.name.split(".")[0] == node["name"])["rest"] = (x, -z, y)
+        play(new, None)
     if pose:
         for o in new:
             q = pose.get(o.name.split(".")[0])
@@ -40,32 +55,105 @@ def load(path, at=(0, 0), turn=0, pose=None):
     return new
 
 
+def play(objs, clip, frame=0):
+    """Show one frame of a reimported clip, or the rest pose."""
+    for o in objs:
+        if o.animation_data:
+            o.animation_data.action = None
+            for track in o.animation_data.nla_tracks:
+                track.mute = track.name.split(".")[0] != clip
+    bpy.context.scene.frame_set(frame + 1)  # the importer starts every strip at frame 1
+    for o in objs:
+        if clip is None and "rest" in o:
+            o.location, o.rotation_mode, o.rotation_quaternion = o["rest"], "QUATERNION", (1, 0, 0, 0)
+    bpy.context.view_layer.update()
+
+
 def check():
     for name in NAMES:
         path = HERE / f"{name}.glb"
-        raw = path.read_bytes()
-        size = struct.unpack_from("<I", raw, 12)[0]
-        doc = json.loads(raw[20:20 + size])
+        doc, data, length = read(path)
         prims = [p for m in doc["meshes"] for p in m["primitives"]]
         tris = sum(doc["accessors"][p["indices"]]["count"] // 3 for p in prims)
         view = doc["bufferViews"][doc["images"][0]["bufferView"]]
-        png = raw[28 + size + view.get("byteOffset", 0):][:view["byteLength"]]
+        png = data[view.get("byteOffset", 0):][:view["byteLength"]]
         width, height = struct.unpack(">II", png[16:24])
         bpy.ops.wm.read_factory_settings(use_empty=True)
         objs = [o for o in load(path) if o.type == "MESH"]
         ps = [(p.x, p.z, -p.y) for o in objs for p in (o.matrix_world @ v.co for v in o.data.vertices)]
         low, high = ([round(f(p[a] for p in ps), 3) for a in range(3)] for f in (min, max))
-        print(f"{name}: {len(raw)} bytes, {tris} triangles, {len(doc['materials'])} material, {len(prims)} draw calls, "
+        print(f"{name}: {length} bytes, {tris} triangles, {len(doc['materials'])} material, {len(prims)} draw calls, "
               f"texture {width}x{height} ({len(png)} bytes), sampler {doc['samplers']}")
         print("  bounds (glTF)", low, high)
         assert tris <= 8000 and len(doc["materials"]) <= 3
         assert doc["samplers"][0]["magFilter"] == 9728, "nearest magnification"
         assert abs(low[1]) < .002 and 1.65 <= high[1] <= 1.75, "feet or height"
-        assert not {"animations", "skins", "extensionsRequired"} & set(doc)
+        assert not {"skins", "extensionsRequired"} & set(doc)
         assert not any("rotation" in n or "scale" in n for n in doc["nodes"])
         for o in objs:
             assert all(p.area > 1e-8 for p in o.data.polygons), f"{o.name} has an empty face"
+        check_clips(name, doc, objs)
     print("Checks passed")
+
+
+def world(o, polys=None):
+    vs = [o.matrix_world @ v.co for v in o.data.vertices]
+    return BVHTree.FromPolygons(vs, polys or [tuple(p.vertices) for p in o.data.polygons]), vs
+
+
+def check_clips(name, doc, objs):
+    facts = CLIPS["characters"][name]["clips"]
+    root = next(i for i, n in enumerate(doc["nodes"]) if n["name"] == name)
+    assert {a["name"] for a in doc["animations"]} == set(facts), "clip names"
+    for a in doc["animations"]:
+        assert all(c["target"]["node"] != root and c["target"]["path"] in ("translation", "rotation") for c in a["channels"])
+        length = max(doc["accessors"][s["input"]]["max"][0] for s in a["samplers"])
+        assert abs(length - facts[a["name"]]["duration"]) < 1e-4, "duration"
+    part = {o.data.name.split(".")[0]: o for o in objs}
+    cloth = part.get("Cape") or part["Mantle"]
+    # Shoulders and the pauldron sit against the cloth by design. Test each arm beyond this distance
+    # from its pivot. The bent elbow of player-1 comes closest, so more of that arm is tested.
+    clear = {"ArmL": .27, "ArmR": .20 if name == "player-1" else .27}
+    play(objs, None)
+    far = {k: [tuple(p.vertices) for p in part[k].data.polygons if p.center.length > clear[k]] for k in ("ArmL", "ArmR")}
+    coat = [tuple(p.vertices) for p in part["Body"].data.polygons if name == "player-2" and p.center.z < .5 and abs(p.normal.z) < .9]
+
+    def contacts():
+        tree, _ = world(cloth)
+        legs = sum(len(tree.overlap(world(part[k])[0])) for k in ("LegL", "LegR"))
+        arms = sum(len(tree.overlap(world(part[k], far[k])[0])) for k in far)
+        if coat:  # boots must also stay inside or below the coat hem
+            hem = world(part["Body"], coat)[0]
+            legs += sum(len(hem.overlap(world(part[k])[0])) for k in ("LegL", "LegR"))
+        return legs, arms
+    rest = contacts()
+    for clip, fact in facts.items():
+        frames = round(fact["duration"] * FPS)
+        soles, lowest, touch, slips, poses = [], 9, [0, 0], [0], []
+        planted = {}
+        for f in range(frames + 1):
+            play(objs, clip, f)
+            shoes = {k: world(part["Leg" + k])[1] for k in "RL"}
+            soles.append(min(v.z for vs in shoes.values() for v in vs))
+            lowest = min(lowest, min(v.z for o in objs for v in world(o)[1]))
+            touch = [max(a, b) for a, b in zip(touch, contacts())]
+            poses.append([c for o in objs for row in o.matrix_world for c in row])
+            for k, (a, b) in fact.get("planted", {}).items():
+                if a <= f / FPS <= b:  # the lowest shoe point must stay put on moving ground
+                    i = min(range(len(shoes[k])), key=lambda i: shoes[k][i].z)
+                    now = [v.y + fact["speedMps"] * f / FPS for v in shoes[k]]
+                    if k in planted:
+                        slips.append(abs(now[i] - planted[k][i]))
+                    planted[k] = now
+                    assert abs(shoes[k][i].z) < .003, "planted foot height"
+        jump = max(abs(a - b) for a, b in zip(poses[0], poses[-1]))
+        print(f"  {clip}: {fact['duration']} s, sole height {min(soles):.3f} to {max(soles):.3f} m, slip per frame {max(slips) * 1000:.1f} mm, "
+              f"end joins start within {jump:.4f}, cloth contacts legs {touch[0]} (rest {rest[0]}), hands {touch[1]} (rest {rest[1]})")
+        assert min(soles) > -.003 and lowest > -.003, "nothing goes through the ground"
+        assert max(soles) < .03, "a foot stays close to the ground"
+        assert jump < 1e-3, "clip must return to its start"
+        assert max(slips) < .005, "foot slip"
+        assert touch == [0, 0], "cloth intersection"
 
 
 # --- Rendering ------------------------------------------------------------
@@ -229,10 +317,82 @@ def orbit(frames=60):
     shots[0].save(OUT / "orbit.gif", save_all=True, append_images=shots[1:], duration=80, loop=0, optimize=True)
 
 
+def clip_loop(clip, fps, names):
+    """Front, side and rear loop. Walk adds ground marks that move at the authored speed."""
+    size, views, strips = (160, 190), (0, 90, 180), []
+    for name in names:
+        fact = CLIPS["characters"][name]["clips"][clip]
+        count = round(fact["duration"] * fps)
+        stage(size, True)
+        objs = load(HERE / f"{name}.glb")
+        shade()
+        marks = []
+        for k in range(-6, 7) if clip == "Walk" else ():
+            bpy.ops.mesh.primitive_plane_add(size=1, location=(0, k * .4, -.004))
+            mark = bpy.context.object
+            mark.scale = (1.3, .07, 1)
+            mark.data.materials.append(flat("mark", (.10, .30, .06)))
+            mark.visible_shadow = False
+            marks.append((mark, k * .4))
+        shots = []
+        for f in range(count + (not fact["loop"])):
+            play(objs, clip, round(f / fps * FPS))
+            for o, y in marks:
+                o.location.y = y - fact.get("speedMps", 0) * f / fps % .4
+            row = Image.new("RGBA", (size[0] * 3, size[1]), (126, 190, 96, 255) if marks else (178, 196, 214, 255))
+            for k, yaw in enumerate(views):
+                aim(yaw, 12, 10, (0, 0, .82), 2.15)
+                row.alpha_composite(shoot(), (size[0] * k, 0))
+            shots.append(row.convert("RGB"))
+        strips.append(shots)
+    out = []
+    for rows in zip(*strips):
+        im = Image.new("RGB", (size[0] * 3, size[1] * len(rows)))
+        for r, row in enumerate(rows):
+            im.paste(row, (0, size[1] * r))
+        out.append(im)
+    times = [round(1000 / fps)] * len(out)
+    if clip == "Dodge":  # full speed, pause, quarter speed, pause
+        times[-1] = 500
+        out, times = out * 2, times + [4 * t for t in times[:-1]] + [500]
+    sheet = Image.new("RGB", (out[0].width, out[0].height * len(out)))
+    for k, im in enumerate(out):
+        sheet.paste(im, (0, im.height * k))
+    palette = sheet.quantize(255, method=Image.Quantize.MAXCOVERAGE)
+    out = [im.resize((im.width * 2, im.height * 2), Image.NEAREST).quantize(palette=palette, dither=Image.Dither.NONE) for im in out]
+    tag = f"-{names[0][-1]}" if len(names) == 1 else ""
+    out[0].save(OUT / f"{clip.lower()}{tag}.gif", save_all=True, append_images=out[1:], duration=times, loop=0, optimize=True)
+
+
+def flat(name, color):
+    mat = bpy.data.materials.get(name) or bpy.data.materials.new(name)
+    mat.use_nodes = True
+    nodes = mat.node_tree.nodes
+    nodes.clear()
+    glow, out = nodes.new("ShaderNodeEmission"), nodes.new("ShaderNodeOutputMaterial")
+    glow.inputs[0].default_value = (*color, 1)
+    mat.node_tree.links.new(glow.outputs[0], out.inputs[0])
+    return mat
+
+
+def idle():
+    for name in NAMES:
+        clip_loop("Idle", 10, [name])
+
+
+def walk():
+    for name in NAMES:
+        clip_loop("Walk", 50, [name])
+
+
+def dodge():
+    clip_loop("Dodge", 50, NAMES)
+
+
 todo = [a for a in sys.argv[1:] if not a.startswith("--")]
 check()
 if "--no-render" not in sys.argv:
     OUT.mkdir(exist_ok=True)
-    for job in (sheets, wide, orbit):
+    for job in (sheets, wide, orbit, idle, walk, dodge):
         if not todo or job.__name__ in todo:
             job()

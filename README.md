@@ -9,7 +9,7 @@ A browser-first cooperative action RPG. Explore a world based on Logan's drawing
 - assets — game art and sound
 - docs — design decisions
 
-Initial scaffold only. The first playtest should cover two-player movement, free camera rotation, zoom and locked views. Art direction is pending Logan's choice.
+Initial scaffold only. The first playtest should cover two-player movement, free camera rotation, zoom and locked views. Logan chose pixelated 3D. See [visual direction](docs/design.md#visual-direction).
 
 ## Development
 

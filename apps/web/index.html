@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>Logan’s World · Windfall Meadow</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #132f34;
+        color: #fff8dc;
+        font: 600 14px system-ui;
+        overflow: hidden;
+      }
+      canvas {
+        display: block;
+        width: 100vw;
+        height: 100dvh;
+        image-rendering: pixelated;
+        touch-action: none;
+        cursor: grab;
+      }
+      header,
+      footer {
+        position: fixed;
+        left: 0;
+        right: 0;
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+        align-items: start;
+        pointer-events: none;
+        padding: 20px;
+      }
+      header {
+        top: 0;
+        background: linear-gradient(#14274066, transparent);
+      }
+      footer {
+        bottom: 0;
+        align-items: end;
+        background: linear-gradient(transparent, #14274066);
+      }
+      .panel,
+      button,
+      dialog {
+        background: #12293af2;
+        color: inherit;
+        box-shadow:
+          0 3px #0a1e2b88,
+          inset 0 0 0 1px #fff4;
+        border: 0;
+        border-radius: 9px;
+        padding: 10px 15px;
+        line-height: 1.65;
+      }
+      button {
+        cursor: pointer;
+        pointer-events: auto;
+        font: inherit;
+      }
+      button:hover {
+        background: #335467;
+      }
+      small {
+        display: block;
+        letter-spacing: 0.19em;
+        font-size: 10px;
+        color: #ffe29a;
+      }
+      h1 {
+        font: 700 21px Georgia;
+        margin: 2px 0;
+      }
+      b {
+        color: #ffad86;
+      }
+      i {
+        color: #e0b6ff;
+        font-style: normal;
+      }
+      dialog {
+        margin: auto;
+        max-width: min(90vw, 440px);
+        padding: 25px;
+      }
+      dialog::backdrop {
+        background: #081c2a88;
+      }
+      @media (max-width: 680px) {
+        header,
+        footer {
+          padding: 8px;
+          font-size: 11px;
+        }
+        .panel,
+        button {
+          padding: 7px;
+        }
+        h1 {
+          font-size: 16px;
+        }
+        small {
+          font-size: 8px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <canvas tabindex="-1" aria-label="Two-player movement practice"></canvas>
+    <header>
+      <div class="panel">
+        <small>LOGAN’S WORLD</small>
+        <h1>Windfall Meadow</h1>
+      </div>
+      <div class="panel" id="camera"></div>
+    </header>
+    <footer>
+      <div class="panel" id="players"></div>
+      <button id="help">Controls · H</button>
+    </footer>
+    <dialog>
+      <small>LOCAL CO-OP</small>
+      <h1>Explore together</h1>
+      <p>
+        Follow the wooden bridge uphill to the tree. Try dodging around the
+        pillar.
+      </p>
+      <p>
+        <b>Player 1</b> · WASD + Space<br /><i>Player 2</i> · Arrows + right
+        Shift
+      </p>
+      <p>
+        Drag to orbit. Scroll to zoom. C cycles views, R recenters, V passes
+        camera control. Enter restarts.
+      </p>
+      <p>
+        Press A to join with a standard gamepad. The first pad replaces Player
+        2’s keys, the next replaces Player 1’s. Move with the left stick, dodge
+        with A, orbit with the right stick and zoom with triggers. LB cycles
+        views, RB takes the camera, right stick click recenters.
+      </p>
+      <p id="notice"></p>
+      <button id="resume">Resume</button>
+      <button id="keys">Use keyboards</button>
+    </dialog>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

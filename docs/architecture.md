@@ -23,10 +23,10 @@ Use the same tree asset with two encounter records. Defeating the healer must le
 
 ## Browser target for issue #5
 
-This is the planned stack. The current build is a simulation module.
+This is the planned stack. The arena implements Vite, Three.js, WebGL2, pixel scaling, GLB models, PBR surfaces and instanced vegetation. HDR, custom shader effects and audio remain future work.
 
-- TypeScript compiles to JavaScript. Bun manages workspaces and tests. Vite will serve and bundle the browser app.
-- Three.js will render through WebGL2 on an HTML canvas. Draw to a low-resolution target, enlarge with nearest filtering and keep interface text at display resolution. Test 640×360 against a higher internal resolution on the same orbit.
+- TypeScript compiles to JavaScript. Bun manages workspaces and tests. Vite serves and bundles the browser app.
+- Three.js renders through WebGL2 on an HTML canvas. Draw to a low-resolution target, enlarge with nearest filtering and keep interface text at display resolution. Test 640×360 against a higher internal resolution on the same orbit.
 - Use GLSL for focused effects such as grass sway and world-space attack warnings. Keep the warning readable from behind the tree and with effects reduced. Do not round simulation positions to the pixel grid.
 - Start with rough PBR surfaces and a prefiltered HDR environment for soft ambient light. Compare shadow detail and silhouette contrast under fixed exposure. Retain a cheaper lighting preset for slower devices.
 - Instance repeated grass, rocks and trees in bounded chunks. Seed procedural meshes and reuse geometry. Keep the hand-authored GLB hero models distinct. Measure draw calls and p95 frame times before and after each optimization.

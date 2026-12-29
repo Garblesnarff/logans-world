@@ -2,6 +2,11 @@
   "name": "@logans-world/web",
   "private": true,
   "dependencies": {
-    "@logans-world/simulation": "workspace:*"
+    "@logans-world/simulation": "workspace:*",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.188.0",
+    "vite": "^8.4.6"
   }
 }

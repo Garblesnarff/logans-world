@@ -10,17 +10,19 @@ A browser-first cooperative action RPG. Explore a world based on Logan's drawing
 - assets — game art and sound
 - docs — design decisions
 
-Initial scaffold only. The first playtest should cover two-player movement, free camera rotation, zoom and locked views. Logan chose pixelated 3D. See [visual direction](docs/design.md#visual-direction).
+Windfall Meadow is a local two-player movement prototype. Logan chose pixelated 3D. See [visual direction](docs/design.md#visual-direction).
 
 ## Development
 
-Use Bun 1.4.4 from the repository root.
+Use Bun 1.4.4 from the repository root. After installation, launch with `bun run dev` and open the address it prints.
 
 - `bun install --frozen-lockfile` installs all workspaces.
-- `bun run check` type-checks sources, runs tests and builds the browser module in dist/.
+- `bun run check` type-checks sources, runs tests and builds the Three.js game in apps/web/dist/.
 
 The web workspace imports the simulation directly. Keep game rules free of browser APIs.
-This scaffold has no playable screen or development server yet.
+Press H for controls. Move together with WASD and arrows. Dodge with Space and right Shift. Drag to orbit, scroll to zoom, C to cycle locks, R to recenter and Enter to reset. Standard gamepads join with A. The first takes player two, the second takes player one. V passes camera control. A disconnected pad pauses play.
+
+[Playtest evidence](docs/playtests/arena/README.md) · The tree is a visual landmark. Combat comes later.
 
 [Design direction](docs/design.md)
 

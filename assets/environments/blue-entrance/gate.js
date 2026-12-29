@@ -77,7 +77,7 @@ export const WALK = { south: 11.2, mouth: 0.75, far: END - 0.45, ramp: [-9.4, -1
 export const height = (z) => WALK.low * clamp((WALK.ramp[0] - z) / (WALK.ramp[0] - WALK.ramp[1]));
 /** Half width of the walkable strip at z. */
 export function halfWidth(z) {
-  if (z > WALK.mouth + 1.2) return Math.min(4.6, 2.1 + (z - WALK.mouth - 1.2) * 1.3);
+  if (z > WALK.mouth + 1.2) return 2.1 + 1.9 * ease(8.6, 10.4, z);
   if (z > WALK.mouth) return mix(WALK.lane, 2.1, (z - WALK.mouth) / 1.2);
   if (z > END) return WALK.lane;
   if (z > END - 1) return mix(WALK.lane, 1.7, END - z);

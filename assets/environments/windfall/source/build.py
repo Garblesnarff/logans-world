@@ -34,6 +34,7 @@ def meshes():
     shard, frame = P.shard()
     deck, under, rails, patch = P.bridge()
     shelf, pier, foot, edge = P.shelf(), P.abutment(), P.footing(), P.corner()
+    spur = P.buttress()
     cliffs = [P.cliff("cliff-a", 0), P.cliff("cliff-b", 1), P.cliff("cliff-c", 2), P.cliff("cliff-spring", 3, True)]
     turfs = [P.turf("turf-a"), P.turf("turf-b"), P.turf("turf-c")]
     rocks = [P.boulder("boulder-a", (1.0, .72, .84)), P.boulder("boulder-b", (.62, .5, .56), "band"), P.slabs()]
@@ -45,8 +46,8 @@ def meshes():
         P.canopy("canopy-gold", [(0, 5.4, 0, 4.2), (1.7, 4.6, .8, 3.0), (-1.6, 4.5, .4, 3.0), (.1, 7.0, 0, 2.7)], 4.6, "gold"),
         P.far_bank(), P.far_ridge()]
     small = [
-        P.tuft("grass-short", 5, .17, .024, .09), P.tuft("grass-long", 6, .27, .024, .13),
-        P.tuft("grass-seeding", 7, .46, .02, .17, V((.95, .82, .5))),
+        P.tuft("grass-short", 4, .17, .024, .09), P.tuft("grass-long", 5, .27, .024, .13),
+        P.tuft("grass-seeding", 5, .34, .02, .17, V((.95, .82, .5))),
         P.fern(), P.reeds(), P.ivy(),
         P.flower("flower-daisy", .22, 0xFFF9E6, 5, .062, 0xFFC94A),
         P.flower("flower-poppy", .26, 0xF0705A, 4, .066, 0x5B3040),
@@ -62,7 +63,7 @@ def meshes():
         bake(m, [deck, patch, rails], reach=.5)
     bake(under, [deck, patch])
     bake(rails, [deck], reach=.6)
-    for m in cliffs + [foot, pier, edge]:
+    for m in cliffs + [foot, pier, edge, spur]:
         bake(m)
     for m in cliffs:  # shade under the turf lip
         for f in m.faces:
@@ -73,7 +74,7 @@ def meshes():
     bake(fall)
     for m in turfs:
         bake(m, reach=.3)
-    terrain = [P.ground(), shelf, *cliffs, foot, edge, *turfs, *rocks, *far]
+    terrain = [P.ground(), shelf, *cliffs, foot, edge, spur, *turfs, *rocks, *far]
     built = [left, right, roots, shard, deck, under, rails, patch, pier, arch, crawl, fall]
     life = [*small, shrub, shrooms, P.cascade(), *seeds]
     return terrain, built, life, frame
@@ -123,7 +124,8 @@ def layout(painted):
             x, z = x0 + (x1 - x0) * t, z0 + (z1 - z0) * t
             bridge = abs(x) < 1.4 and -5.1 < z < -1.9
             name = "cliff-spring" if abs(x - spring[0]) < .3 and abs(z - spring[1]) < .1 else r.choice(("cliff-a", "cliff-b", "cliff-c"))
-            cliffs[name].append((x, y, z, yaw, length / n / 1.5))
+            k = r.uniform(0, .1)
+            cliffs[name].append((x + math.sin(yaw) * k, y, z + math.cos(yaw) * k, yaw, length / n / 1.5))
             if y > 0:
                 foot.append((x, y - 3.2, z, yaw, 1.02))
             if lip and not bridge:
@@ -139,10 +141,12 @@ def layout(painted):
     for x in (-8.25, -6.75, 6.75, 8.25):       # the back edge keeps its sod where the shelf ends
         turf["turf-a"].append((x, 1.5, -10, pi, 1))
     for n, rows in {**cliffs, **turf}.items():
-        L.put(n, n, rows, "banks", shadow=n.startswith("turf"))
+        L.put(n, n, rows, "banks")
     L.put("cliff-footing", "cliff-footing", foot, "banks")
     L.put("cliff-corner", "cliff-corner", corners, "banks")
 
+    L.put("bank-buttress", "bank-buttress", [(-7.4, 0, 6, 0, 1), (4.6, 0, 6, .1, 1.05), (9, 0, 3.3, pi / 2, 1), (9, 0, -.2, pi / 2 + .1, .85), (-9, 0, 4.0, -pi / 2, 1.05), (-9, 0, .2, -pi / 2, .9),
+                                             (9, 1.5, -6.4, pi / 2, 1.1), (-9, 1.5, -8.6, -pi / 2, 1.15), (7.4, 1.5, -5, 0, .8), (-3.7, 1.5, -5, .1, .75), (8.0, 1.5, -10, pi, 1.1), (-7.6, 1.5, -10, pi, 1.05)], "banks", shadow=True)
     # Rocks and roots dress the rim outside the walk limits (|x| 8.7, z -9.7 and 5.7).
     L.put("root-fall", "root-fall", [(-2.75, 1.5, -5.02, 0, 1), (3.35, 1.5, -5.02, .05, .92), (6.7, 1.5, -5.02, -.1, .7), (-7.6, 1.5, -5.02, .1, .66)], "sanctuary", shadow=True)
     L.put("root-arch", "root-arch", [(-6.0, 1.42, -10.45, .15, 1.0), (6.1, 1.4, -10.5, -.2, .95), (-9.35, 1.42, -8.3, 1.45, .8), (9.35, 1.42, -7.2, 1.7, .85),
@@ -155,14 +159,14 @@ def layout(painted):
                                      (-3.4, -2.6, -4.2, .8, 1.2), (5.0, -2.62, -4.1, 2.1, 1.1), (-7.0, -2.6, -2.8, 2.9, 1.1)], "banks", shadow=True)
     L.put("rock-slabs", "rock-slabs", [(9.6, -.12, 1.6, 1.5, .9), (-9.6, -.12, 2.6, -1.5, .95), (7.6, 1.3, -10.7, .2, 1.1), (-7.5, 1.3, -10.75, 3.0, 1.1), (1.9, -.2, 6.55, .1, .7)], "banks", shadow=True)
     L.put("shrub", "shrub", [(-9.35, -.02, 1.0, .3, .8), (9.4, -.02, .2, 1.3, .85), (-9.4, -.02, 4.2, 2.3, .8), (9.4, -.02, 2.8, 2.0, .7), (-9.4, 1.48, -7.4, 1.0, .85), (9.4, 1.48, -8.1, .2, .8), (-7.2, 1.45, -10.35, .5, .9), (6.9, 1.45, -10.4, 2.4, .85)], "banks", shadow=True)
-    L.put("mushrooms", "mushrooms", [(-3.7, 1.5, -10.12, 0, 1.2), (3.6, 1.5, -10.1, 1.2, 1.1), (-9.05, 0, -1.8, 2.0, 1.2), (4.25, 0, .55, .8, .9), (2.62, 0, -.52, 2.8, 1), (9.05, 0, 5.3, 1, 1.1)], "banks")
+    L.put("mushrooms", "mushrooms", [(-3.7, 1.5, -10.12, 0, 1.2), (3.6, 1.5, -10.1, 1.2, 1.1), (-9.05, 0, -1.8, 2.0, 1.2), (4.1, 0, .5, .8, .75), (2.72, 0, -.46, 2.8, .75), (9.05, 0, 5.3, 1, 1.1)], "banks")
     L.put("cascade", "cascade", [(spring[0], .72, spring[1] + .02, 0, 1)], "water")
     L.put("ribbon", "ribbon", [(-1.7, .98 + P.height(-2.22), -2.2, .3, 1), (1.7, .98 + P.height(-4.78), -4.74, -.4, .9), (1.72, .62 + P.height(-3.95), -3.93, 1.2, .8)], "bridge")
 
     # Hanging and wet plants.
     hang = []
     for y, z, yaw in ((1.5, -5, 0), (0, -2, pi), (0, 6, 0)):
-        for _ in range(9 if y else 6):
+        for _ in range({-5: 9, -2: 5, 6: 15}[z]):
             x = r.uniform(-8.6, 8.6)
             if abs(x) > 2.2 and abs(x - spring[0]) > .9:
                 hang.append((x, y - r.uniform(.12, .3), z + math.cos(yaw) * r.uniform(.3, .38), yaw + r.uniform(-.2, .2), r.uniform(.8, 1.25)))
@@ -206,33 +210,34 @@ def layout(painted):
 
     def rich(x, z):
         return max(math.exp(-((x - a) ** 2 + (z - b) ** 2) / 1.6) for a, b in drift)
+    rim = lambda x, z: abs(x) > 8.78 or z > 5.78 or z < -9.78  # past the movement limits
     short, long_, seeding, flowers, ferns = [], [], [], {n: [] for n in ("flower-daisy", "flower-poppy", "flower-bell")}, []
-    while len(short) < 2600:
+    while len(short) < 1900:
         short.append(spot())
-    while len(long_) < 1500:
+    while len(long_) < 1300:
         x, z = spot()
         if r.random() < .16 + rich(x, z):
             long_.append((x, z))
-    while len(seeding) < 210:             # tall heads stay on the rim, away from feet and lanes
-        x, z = spot()
-        if abs(x) > 8.35 or z > 5.35 or z < -9.4 or (-5.45 < z < -5) or (-2 < z < -1.6 and abs(x) > 2.2):
+    while len(seeding) < 170:             # tall heads stay on the rim, away from feet and lanes
+        x, z = spot(.03)
+        if rim(x, z):
             seeding.append((x, z))
     kinds = tuple(flowers)
     home = [(a, b, kinds[i % 3]) for i, (a, b) in enumerate(drift)]
-    while sum(map(len, flowers.values())) < 330:
+    while sum(map(len, flowers.values())) < 300:
         x, z = spot(.12)
         a, b, k = min(home, key=lambda q: math.hypot(q[0] - x, q[1] - z))
         if r.random() < .05 + .8 * math.exp(-((x - a) ** 2 + (z - b) ** 2) / .8):
             flowers[k].append((x, z))
     while len(ferns) < 34:
-        x, z = spot(.2)
-        if abs(x) > 8.5 or z < -9.55 or z > 5.6:
+        x, z = spot(.04)
+        if clear(x, z, .7) and rim(x, z) and (z < -5 or z > -2) and all(math.hypot(x - a, z - b) > .5 for a, b in ferns):
             ferns.append((x, z))
     row = lambda x, z, a=.8, b=1.2: (x, P.height(z), z, r.uniform(0, TAU), r.uniform(a, b))
     L.put("grass-short", "grass-short", [row(*p) for p in short], "meadow", [tint(*p, 1.16) for p in short], density=True)
     L.put("grass-long", "grass-long", [row(*p, .75, 1.05) for p in long_], "meadow", [tint(*p, 1.22) for p in long_], density=True)
-    L.put("grass-seeding", "grass-seeding", [row(*p) for p in seeding], "meadow", [tint(*p, 1.2) for p in seeding], density=True)
-    L.put("fern", "fern", [row(*p) for p in ferns], "meadow", [0x6BB04E if i % 2 else 0x86BF55 for i in range(len(ferns))])
+    L.put("grass-seeding", "grass-seeding", [row(*p, .75, 1.0) for p in seeding], "meadow", [tint(*p, 1.2) for p in seeding], density=True)
+    L.put("fern", "fern", [row(*p, .8, 1.05) for p in ferns], "meadow", [0x6BB04E if i % 2 else 0x86BF55 for i in range(len(ferns))])
     for n, pts in flowers.items():
         L.put(n, n, [row(*p, .85, 1.2) for p in pts], "meadow", density=True)
 
@@ -245,10 +250,10 @@ def layout(painted):
         s = r.uniform(.8, 1.35)
         x, z = math.sin(a) * d, math.cos(a) * d
         banks.append((x, -2.75, z, r.uniform(0, 6), s))
-        for k in range(r.choice((3, 4, 4, 5))):
+        for k in range(r.choice((3, 3, 4, 4))):
             q, e = r.uniform(0, TAU), r.uniform(.5, 3.6) * s
             t = "canopy-gold" if r.random() < .16 else r.choice(("canopy-a", "canopy-b"))
-            trees[t].append((x + math.sin(q) * e * 1.2, -2.4, z + math.cos(q) * e * .8, r.uniform(0, 6), r.uniform(.55, 1.0) * s))
+            trees[t].append((x + math.sin(q) * e * 1.2, -4.1, z + math.cos(q) * e * .8, r.uniform(0, 6), r.uniform(.55, 1.0) * s))
     for i in range(11):
         a = TAU * (i + r.uniform(-.3, .3)) / 11
         d = r.uniform(62, 84)

@@ -10,10 +10,10 @@ V = Vector
 SLOPE = math.atan(.5)
 
 # The cradle: a broken stone ring that stands behind the tree. Angles run from +X over the top.
-CRADLE = V((0, 3.05, -11.0))
+CRADLE = V((0, 1.95, -11.0))
 RADIUS, BAND, DEPTH = 3.95, .92, 1.05
-LEFT, RIGHT = (68, 204), (-24, 27)              # standing arcs, degrees
-CRADLE_SEEDS = [190, 172, 154, 136, 118, 100, 82, 15, -3]  # wake order runs up the left horn, then the stub
+LEFT, RIGHT = (70, 194), (-14, 37)              # standing arcs, degrees
+CRADLE_SEEDS = [177, 161, 145, 129, 113, 97, 81, 22, 6]  # wake order runs up the left horn, then the stub
 SHARD_SEEDS = [-9, 9]                           # the two missing seeds, on the fallen piece
 
 
@@ -28,7 +28,7 @@ def polar(p):
     return V((math.cos(a) * r, math.sin(a) * r, p.z))
 
 
-def arc(m, a0, a1, broken0=False, broken1=False, tile="stone"):
+def arc(m, a0, a1, broken0=False, broken1=False, tile="stone", moss=True):
     """A run of wedge stones between two angles (degrees), with ragged ends."""
     r = m.rng
     a0, a1 = math.radians(a0) * RADIUS, math.radians(a1) * RADIUS
@@ -44,10 +44,10 @@ def arc(m, a0, a1, broken0=False, broken1=False, tile="stone"):
                 cut = r.uniform(.15, .55) * (e - s)
                 s1, e1 = (s + cut * (1 - half * .7), e) if i == 0 and broken0 else (s, e - cut * (.3 + half * .7))
             depth = DEPTH * r.uniform(.94, 1.04)
-            t = r.uniform(.9, 1.0)
+            t = r.uniform(.93, 1.0)
             at = Matrix.Translation((0, 0, r.uniform(-.03, .03)))
             m.block((e1 - s1 - .02, y1 - y0 - .018, depth), at, tile, (t, t * .985, t * .955), .055, .018,
-                    warp=lambda p, c=(s1 + e1) / 2, q=(y0 + y1) / 2: polar(V((c - p.x, p.y + q, p.z))), top="moss" if half and r.random() < .8 else None)
+                    warp=lambda p, c=(s1 + e1) / 2, q=(y0 + y1) / 2: polar(V((c - p.x, p.y + q, p.z))), top="moss" if moss and half and r.random() < .7 else None)
 
 
 def socket(m, angle, face, frame=None, radius=RADIUS):
@@ -67,7 +67,7 @@ def socket(m, angle, face, frame=None, radius=RADIUS):
             out.append(frame @ V((c * r - s * v, s * r + c * v, z + face * lift)))
         return out if face > 0 else out[::-1]
     inner, outer, rim = ring(1.0, .03), ring(1.42, -.02), ring(1.2, .05)
-    m.face(inner, tile="carved", tint=(.42, .38, .5))
+    m.face(inner, tile="carved", tint=(.13, .11, .2))
     for i in range(n):
         j = (i + 1) % n
         m.face([outer[i], outer[j], rim[j], rim[i]], tile="stone")
@@ -102,14 +102,14 @@ def cradle():
     left = cradle_part("cradle-left", LEFT, CRADLE_SEEDS[:7], False, False)
     right = cradle_part("cradle-right", RIGHT, CRADLE_SEEDS[7:], False, True)
     # The left horn ends in a broken crown, the right horn in a snapped stump.
-    for k, (a, y, z, s) in enumerate(((66, .12, .1, .5), (64.5, -.2, -.2, .42), (69, .3, -.15, .4))):
+    for k, (a, y, z, s) in enumerate(((68, .12, .1, .5), (66.5, -.2, -.2, .42), (71, .3, -.15, .4))):
         left.rock((s, s * .8, s * 1.2), Matrix.Translation(polar(V((math.radians(a) * RADIUS, y, z)))), "stone", .95)
     roots = Mesh("cradle-roots", "stone")
-    ring_root(roots, 205, 96, 1.6, .24, .05, .4)
-    ring_root(roots, 205, 128, -1.1, .2, .05, 2.2, .04)
-    ring_root(roots, 204, 150, .7, .26, .06, 4.0, .02)
-    ring_root(roots, -26, 21, 1.1, .22, .06, 1.0)
-    ring_root(roots, -26, 8, -.8, .18, .05, 3.4, .03)
+    ring_root(roots, 196, 92, 1.6, .24, .05, .4)
+    ring_root(roots, 196, 124, -1.1, .2, .05, 2.2, .04)
+    ring_root(roots, 195, 146, .7, .26, .06, 4.0, .02)
+    ring_root(roots, -16, 31, 1.1, .22, .06, 1.0)
+    ring_root(roots, -16, 18, -.8, .18, .05, 3.4, .03)
     for m in (left, right, roots):
         for f in m.faces:
             for p in f[0]:
@@ -120,7 +120,7 @@ def cradle():
 def shard():
     """The missing piece of the cradle. It fell into the meadow and stands where the pillar stood. Origin on the ground."""
     m = Mesh("fallen-shard", "stone")
-    arc(m, -20, 17, True, True)
+    arc(m, -20, 17, True, True, moss=False)
     frame = turn(yaw=math.radians(-38), roll=math.radians(5), at=(.1, 1.12, 0)) @ Matrix.Translation((-RADIUS, 0, 0))
     for a in SHARD_SEEDS:
         for f in (-1, 1):
@@ -163,7 +163,7 @@ def bridge():
         t = r.uniform(.82, 1.0)
         cut = r.uniform(-.4, .4)
         for s, e in ((a, cut), (cut, b)):   # two boards per row, so the grain keeps its scale
-            m.block((e - s - .012, thick, 3.354 / n - r.uniform(.016, .034)), deck_frame(z, -thick / 2 - .004, (s + e) / 2, r.uniform(-.006, .006)),
+            m.block((e - s - .012, thick, 3.354 / n - r.uniform(.006, .016)), deck_frame(z, -thick / 2 - .004, (s + e) / 2, r.uniform(-.006, .006)),
                     "fresh" if fresh else "wood", t, .012, .003)
         for x in (-1.12, 1.12):            # flush pegs
             m.block((.055, .02, .055), deck_frame(z, -.008, x), "carved", .5, 0, 0)
@@ -215,7 +215,7 @@ def abutment():
     """Stacked stone pier that carries one corner of the bridge. Origin at the walk surface, faces +Z."""
     m = Mesh("bridge-abutment")
     r = m.rng
-    y = -.1
+    y = -.16
     for row in range(5):
         h = r.uniform(.4, .5)
         w = 1.0 + row * .12
@@ -229,26 +229,57 @@ def abutment():
 
 # --- Banks ----------------------------------------------------------------
 # Modules are 1.5 m wide. The walk edge is z = 0, the drop faces +Z.
-LAYERS = [(-.10, -.52, "soil", .02), (-.52, -1.12, "band", .10), (-1.12, -1.78, "rock", .02), (-1.78, -2.2, "band", .13), (-2.2, -3.25, "deep", .20)]
+LAYERS = [(-.10, -.55, "soil", .02), (-.5, -1.05, "band", .10), (-1.0, -1.85, "rock", .04), (-1.75, -2.2, "band", .16), (-2.1, -3.25, "deep", .24)]
+hide_back = lambda n: n.z < -.3
+
+
+def strata(m, x0, x1, y0, y1, tile, out, depth=.75):
+    """One weathered bed: a leaning block with uneven faces, so joints never line up like masonry."""
+    r = m.rng
+    skew, lean, belly = r.uniform(-.13, .13), r.uniform(-.07, .07), r.uniform(.02, .12)
+    w, h = x1 - x0, y0 - y1
+
+    def warp(p):
+        u, k = p.x / w * 2, p.y / h * 2
+        return V((p.x + skew * k * .5, p.y + lean * u, p.z + (belly * (1 - k * k) + .05 * math.sin(u * 2 + skew * 40) if p.z > 0 else 0)))
+    m.block((w + .1, h + .05, depth + out), turn(at=((x0 + x1) / 2, (y0 + y1) / 2, (out - depth) / 2)), tile, r.uniform(.88, 1), min(.11, h * .28), .05,
+            warp=warp, skip=hide_back, top="moss" if r.random() < .32 else None)
 
 
 def cliff(name, seed_shift, hollow=False):
     m = Mesh(name)
     r = m.rng
-    hide = lambda n: n.z < -.3
     for y0, y1, tile, push in LAYERS:
-        if tile in ("rock", "deep"):
-            cuts = [-.75, r.uniform(-.35, -.05), r.uniform(.15, .45), .75]
+        if tile == "rock":
+            cut = r.uniform(-.45, .45)
+            cuts = [-.75, cut, .75]
+        elif tile == "deep":
+            cuts = [-.75, r.uniform(-.35, 0), r.uniform(.2, .5), .75]
+        elif tile == "soil":
+            cuts = [-.75, .75]
         else:
-            cuts = [-.75, r.uniform(-.3, .3), .75]
+            cuts = [-.75, .75] if r.random() < .5 else [-.75, r.choice((-.3, .35)), .75]
         for s, e in zip(cuts, cuts[1:]):
-            out = push + r.uniform(0, .2)
+            out = push + r.uniform(0, .22)
             if hollow and tile in ("rock", "band") and y0 > -1.7:
-                out -= .22 if s < 0 < e or abs(s + e) < .8 else 0
-            depth = .7 + out
-            t = r.uniform(.9, 1)
-            m.block((e - s + .03, y0 - y1 + .03, depth), turn(at=((s + e) / 2, (y0 + y1) / 2, out - depth / 2)), tile, t, .06, .035,
-                    skip=hide, top="moss" if r.random() < .55 else None)
+                out -= .3
+            dy = r.uniform(-.05, .05) if tile != "soil" else 0
+            strata(m, s, e, y0 + dy, y1 + dy, tile, out)
+    return m
+
+
+def buttress():
+    """Rock spur that stands off the bank and breaks its line. Origin at the walk edge, drop faces +Z. Top stays 0.7 m below the edge."""
+    m = Mesh("bank-buttress")
+    r = m.rng
+    for x, w, top, out in ((-.45, .95, -1.15, .75), (.4, .85, -.72, .55), (.95, .7, -1.7, .85)):
+        y = top
+        for tile, h in (("rock", .62), ("band", .34), ("rock", .55), ("deep", 1.4)):
+            if y < -3.1:
+                break
+            m.block((w * r.uniform(.94, 1.1), h + .04, out + .5), turn(yaw=r.uniform(-.12, .12), at=(x, y - h / 2, (out - .5) / 2)), tile, r.uniform(.9, 1), .12, .07, skip=hide_back, top="turf" if y == top else "moss")
+            y -= h
+            out += r.uniform(-.02, .1)
     return m
 
 
@@ -342,7 +373,7 @@ def root_fall():
     r = m.rng
     for x, w, d in ((-.42, .15, 2.6), (.05, .2, 3.4), (.5, .13, 2.0), (.78, .08, 1.3)):
         b = r.uniform(-.3, .3)
-        m.tube([(x * .6, -.16, -.25), (x * .8, -.03, .16), (x, -.5, .5), (x + b * .5, -d * .55, .44), (x + b, -d, .52)], [w * .9, w, w * .95, w * .7, w * .25], 6, 11, "bark", 1.0, .12, top="moss")
+        m.tube([(x * .6, -.14 - w * 1.25, -.2), (x * .8, -.05 - w * 1.15, .2), (x, -.55, .5), (x + b * .5, -d * .55, .44), (x + b, -d, .52)], [w * .9, w, w * .95, w * .7, w * .25], 6, 11, "bark", 1.0, .12, top="moss")
     return m
 
 
@@ -382,7 +413,7 @@ def seed_bed():
     for i in range(n):
         t = TAU * i / n
         pts.append(V((math.sin(t) * .215 * abs(math.sin(t)) ** .3, 0, math.cos(t) * .4)))
-    m.face(pts, tile="carved", tint=(.5, .45, .58))
+    m.face(pts, tile="carved", tint=(.15, .12, .2))
     return m
 
 
@@ -438,7 +469,7 @@ def petals(m, c, r, color, n=4, flat=True, center=None):
 GREEN = V(srgb(0x6FAE45))
 
 
-def flower(name, height_, color, n, r, center, stems=3, bell=False):
+def flower(name, height_, color, n, r, center, stems=2, bell=False):
     m = Mesh(name, "flower", up)
     g = m.rng
     for i in range(stems):
@@ -531,14 +562,11 @@ def ribbon():
 
 
 def drift_seed():
-    """Windborne seed: a small almond with three plumes."""
+    """Windborne seed: the carving in miniature, folded along its groove."""
     m = Mesh("drift-seed", "seed")
-    almond(m, .11, .045, 0, keel=.015)
-    for a in (-.5, 0, .5):
-        d = V((math.sin(a), .25, math.cos(a)))
-        b, t = V((0, 0, .05)), V((0, 0, .05)) + d * .13
-        s = V((d.z, 0, -d.x)) * .014
-        m.face([b, t - s, t + s], tile="white")
+    almond(m, .17, .085, 0, keel=.03)
+    for f in list(m.faces):  # the underside
+        m.faces.append((f[0][::-1], f[1][::-1], *f[2:]))
     return m
 
 
@@ -564,15 +592,19 @@ def far_bank():
 
 
 def far_ridge():
-    """Stepped mesa for the horizon, in the same strata as the arena banks."""
+    """Cluster of karst towers for the horizon, in the same strata as the arena banks."""
     m = Mesh("far-ridge", "far")
     r = m.rng
-    y = -1
-    w = 15
-    for i, (tile, h) in enumerate((("deep", 4), ("rock", 3.6), ("band", 1.4), ("rock", 3.4), ("band", 1.1), ("rock", 2.4))):
-        m.block((w, h, w * .62), turn(yaw=r.uniform(-.12, .12), at=(r.uniform(-.7, .7), y + h / 2, 0)), tile, 1.0, .7, .5, top="turf")
-        y += h
-        w *= r.uniform(.74, .86)
+    for x, z, w, h in ((0, 0, 7.5, 20), (5.6, 1.5, 5.4, 13), (-5.4, 2, 6, 10.5), (9.8, -1, 4.4, 7.5), (-9.6, -.5, 4.6, 6), (2.6, 4.4, 4.6, 8)):
+        n = 7
+        rows = []
+        for k, (t, g) in enumerate(((0, 1.12), (.3, 1.0), (.36, 1.05), (.66, .84), (.71, .9), (.93, .72), (1, .5))):
+            rows.append([V((x + math.cos(TAU * i / n) * w / 2 * g * r.uniform(.88, 1.1), h * t + (r.uniform(-.25, .25) if 0 < k < 6 else 0), z + math.sin(TAU * i / n) * w / 2 * g * r.uniform(.88, 1.1))) for i in range(n)])
+        for k, (a, b) in enumerate(zip(rows, rows[1:])):
+            for i in range(n):
+                j = (i + 1) % n
+                m.face([a[i], b[i], b[j], a[j]], tile=("rock", "band", "rock", "band", "rock", "turf")[k], shade=[.55 + .45 * p.y / h for p in (a[i], b[i], b[j], a[j])])
+        m.face(rows[-1][::-1], tile="turf")
     return m
 
 

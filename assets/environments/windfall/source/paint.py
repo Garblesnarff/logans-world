@@ -60,7 +60,7 @@ def dots(a, seed, count, colors, shapes=((0, 0),)):
 
 
 RAMPS = {
-    "stone": [0x9C929A, 0xB3A9A4, 0xCBC1B1, 0xDFD6BF, 0xEFE8D3],
+    "stone": [0xAA9C9C, 0xC4B7A9, 0xDACDB6, 0xEBE0C6, 0xF8F1DB],
     "carved": [0x6F667A, 0x857B88, 0x9A8F95, 0xAFA5A2],
     "rock": [0x6B5A78, 0x7E6A86, 0x937D93, 0xA892A0],
     "band": [0x9A7277, 0xB48A82, 0xCDA78F, 0xE0C2A0],
@@ -124,9 +124,9 @@ def atlas():
     return out
 
 
-GRASS = [0x4F8B3B, 0x5E9E3F, 0x71B146, 0x86C24E, 0xA0D05B]
+GRASS = [0x4C8042, 0x5F9645, 0x77AC4B, 0x92BF55, 0xB1D066]
 DIRT = [0xA9825A, 0xBF996A, 0xD2B07D, 0xE2C794, 0xEFDBAE]
-PAVE = [0x948A92, 0xAEA49F, 0xC8BEAE, 0xDCD3BC, 0xEBE4CF]
+PAVE = [0x8D8490, 0xA49A9B, 0xBBB0A5, 0xCEC4B0, 0xDFD6C0]
 
 # Broken ring of seed carvings round the tree: angle from +Z (toward the bridge), clockwise seen from above.
 RING = 1.98
@@ -152,7 +152,7 @@ def terrace(z0, z1, seed, upper):
     tree = np.hypot(x, z + 7)
     # Grass: broad light and dark drifts, then blade-sized flecks.
     v = .5 * big + .28 * mid + .22 * fine
-    v = np.clip((v - .5) * 1.9 + .52, 0, .999)
+    v = np.clip((v - .5) * 2.3 + .5, 0, .999)
     a = ramp(v, GRASS, .5)
     r = np.random.RandomState(seed)
     for _ in range(int(w * h * .012)):
@@ -227,7 +227,7 @@ def terrace(z0, z1, seed, upper):
         fringe = -10
     else:
         pillar = np.hypot(x - 3.4, z)
-        path = earth(np.minimum(lane - .98 - .25 * np.clip(z - 4.6, 0, 2), pillar - 1.12))
+        path = earth(np.minimum(np.maximum(lane - .98, np.hypot(lane, np.clip(z - 4.35, 0, None)) - .98), pillar - 1.12))
         spur = np.hypot(np.clip((x - .8), None, 0), (z - .55 + .25 * np.sin(x * 2.2))) - .33
         spur = np.where((x > .4) & (x < 2.8), np.abs(z - .55 + .25 * np.sin(x * 2.2)) - .3, 9)
         earth(spur)
@@ -263,7 +263,7 @@ def ground():
     return out
 
 
-SKY = [0xF6EFD6, 0xE2F0E2, 0xC6E9EA, 0xA9DDEC, 0x8ACBE8, 0x6FB6E0, 0x5C9FD6]
+SKY = [0xDDF0EA, 0xCBEAEC, 0xB5E1EE, 0x9BD5EC, 0x80C4E7, 0x69B0E0, 0x589AD6]
 
 
 def sky():
@@ -273,9 +273,12 @@ def sky():
     a = ramp(np.clip(y ** .8, 0, .999), SKY, .9)
     big = fbm(w, h, 56, 900, 3)
     puff = fbm(w, h, 16, 910, 1.6)
-    band = np.exp(-((y - .22) / .13) ** 2) + .55 * np.exp(-((y - .62) / .12) ** 2)
-    c = big * .75 + puff * .42 - .72 + .17 * band
-    body = (c > 0) & (band > .1)
+    band = np.exp(-((y - .3) / .1) ** 2) + .5 * np.exp(-((y - .66) / .1) ** 2)
+    c = big * .75 + puff * .42 - .74 + .19 * band
+    # A bank of cumulus stands on the horizon, tall in some quarters and open in others.
+    line = .06 + .2 * fbm(w, h, 70, 930)[:1] + .05 * noise(w, h, 13, 940)[:1] + .025 * noise(w, h, 5, 950)[:1]
+    c = np.maximum(c, (line - .085 - y) * 1.6 + (puff - .5) * .12)
+    body = c > 0
     lit = np.clip(.55 + (c - np.roll(c, 6, 0)) * 7 + (puff - .5), 0, .999)
     a[body] = ramp(lit, [0xC7D3E6, 0xDCE4EC, 0xF3EFE4, 0xFFFBEE], .5)[body]
     return a

@@ -1,6 +1,6 @@
 // Windfall Meadow environment for Three.js. Pass Three and GLTFLoader in, so this folder needs no packages of its own.
 //
-//   const env = await createWindfall(T, GLTFLoader, { caster: casterConfig, tree });
+//   const env = await createWindfall(T, GLTFLoader, { caster: casterConfig });
 //   env.mount(scene);
 //   env.sample({ tick, casting: game?.frame });   once per drawn frame. Same input, same picture.
 //   env.view(camera, playerPositions);            before each render
@@ -47,10 +47,10 @@ export function windfallMood(frame, caster, reducedMotion = false) {
     if (lost) {
       // The order breaks: every carving that woke swings off true and stays there.
       const side = i % 2 ? 1 : -1;
-      const rest = side * (0.95 + 0.35 * Math.sin(i * 2.3));
+      const rest = side * (1.3 + 0.2 * Math.sin(i * 2.3));
       const swing = reducedMotion ? 0 : Math.exp(-since * 1.5) * Math.cos(since * (6 + (i % 3)));
       s.twist = rest * (ease(0, 0.25, since) - 0.6 * swing * ease(0, 0.15, since)) * (0.35 + 0.65 * awake);
-      s.wake = mix(s.wake, 0.42, ease(0.05, 0.5, since) * awake);
+      s.wake = mix(s.wake, 0.7, ease(0.05, 0.5, since) * awake);
     }
     // Recovery: they close again in the order in which they woke.
     const close = ease(up + rel + i * 1.4, up + rel + rec * 0.6 + i * 1.4, age);
@@ -169,38 +169,59 @@ ${shade ? `{ vec2 p = floor(vGround * 8.) / 8.; vec2 q = p * .17 + vec2(uTime * 
   pillar.name = "FallenShard";
   root.add(pillar);
   const m4 = new T.Matrix4(), q = new T.Quaternion(), e = new T.Euler(), v = new T.Vector3(), s3 = new T.Vector3(), color = new T.Color();
-  const meshes = {};
+  // Banks are split by the side they face and the horizon by compass sector, so hidden parts are not drawn.
+  const faces = new Map(); // side key -> { normal, edge, meshes }
+  const groups = [];
   for (const b of manifest.batches) {
+    const material = manifest.meshes[b.mesh].material;
+    if (material === "water") continue;
+    const count = Math.ceil(b.count * (low && b.density ? 0.3 : 1));
+    const parts = new Map();
+    for (let i = 0; i < count; i++) {
+      const [x, y, z, yaw] = b.transforms.slice(i * 5, i * 5 + 4);
+      let key = "";
+      if (/^(cliff-(a|b|c|spring|footing)|bank-buttress)$/.test(b.id)) key = `side ${(Math.round(yaw / (Math.PI / 2)) + 4) % 4} ${z < -4.5 ? "upper" : "lower"}`;
+      else if (b.zone === "horizon") key = "sector " + Math.floor((Math.atan2(x, z) / Math.PI + 1) * 3.999);
+      if (!parts.has(key)) parts.set(key, []);
+      parts.get(key).push(i);
+    }
+    for (const [key, rows] of parts) groups.push({ b, key, rows });
+  }
+  for (const { b, key, rows } of groups) {
     const info = manifest.meshes[b.mesh];
-    if (info.material === "water") continue;
-    const count = Math.ceil(b.count * (low && b.density ? 0.4 : 1));
+    const count = rows.length;
     const material = b.id === "fallen-shard" ? materials.shard : info.material === "stone" ? materials.cradle : materials[info.material];
     const single = b.count === 1;
     const mesh = single ? new T.Mesh(geometry[b.mesh], material) : own(new T.InstancedMesh(geometry[b.mesh], material, count));
     for (let i = 0; i < count; i++) {
-      const [x, y, z, yaw, scale] = b.transforms.slice(i * 5, i * 5 + 5);
+      const [x, y, z, yaw, scale] = b.transforms.slice(rows[i] * 5, rows[i] * 5 + 5);
       m4.compose(v.set(x, y, z), q.setFromEuler(e.set(0, yaw, 0)), s3.setScalar(scale));
       if (single) mesh.applyMatrix4(m4);
       else mesh.setMatrixAt(i, m4);
-      if (b.tints) mesh.setColorAt(i, color.setHex(b.tints[i]));
+      if (b.tints) mesh.setColorAt(i, color.setHex(b.tints[rows[i]]));
     }
     mesh.name = b.id;
-    mesh.castShadow = !!b.castShadow;
-    mesh.receiveShadow = b.zone !== "horizon";
+    if (key.startsWith("side")) {
+      const turn = (+key[5] * Math.PI) / 2, nx = Math.round(Math.sin(turn)), nz = Math.round(Math.cos(turn));
+      if (!faces.has(key)) faces.set(key, { nx, nz, edge: nx ? 9 : key.endsWith("upper") ? (nz > 0 ? -5 : 10) : nz > 0 ? 6 : 2, meshes: [] });
+      faces.get(key).meshes.push(mesh);
+    }
+    mesh.castShadow = !!b.castShadow && (!low || /^(fallen|bridge|cradle)-/.test(b.id));
+    mesh.receiveShadow = b.zone !== "horizon" && !(low && b.density);
     if (mesh.isInstancedMesh) mesh.computeBoundingSphere();
-    meshes[b.id] = mesh;
     (b.id === "fallen-shard" ? pillar : root).add(mesh);
   }
 
   // --- Seeds ---------------------------------------------------------------------
   const { groundSeeds, cradleSeeds, shardSeeds } = manifest.sockets;
   const seedMaterial = own(new T.MeshBasicMaterial({ vertexColors: true, fog: true }));
+  // The backs of the cradle carvings stay dull: from behind they hang close to the eye and must not outshine the players.
   const slots = []; // position, long axis, normal, seed index (-1 for the shard)
   for (const [i, s] of groundSeeds.entries())
     slots.push({ i, p: new T.Vector3(...s.position), z: new T.Vector3(Math.sin(s.yaw), 0, Math.cos(s.yaw)), y: new T.Vector3(0, 1, 0), size: 1 });
   for (const [i, s] of cradleSeeds.entries())
     for (const f of [1, -1])
-      slots.push({ i, p: new T.Vector3(...s.position).add(new T.Vector3(0, 0, f * s.offset)), z: new T.Vector3(Math.cos(s.angle), Math.sin(s.angle), 0), y: new T.Vector3(0, 0, f), size: 1.12 });
+      slots.push({ i, p: new T.Vector3(...s.position).add(new T.Vector3(0, 0, f * s.offset)), z: new T.Vector3(Math.cos(s.angle), Math.sin(s.angle), 0), y: new T.Vector3(0, 0, f), size: 1.12, back: f < 0 });
   const first = slots.length;
   for (const s of shardSeeds)
     for (const f of [1, -1]) {
@@ -208,34 +229,36 @@ ${shade ? `{ vec2 p = floor(vGround * 8.) / 8.; vec2 q = p * .17 + vec2(uTime * 
       slots.push({ i: -1, p: new T.Vector3(...s.position).addScaledVector(n, s.offset), z: new T.Vector3(...s.radial), y: n, size: 1.12 });
     }
   for (const s of slots) s.x = new T.Vector3().crossVectors(s.y, s.z).normalize();
-  const marks = own(new T.InstancedMesh(geometry["seed-mark"], seedMaterial, first));
+  const flat = groundSeeds.length;
+  const marks = own(new T.InstancedMesh(geometry["seed-mark"], seedMaterial, flat));
+  const stoneMarks = own(new T.InstancedMesh(geometry["seed-mark"], patch(new T.MeshBasicMaterial({ vertexColors: true }), { shade: false, fade: true }), first - flat));
   const shardMarks = own(new T.InstancedMesh(geometry["seed-mark"], own(seedMaterial.clone()), slots.length - first));
   const beds = own(new T.InstancedMesh(geometry["seed-bed"], materials.kit, groundSeeds.length));
-  slots.slice(0, groundSeeds.length).forEach((s, k) => beds.setMatrixAt(k, m4.makeBasis(s.x, s.y, s.z).setPosition(s.p.x, s.p.y - 0.004, s.p.z)));
   beds.receiveShadow = true;
+  beds.frustumCulled = false;
   const glowGeometry = own(new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2));
   const glowMaterial = own(new T.ShaderMaterial({
     transparent: true, depthWrite: false,
-    vertexShader: `varying vec2 vP; varying float vA; void main(){ vP = position.xz * 2.; vA = instanceColor.r;
+    uniforms: { uFade: uniforms.uFade },
+    vertexShader: `uniform float uFade; varying vec2 vP; varying float vA; void main(){ vP = position.xz * 2.; vA = instanceColor.r * (1. - instanceColor.g * uFade);
       gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.); }`,
-    fragmentShader: `varying vec2 vP; varying float vA; ${BAYER}
-      void main(){ float a = vA * pow(max(0., 1. - length(vP)), 1.4); if (a < .03) discard;
-      a = floor(a * 5. + wfBayer(gl_FragCoord.xy)) / 5.; if (a <= 0.) discard; gl_FragColor = vec4(1., .95, .72, a * .62); }`,
+    fragmentShader: `varying vec2 vP; varying float vA;
+      void main(){ float a = vA * pow(max(0., 1. - length(vP)), 1.6); if (a < .02) discard; gl_FragColor = vec4(1., .95, .66, a * .8); }`,
   }));
   const glow = own(new T.InstancedMesh(glowGeometry, glowMaterial, slots.length));
   for (let i = 0; i < slots.length; i++) glow.setColorAt(i, color.setRGB(0, 0, 0));
   glow.renderOrder = -1; // under the aim ring and the spell
-  for (const m of [marks, shardMarks, glow]) m.frustumCulled = false;
-  root.add(marks, beds, glow);
+  for (const m of [marks, stoneMarks, shardMarks, glow]) m.frustumCulled = false;
+  root.add(marks, stoneMarks, beds, glow);
   pillar.add(shardMarks);
-  const drift = own(new T.InstancedMesh(geometry["drift-seed"], seedMaterial, low ? 14 : 38));
+  const drift = own(new T.InstancedMesh(geometry["drift-seed"], seedMaterial, low ? 12 : 30));
   drift.frustumCulled = false;
   root.add(drift);
-  const sleeping = new T.Color(0xa9a392), waking = new T.Color(0xfffbe8), airborne = new T.Color(0xfff6da);
+  const sleeping = new T.Color(0x6f6880), waking = new T.Color(0xfffdf0), airborne = new T.Color(0xfff6da);
   for (let i = 0; i < drift.count; i++) drift.setColorAt(i, airborne);
 
   // --- Water, sky and light ---------------------------------------------------------
-  const horizon = new T.Color(0xd9ece2);
+  const horizon = new T.Color(0xd3ebe8);
   const waterUniforms = { uTime: uniforms.uTime, uHorizon: { value: horizon } };
   const water = new T.Mesh(own(new T.CircleGeometry(118, 48).rotateX(-Math.PI / 2)), own(new T.ShaderMaterial({
     uniforms: waterUniforms,
@@ -262,7 +285,7 @@ void main(){
   c = mix(c, foam, step(abs(d - lap - .26), .035) * step(.42, wfNoise(p * 2.1 + 3.)) * .55);
   float sh = 1. - smoothstep(-.1, .1, land(p + vec2(1.9, 1.5)));       // the island shades its lee side
   c *= mix(1., .66, max(sh, gorge * .35));
-  float spark = step(.93, wfHash(floor(vW.xz * 5.) + floor(uTime * 1.6))) * step(.66, n) * (1. - far);
+  float spark = step(.965, wfHash(floor(vW.xz * 5.) + floor(uTime * 1.6))) * step(.66, n) * (1. - far);
   c = mix(c, vec3(1.), spark * .8 * (1. - sh));
   vec3 toEye = normalize(cameraPosition - vW);
   float fres = pow(1. - max(toEye.y, 0.), 4.);
@@ -311,7 +334,7 @@ void main(){ vec2 p = floor(vP * vec2(20., 14.)) / vec2(20., 14.);
   sun.position.set(7.5, 11, 4.6);
   sun.target.position.set(0, 0, -2.6);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(1024, 1024);
+  sun.shadow.mapSize.setScalar(low ? 512 : 1024);
   Object.assign(sun.shadow.camera, { left: -13, right: 13, top: 12, bottom: -11, near: 0.1, far: 40 });
   sun.shadow.normalBias = 0.03;
   const ambient = new T.HemisphereLight(0xe6f1ff, 0x9a86a8, 1.45);
@@ -331,18 +354,20 @@ void main(){ vec2 p = floor(vP * vec2(20., 14.)) / vec2(20., 14.);
     uniforms.uSwirl.value = mood.swirl;
     dome.rotation.y = t * 0.0025;
     slots.forEach((s, k) => {
-      const seed = s.i < 0 ? { wake: Math.max(mood.shard, mood.seeds[0].wake * 0.6), twist: 0 } : mood.seeds[s.i];
+      const seed = s.i < 0 ? { wake: Math.max(mood.shard, 0.08), twist: 0 } : mood.seeds[s.i];
       const c = Math.cos(seed.twist), n = Math.sin(seed.twist);
       X.copy(s.x).multiplyScalar(c).addScaledVector(s.z, -n);
       Z.copy(s.z).multiplyScalar(c).addScaledVector(s.x, n);
+      // On the ground the whole carving turns, so a lost aim shows as a crooked ring even in grey.
+      if (k < flat) beds.setMatrixAt(k, m4.makeBasis(X, s.y, Z).setPosition(s.p.x, s.p.y - 0.004, s.p.z));
       const open = mix(0.38, 1.12, seed.wake), long = mix(0.8, 1.04, seed.wake);
       m4.makeBasis(v.copy(X).multiplyScalar(open * s.size), s.y, Z.clone().multiplyScalar(long * s.size)).setPosition(s.p);
-      const target = k < first ? marks : shardMarks, j = k < first ? k : k - first;
+      const target = k < flat ? marks : k < first ? stoneMarks : shardMarks, j = k < flat ? k : k < first ? k - flat : k - first;
       target.setMatrixAt(j, m4);
-      target.setColorAt(j, color.copy(sleeping).lerp(waking, ease(0.05, 0.9, seed.wake)));
-      const r = 1.5 * s.size;
+      target.setColorAt(j, color.copy(sleeping).lerp(waking, ease(0.05, 0.9, seed.wake) * (s.back ? 0.5 : 1)));
+      const r = 1.7 * s.size;
       glow.setMatrixAt(k, m4.makeBasis(X.multiplyScalar(r * 0.8), s.y, Z.multiplyScalar(r)).setPosition(v.copy(s.p).addScaledVector(s.y, 0.006)));
-      glow.setColorAt(k, color.setRGB(ease(0.2, 1, seed.wake), 0, 0));
+      glow.setColorAt(k, color.setRGB(s.back ? 0 : ease(0.2, 1, seed.wake), k >= flat && k < first ? 1 : 0, 0));
     });
     for (let i = 0; i < drift.count; i++) {
       // Seeds cross the meadow on the wind. The tree draws them in as it casts and lets them whirl when it loses its aim.
@@ -351,13 +376,14 @@ void main(){ vec2 p = floor(vP * vec2(20., 14.)) / vec2(20., 14.);
       v.set(-11 + 22 * u, 0, -10 + 16 * b + Math.sin(t * 0.5 + i) * 0.7);
       v.y = (v.z < -5 ? 1.5 : v.z < -2 ? (-v.z - 2) / 2 : 0) + 0.7 + 2.4 * c + Math.sin(t * 0.8 + i * 2) * 0.25;
       const hold = clamp(mood.pull) * 0.72 + mood.swirl * 0.6;
-      const ang = i * 2.4 + t * 0.5 + mood.swirl * 2.2, rad = 1.7 + c * 1.2 + mood.swirl * 0.9;
-      v.lerp(X.set(uniforms.uTree.value.x + Math.cos(ang) * rad, 2.5 + b * 3.1, uniforms.uTree.value.y + Math.sin(ang) * rad), hold);
+      const ang = i * 2.4 + t * 0.5 + mood.swirl * 2.2, rad = 2.3 + c * 1.3 + mood.swirl * 0.8;
+      v.lerp(X.set(uniforms.uTree.value.x + Math.cos(ang) * rad, 3.9 + b * 2.4, uniforms.uTree.value.y + Math.sin(ang) * rad), hold);
       const fade = ease(0, 0.07, u) * (1 - ease(0.93, 1, u));
       m4.compose(v, q.setFromEuler(e.set(Math.sin(t + i) * 0.5 - 0.5, i + t * 0.35, Math.cos(t * 0.8 + i) * 0.4)), s3.setScalar(Math.max(0.001, fade)));
       drift.setMatrixAt(i, m4);
     }
-    for (const m of [marks, shardMarks, glow, drift]) {
+    beds.instanceMatrix.needsUpdate = true;
+    for (const m of [marks, stoneMarks, shardMarks, glow, drift]) {
       m.instanceMatrix.needsUpdate = true;
       if (m !== drift) m.instanceColor.needsUpdate = true;
     }
@@ -369,21 +395,25 @@ void main(){ vec2 p = floor(vP * vec2(20., 14.)) / vec2(20., 14.);
   function view(camera, points = []) {
     const eye = camera.position;
     dome.position.set(eye.x, 0, eye.z);
+    for (const f of faces.values()) {
+      const seen = eye.x * f.nx + eye.z * f.nz > f.edge - 0.05;
+      for (const m of f.meshes) m.visible = seen;
+    }
     let fade = 0;
     if (eye.z < centre[2] - 0.4) {
       const tree = manifest.sockets.tree.position;
-      for (const p of [...points, { x: tree[0], y: tree[1] + 1.6, z: tree[2] }]) {
+      for (const p of [...points, { x: tree[0], y: tree[1], z: tree[2] }]) {
         const k = (centre[2] - eye.z) / (p.z - eye.z);
         for (const up of [0, 0.9, 1.7]) {
           const dx = mix(eye.x, p.x, k) - centre[0], dy = mix(eye.y, p.y + up, k) - centre[1];
           const deg = ((Math.atan2(dy, dx) * 180) / Math.PI + 360) % 360;
           const solid = arcs.some(([a, b]) => (deg >= a - 6 && deg <= b + 6) || deg - 360 >= a - 6);
-          if (solid) fade = Math.max(fade, 1 - ease(band / 2 + 0.35, band / 2 + 1.5, Math.abs(Math.hypot(dx, dy) - radius)));
+          if (solid) fade = Math.max(fade, 1 - ease(band / 2 + 0.05, band / 2 + 0.4, Math.abs(Math.hypot(dx, dy) - radius)));
         }
       }
       fade *= ease(0.4, 2, centre[2] - eye.z);
     }
-    uniforms.uFade.value = fade * 0.8;
+    uniforms.uFade.value = ease(0.05, 0.6, fade) * 0.93;
   }
 
   return {

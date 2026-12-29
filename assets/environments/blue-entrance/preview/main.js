@@ -12,11 +12,14 @@ let reduced = query.has("reduced") || matchMedia("(prefers-reduced-motion: reduc
 let way = query.has("up") ? "up" : "down", rows = 360, paused = false, playing = null, stage = null, clock = 0, spare = 0, before = 0, busy = false;
 
 async function build() {
-  if (busy) return;
+  if (busy) return; // the running build looks again when it is done
   busy = true;
-  stage?.dispose();
-  stage = null;
-  stage = await createStage(renderer, { reducedMotion: reduced, detail: low ? "low" : "full", way });
+  for (let made = ""; made !== `${reduced} ${low} ${way}`; ) {
+    made = `${reduced} ${low} ${way}`;
+    stage?.dispose();
+    stage = null;
+    stage = await createStage(renderer, { reducedMotion: reduced, detail: low ? "low" : "full", way });
+  }
   window.stage = stage;
   busy = false;
 }

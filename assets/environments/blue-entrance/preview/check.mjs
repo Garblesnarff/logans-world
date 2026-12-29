@@ -231,6 +231,32 @@ try {
   assert(moved[0] > 0 && moved[1] < 10.5 && Math.abs(moved[2] - 10.4) < 1e-6, "each player has their own keys: " + moved);
   await b.page.keyboard.press("Enter");
   await b.page.waitForFunction(() => stage.gate.t === 0 && stage.players[0].z > 10.8);
+  // Every control on the page.
+  const { page } = b, state = (f) => page.evaluate(f), until = (f) => page.waitForFunction(f, null, { timeout: 20000 });
+  const press = (name) => page.getByRole("button", { name, exact: true }).click(), on = (name) => page.getByRole("button", { name, exact: true }).getAttribute("aria-pressed");
+  await page.keyboard.press("KeyE"); await until(() => stage.gate.t > 0.3);
+  await page.keyboard.press("KeyP"); await page.waitForTimeout(150);
+  const still = await state(() => stage.gate.t); await page.waitForTimeout(300);
+  assert.equal(await state(() => stage.gate.t), still, "pause holds the gate");
+  await page.keyboard.press("KeyP"); await until((t) => stage.gate.t > 1);
+  for (const [t, name] of [[0, "dormant"], [1, "awakening"], [4, "opening"], [8, "open"], [12, "closing"]]) {
+    await state(`{ const s = document.querySelector("#scrub"); s.value = ${t}; s.dispatchEvent(new Event("input")); }`);
+    assert.equal(await state(() => stage.gate.pose.state), name, "slider reaches " + name);
+  }
+  // Pull the slider shut on two heroes who stand on the bridge.
+  await state(() => { stage.put([{ x: -0.7, z: -3 }, { x: 0.7, z: -5 }], 7.2); const s = document.querySelector("#scrub"); s.value = 4; s.dispatchEvent(new Event("input")); });
+  assert(await state(() => stage.players.every((p) => p.z > 0.7 || p.z < -8.6)), "the slider never leaves a hero inside moving stone");
+  await press("High"); await until(() => document.querySelector('[aria-pressed="true"]')); await page.waitForTimeout(200); assert.equal(await on("High"), "true");
+  await press("270"); await until(() => document.querySelector("canvas").height === 270);
+  await page.keyboard.press("KeyG"); assert(await state(() => document.querySelector("canvas").classList.contains("gray")));
+  await state(() => { window.stage = null; });
+  await press("Low detail"); await press("Reduced motion"); await press("Road goes up"); // faster than one rebuild
+  await until(() => window.stage); await page.waitForTimeout(300);
+  for (const name of ["Low detail", "Reduced motion", "Road goes up"]) assert.equal(await on(name), "true", name);
+  await press("Tour"); await until(() => stage.gate.pose.state === "open");
+  await press("Walkthrough"); await until(() => stage.players[0].z < 10.5);
+  await press("Restart"); await until(() => stage.gate.t === 0 && stage.players[0].z > 10.8);
+  console.log("controls: pause, slider, camera, resolution, grayscale, detail, reduced motion, direction, tour, walkthrough and restart");
   assert.deepEqual(b.problems, [], "no console errors, warnings or missing requests");
   console.log("page: own keys for each hero, restart works, no console errors or missing requests");
 } finally { await b.close(); }

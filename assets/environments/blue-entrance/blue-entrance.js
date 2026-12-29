@@ -197,7 +197,8 @@ ${shade ? `{ vec2 p = floor(vAt.xz * 8.) / 8.; float c = beNoise(p * .16 + uTime
     const last = Math.ceil(n / lampEvery), f = ease(0.85, 1, k), [hx, hy, hz, , hs] = steps.eye[0], [fx, fy, fz] = manifest.sockets.farEye;
     heart.position.set(hx, hy - (1 - one(n - 1)) * 9, hz); heart.scale.setScalar(hs); heart.rotation.z = (1 - f) * 3;
     lamps.setMatrixAt(last, m4.makeScale(3.2, 3.2, 3.2).setPosition(hx, heart.position.y, hz + 0.5));
-    lamps.setMatrixAt(last + 1, m4.makeScale(way === "up" ? 0.001 : 6.4, 6.4, 6.4).setPosition(fx, fy, fz + 0.9));
+    const far = way === "up" ? 0.001 : 6.4;
+    lamps.setMatrixAt(last + 1, m4.makeScale(far, far, far).setPosition(fx, fy, fz + 0.9));
     for (const i of [last, last + 1]) lamps.setColorAt(i, color.setRGB(mix(0.55, 1, f), mix(0.62, 0.92, f), mix(0.75, 0.72, f)));
     for (const m of [treads, risers, lamps]) m.instanceMatrix.needsUpdate = true;
     lamps.instanceColor.needsUpdate = true;

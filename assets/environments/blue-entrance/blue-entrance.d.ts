@@ -10,7 +10,7 @@ export interface GatePose {
   held?: number;
 }
 export interface Gate {
-  readonly t: number; readonly pose: GatePose; readonly held: number;
+  readonly t: number; readonly pose: GatePose; readonly held: boolean;
   /** True when the bridge may be walked on. */
   readonly passable: boolean; readonly moving: boolean;
   wake(): void;

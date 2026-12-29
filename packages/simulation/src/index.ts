@@ -1,4 +1,4 @@
-export const TICKS_PER_SECOND = 60;
+export { TICKS_PER_SECOND } from "./timing";
 
 export type Slot = 1 | 2;
 
@@ -34,3 +34,4 @@ export function createSession(): WorldState {
     ],
   };
 }
+export { stepMovement } from "./movement";

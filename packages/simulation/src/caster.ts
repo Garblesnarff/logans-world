@@ -387,7 +387,8 @@ function bothPlayersConfusedCaster(
 ): boolean {
   let satisfied = 0;
   for (const entry of progress) {
-    if (Math.abs(entry.signedArcDegrees) >= config.requiredArcDegrees) {
+    // Allow for accumulated atan2 rounding at the exact arc boundary.
+    if (Math.abs(entry.signedArcDegrees) + 1e-9 >= config.requiredArcDegrees) {
       satisfied += 1;
     }
   }

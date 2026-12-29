@@ -5,6 +5,7 @@ A browser-first cooperative action RPG. Explore a world based on Logan's drawing
 ## Project layout
 
 - apps/web — camera, rendering, input and browser UI
+- packages/content — validated balance data
 - packages/simulation — shared game rules and combat
 - assets — game art and sound
 - docs — design decisions
@@ -22,3 +23,7 @@ The web workspace imports the simulation directly. Keep game rules free of brows
 This scaffold has no playable screen or development server yet.
 
 [Design direction](docs/design.md)
+
+## Content and rendering
+
+See [architecture and balance settings](docs/architecture.md). Run `bun run validate:content` to check the game data.

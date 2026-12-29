@@ -1,8 +1,9 @@
+import { movement } from "@logans-world/content";
 import { TICKS_PER_SECOND } from "./timing";
 
-export const WALK_SPEED_MPS = 4;
-export const DODGE_SPEED_MPS = 8;
-export const DODGE_DURATION_TICKS = 18;
+export const WALK_SPEED_MPS = movement.walkMps;
+export const DODGE_SPEED_MPS = movement.dodgeMps;
+export const DODGE_DURATION_TICKS = movement.dodgeTicks;
 export const TICK_DURATION_SECONDS = 1 / TICKS_PER_SECOND;
 
 export type MovementSlot = 1 | 2;

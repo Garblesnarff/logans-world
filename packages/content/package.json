@@ -1,0 +1,5 @@
+{
+  "name": "@logans-world/content",
+  "private": true,
+  "exports": "./src/index.ts"
+}

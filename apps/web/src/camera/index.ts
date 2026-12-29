@@ -8,9 +8,17 @@
  *
  * Conventions
  * -----------
- * - Units are metres, Y is up, players stand on y = 0.
- * - Each player is {@link PLAYER_HEIGHT_M} tall: feet at y = 0,
- *   head at y = 1.7. Only horizontal positions are supplied.
+ * - Units are metres, Y is up. A player position locates the feet:
+ *   `x`/`z` are the horizontal position and the optional `y` is the
+ *   foot elevation on a slope, defaulting to 0 on flat ground.
+ *   Height sampling belongs to the caller; this module only frames
+ *   the elevations it is given, at full precision. World coordinates
+ *   are never quantized here — pixelation is a rendering choice, and
+ *   snapping the camera or the players to a grid would make slopes
+ *   step instead of glide.
+ * - Each player is {@link PLAYER_HEIGHT_M} tall: feet at their
+ *   elevation `y`, head at `y + 1.7`. Elevations may be negative
+ *   (a dip or pit below the reference height).
  * - Angles are radians. Pitch is measured above the horizontal, so a
  *   larger pitch puts the eye higher and looks down more steeply.
  * - Yaw 0 puts the eye on the +Z side of the target, looking toward
@@ -33,20 +41,38 @@
  *
  * Framing guarantee
  * -----------------
- * The target is the players' midpoint at mid-height (y = 0.85 m).
+ * The target is the players' midpoint: the XZ midpoint horizontally,
+ * and vertically the mean foot elevation plus mid-height
+ * ({@link TARGET_HEIGHT_M}, 0.85 m). For two players that is also
+ * the midpoint between the lowest feet and the highest head, so a
+ * player up a slope raises the target by half their elevation gain
+ * and the eye rises with it. On flat ground (every `y` omitted or 0)
+ * the target is y = 0.85 m and results are identical to the original
+ * flat-ground solver.
  * The effective distance is never less than the exact distance at
- * which every player's feet and head project inside
- * {@link FRAME_LIMIT_NDC} of the screen edge (0.88, i.e. a 12% margin
- * on every side) under the 50 degree vertical FOV. Framing wins over
- * zoom: if the players separate far enough, the camera pulls back
- * beyond the requested distance, and beyond the 28 m zoom bound if
+ * which every player's feet and head, at their actual elevations,
+ * project inside {@link FRAME_LIMIT_NDC} in normalised device
+ * coordinates (0.88, which leaves 6% of the full viewport dimension
+ * clear at every edge) under the 50 degree vertical FOV. Framing
+ * wins over zoom: if the players separate far enough, the camera
+ * pulls back beyond the requested distance, and beyond the 28 m
+ * zoom bound if
  * that is what keeping both players on screen requires. The zoom
  * bound limits what the player can ask for, not how far the shared
  * camera will retreat to avoid losing someone.
  *
  * The required distance is a maximum of linear functions of the
- * player positions, so it changes continuously as players move: the
- * locked views track smoothly and never snap.
+ * player positions (elevation included), so it changes continuously
+ * as players move or climb: the locked views track smoothly and
+ * never snap.
+ *
+ * Pixel-resolution readability is a consequence, not a constraint:
+ * this solver never crops a player or caps the distance to make
+ * sprites bigger. At wide separations in portrait the framed players
+ * get small at low internal resolutions (the test suite pins the
+ * projected heights at 640x360 and 360x640); if they read too small,
+ * that is an art/arena decision for the caller, flagged rather than
+ * hidden by losing someone off-screen.
  *
  * Invalid input (non-finite numbers, a non-positive aspect, an empty
  * player list) falls back to safe defaults instead of producing NaN
@@ -55,10 +81,17 @@
 
 const DEG = Math.PI / 180;
 
-/** Height of each player in metres; feet at y = 0, head at y = 1.7. */
+/**
+ * Height of each player in metres; feet at their elevation `y`
+ * (default 0), head at `y + 1.7`.
+ */
 export const PLAYER_HEIGHT_M = 1.7;
 
-/** Height of the look-at target: the players' mid-height. */
+/**
+ * Height of the look-at target above the players' mean foot
+ * elevation: mid-height, 0.85 m. On flat ground the target is at
+ * y = 0.85 m.
+ */
 export const TARGET_HEIGHT_M = PLAYER_HEIGHT_M / 2;
 
 /** Vertical field of view, in radians (50 degrees). */
@@ -66,8 +99,10 @@ export const VERTICAL_FOV_RADIANS = 50 * DEG;
 
 /**
  * Feet and heads are kept within this fraction of the screen
- * half-extent in normalised device coordinates: 0.88 leaves a 12%
- * margin between a player's head or feet and every screen edge.
+ * half-extent in normalised device coordinates. 0.88 leaves 0.12 of
+ * the half-extent clear at each edge, which is 6% of the full
+ * viewport dimension per edge (e.g. 21.6 px at 360 px wide, 38.4 px
+ * at 640 px wide) when a point sits exactly on the limit.
  */
 export const FRAME_LIMIT_NDC = 0.88;
 
@@ -112,9 +147,21 @@ export interface Vec3 {
   z: number;
 }
 
+export interface CameraPlayerPosition {
+  /** Horizontal position in metres. */
+  x: number;
+  z: number;
+  /**
+   * Foot elevation in metres (terrain height under the player).
+   * Optional; defaults to 0. May be negative. A non-finite value is
+   * treated as 0.
+   */
+  y?: number;
+}
+
 export interface SolveCameraInput {
-  /** Horizontal player positions in metres. Two players expected. */
-  players: readonly { x: number; z: number }[];
+  /** Player foot positions in metres. Two players expected. */
+  players: readonly CameraPlayerPosition[];
   /** Orbit angle in radians; 0 looks toward -Z, positive toward +X eye. */
   yaw: number;
   /** Eye elevation above the horizontal, in radians. */
@@ -154,22 +201,36 @@ function wrapAngle(angle: number): number {
  * limits and the framing guarantee.
  */
 export function solveCamera(input: SolveCameraInput): CameraSolution {
-  const players = input.players.filter(
-    (player) => Number.isFinite(player.x) && Number.isFinite(player.z),
-  );
-  const framed = players.length > 0 ? players : [{ x: 0, z: 0 }];
+  const players = input.players
+    .filter(
+      (player) => Number.isFinite(player.x) && Number.isFinite(player.z),
+    )
+    .map((player) => ({
+      x: player.x,
+      // Foot elevation; omitted or non-finite means flat ground.
+      y: finiteOr(player.y ?? 0, 0),
+      z: player.z,
+    }));
+  const framed = players.length > 0 ? players : [{ x: 0, y: 0, z: 0 }];
 
   // Target: the players' midpoint (centroid, which is the midpoint
-  // for two players) at mid-height.
+  // for two players). Horizontally that is the XZ midpoint;
+  // vertically it is the mean foot elevation plus mid-height, so
+  // the target (and with it the eye) rises by half of one player's
+  // elevation gain on a slope. Flat ground gives y = 0.85 m exactly
+  // as before.
   let midX = 0;
+  let midY = 0;
   let midZ = 0;
   for (const player of framed) {
     midX += player.x;
+    midY += player.y;
     midZ += player.z;
   }
   midX /= framed.length;
+  midY /= framed.length;
   midZ /= framed.length;
-  const target: Vec3 = { x: midX, y: TARGET_HEIGHT_M, z: midZ };
+  const target: Vec3 = { x: midX, y: midY + TARGET_HEIGHT_M, z: midZ };
 
   const aspect =
     Number.isFinite(input.aspect) && input.aspect > 0 ? input.aspect : 16 / 9;
@@ -230,7 +291,8 @@ export function solveCamera(input: SolveCameraInput): CameraSolution {
   const tanH = tanV * aspect;
   let requiredDistance = 0;
   for (const player of framed) {
-    for (const y of [0, PLAYER_HEIGHT_M]) {
+    // Feet and head at the player's actual elevation.
+    for (const y of [player.y, player.y + PLAYER_HEIGHT_M]) {
       const vx = player.x - target.x;
       const vy = y - target.y;
       const vz = player.z - target.z;

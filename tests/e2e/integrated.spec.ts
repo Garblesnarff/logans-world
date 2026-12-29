@@ -720,8 +720,7 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
         // In-page: Playwright press/poll latency eats sweep ticks.
         await cycleViewInPage(page, 2); // free -> low -> high
       }
-      const mode = (await frame(page)).mode;
-      expect(mode).toBe(lock);
+      await waitForFrame(page, (f) => f.mode === lock, "camera lock rendered");
       // The sim advances up to 5 ticks per drawn frame here, so
       // dispatch waits in-page for the immunity window (sweep age
       // 38..41) across swings if a frame batch jumps past it.
@@ -803,6 +802,7 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
         `both dodged under ${lock} lock`,
       );
       await releaseDodgeKeys(page);
+      expect(evaded.mode).toBe(lock);
       expect(evaded.training!.health).toEqual([3, 3]);
       expect(evaded.training!.sweep.hitSlots).toEqual([]);
       expectHeadsFramed(evaded);

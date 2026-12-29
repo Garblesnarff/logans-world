@@ -108,6 +108,61 @@
           font-size: 8px;
         }
       }
+      #practice {
+        position: fixed;
+        top: 20px;
+        left: 50%;
+        transform: translateX(-50%);
+        pointer-events: none;
+        text-align: center;
+      }
+      #phase {
+        color: #ffe196;
+        letter-spacing: 0.04em;
+      }
+      #phase[data-phase="active"],
+      [data-feedback="hit"] {
+        color: #ff9794;
+      }
+      [data-feedback="dodged"] {
+        color: #81ffe5;
+      }
+      #stats {
+        position: fixed;
+        left: 16px;
+        top: 96px;
+        font: 12px/1.5 monospace;
+        pointer-events: none;
+      }
+      #practice b,
+      #practice i {
+        display: inline-block;
+        min-width: 108px;
+      }
+      #players span {
+        display: inline-block;
+        white-space: nowrap;
+        margin-right: 5px;
+      }
+      #start {
+        color: #ffe196;
+      }
+      @media (max-width: 820px) {
+        #practice {
+          top: 73px;
+          font-size: 12px;
+        }
+        #stats {
+          top: 140px;
+          font-size: 10px;
+        }
+        footer {
+          align-items: center;
+        }
+        #players {
+          max-width: 43%;
+        }
+      }
     </style>
   </head>
   <body>
@@ -119,8 +174,14 @@
       </div>
       <div class="panel" id="camera"></div>
     </header>
+    <div hidden id="practice" class="panel">
+      <b id="p1"></b><i id="p2"></i>
+      <div id="phase"></div>
+    </div>
+    <pre hidden class="panel" id="stats"></pre>
     <footer>
       <div class="panel" id="players"></div>
+      <button id="start">Sweep drill · T</button>
       <button id="help">Controls · H</button>
     </footer>
     <dialog>
@@ -128,7 +189,9 @@
       <h1>Explore together</h1>
       <p>
         Follow the wooden bridge uphill to the tree. Try dodging around the
-        pillar.
+        pillar. Press T to enter or leave the sweep drill. Move and dodge before
+        the white arc reaches the edge. Enter retries together. F3 toggles
+        combat details.
       </p>
       <p>
         <b>Player 1</b> · WASD + Space<br /><i>Player 2</i> · Arrows + right

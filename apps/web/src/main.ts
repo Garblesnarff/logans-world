@@ -1,3 +1,9 @@
+import {
+  createTraining,
+  stepTraining,
+  type Training,
+} from "@logans-world/simulation";
+import { trainer } from "./trainer";
 import * as T from "three";
 import { createSession, stepMovement, TICKS_PER_SECOND } from "./index";
 import { solveCamera } from "./camera";
@@ -16,6 +22,9 @@ for (const a of actors) a.g.traverse((node) => node.layers.set(1));
 scene.traverse((node) => {
   if (node instanceof T.Light) node.layers.enable(1);
 });
+const drawTrainer = trainer(scene);
+let round: Training | null = null;
+let inspect = false;
 const controls = new Controls();
 const modal = document.querySelector("dialog")!;
 const notice = document.querySelector("#notice")!;
@@ -40,12 +49,27 @@ function resize() {
 resize();
 window.addEventListener("resize", resize);
 function reset() {
-  state = createSession();
+  round = round ? createTraining() : null;
+  state = round?.world ?? createSession();
   prev = state;
   controls.reset();
   controls.clear();
   actors.forEach((a) => a.body.rotation.set(0, 0, 0));
 }
+function toggleDrill() {
+  round = round ? null : createTraining();
+  reset();
+  canvas.focus();
+}
+document.querySelector("#start")!.addEventListener("click", toggleDrill);
+window.addEventListener("keydown", (e) => {
+  if (modal.open || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.code === "KeyT") toggleDrill();
+  if (e.code === "F3") {
+    e.preventDefault();
+    inspect = !inspect;
+  }
+});
 function help() {
   controls.clear();
   if (modal.open) {
@@ -73,6 +97,7 @@ function step(pads: readonly (Gamepad | null)[]) {
     }
     return { ...input, ...relative(input.x, input.z, held[i]) };
   });
+  if (round?.finished) return;
   prev = state;
   state = stepMovement(state, inputs);
   state.players.forEach((p, i) => {
@@ -80,11 +105,24 @@ function step(pads: readonly (Gamepad | null)[]) {
     Object.assign(p, constrain(old.x, old.z, p.x, p.z));
     if (inputs[i].x || inputs[i].z)
       actors[i].body.rotation.y = Math.atan2(inputs[i].x, inputs[i].z);
+    if (round) {
+      const o = round.sweep.origin;
+      const dx = p.x - o.x,
+        dz = p.z - o.z;
+      if (Math.hypot(dx, dz) < 0.82) {
+        const a = Math.atan2(dz, dx);
+        p.x = o.x + 0.82 * Math.cos(a);
+        p.z = o.z + 0.82 * Math.sin(a);
+      }
+    }
   });
+  if (round) round = stepTraining(round, state);
 }
 const ray = new T.Raycaster();
 const aim = new T.Vector3();
 function draw(t: number) {
+  drawTrainer(round, inspect);
+  if (round?.finished) t = 1;
   const positions = state.players.map((p, i) => {
     const old = prev.players[i],
       x = T.MathUtils.lerp(old.x, p.x, t),
@@ -101,7 +139,13 @@ function draw(t: number) {
       const leg = body.getObjectByName(part);
       if (leg) leg.rotation.x = part === "LegL" ? swing : -swing;
     }
-    ring.scale.setScalar(p.dodgeTicks ? 1.45 : 1);
+    const f = round?.feedback[i];
+    const hit = f?.kind === "hit" && state.tick - f.tick < 14;
+    ring.scale.setScalar(hit ? 1.75 : p.dodgeTicks ? 1.45 : 1);
+    ring.material.color.setHex(hit ? 0xff0022 : i ? 0xc58aff : 0xff5a28);
+    const down = round?.health[i] === 0;
+    body.position.y = down ? 0.38 : hit ? 0.16 : 0;
+    if (down) body.rotation.x = -Math.PI / 2;
     return g.position;
   });
   const mode = modes[controls.mode];
@@ -143,7 +187,12 @@ function draw(t: number) {
   const labels = controls.pads.map((id, i) =>
     id === null ? (i ? "Arrows + R Shift" : "WASD + Space") : "Pad " + (id + 1),
   );
-  const label = "<b>P1</b> " + labels[0] + "　<i>P2</i> " + labels[1];
+  const label =
+    "<span><b>P1</b> " +
+    labels[0] +
+    "</span> <span><i>P2</i> " +
+    labels[1] +
+    "</span>";
   if (playerLabel.innerHTML !== label) playerLabel.innerHTML = label;
 
   renderer.render(scene, camera);
@@ -160,6 +209,12 @@ function draw(t: number) {
   if (debug) {
     canvas.dataset.frame = JSON.stringify({
       tick: state.tick,
+      training: round && {
+        health: round.health,
+        sweep: round.sweep,
+        feedback: round.feedback,
+        finished: round.finished,
+      },
       players: state.players,
       mode,
       eye: camera.position.toArray(),

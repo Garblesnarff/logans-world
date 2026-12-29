@@ -1,0 +1,72 @@
+{
+  "version": 1,
+  "sampleRate": 60,
+  "characters": {
+    "player-1": {
+      "file": "player-1.glb",
+      "clips": {
+        "Idle": {
+          "duration": 2.0,
+          "loop": true
+        },
+        "Walk": {
+          "duration": 0.5,
+          "loop": true,
+          "speedMps": 4.0,
+          "strideMetres": 2.0,
+          "planted": {
+            "R": [
+              0,
+              0.2
+            ],
+            "L": [
+              0.25,
+              0.45
+            ]
+          }
+        },
+        "Dodge": {
+          "duration": 0.3,
+          "loop": false,
+          "strongestPose": [
+            0.05,
+            0.1833
+          ]
+        }
+      }
+    },
+    "player-2": {
+      "file": "player-2.glb",
+      "clips": {
+        "Idle": {
+          "duration": 3.0,
+          "loop": true
+        },
+        "Walk": {
+          "duration": 0.4,
+          "loop": true,
+          "speedMps": 4.0,
+          "strideMetres": 1.6,
+          "planted": {
+            "R": [
+              0,
+              0.176
+            ],
+            "L": [
+              0.2,
+              0.376
+            ]
+          }
+        },
+        "Dodge": {
+          "duration": 0.3,
+          "loop": false,
+          "strongestPose": [
+            0.05,
+            0.1833
+          ]
+        }
+      }
+    }
+  }
+}

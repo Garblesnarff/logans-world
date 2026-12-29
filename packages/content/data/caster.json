@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "windupTicks": 120,
+  "releaseTicks": 18,
+  "recoveryTicks": 42,
+  "minCircleRadiusMetres": 1.5,
+  "maxCircleRadiusMetres": 8,
+  "requiredArcDegrees": 90,
+  "minStepArcDegrees": 0.25,
+  "maxStepArcDegrees": 45
+}

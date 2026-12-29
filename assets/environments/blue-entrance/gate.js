@@ -9,7 +9,7 @@ export const ease = (a, b, x) => ((x = clamp((x - a) / (b - a))), x * x * (3 - 2
 export const ROLL = {
   radius: 3.15, centre: 1.95, z: -0.95, // tunnel radius, axis height, middle of the closed roll
   turn: 0.8, eye: 0.62,                 // radial step of one full turn, radius of the hub
-  length: 0.62, pitch: 3.9, start: -2.45, // block length, forward step of one open turn, angle of the outer end
+  length: 0.62, pitch: 3.45, start: -2.45, // block length, forward step of one open turn, angle of the outer end
 };
 export const DECK = { count: 11, depth: 0.7, drop: 0.32, near: -0.02, half: 1.6 };
 export const END = DECK.near - DECK.count * DECK.depth; // far edge of the bridge
@@ -73,16 +73,16 @@ export function track(t, reduced = false) {
 }
 
 // --- Where feet can go ----------------------------------------------------------
-export const WALK = { south: 11.2, mouth: 0.75, far: END - 0.45, ramp: [-9.4, -12.4], low: -1.2, north: -15.6, lane: 1.2 };
+export const WALK = { south: 11.2, mouth: 0.75, far: END - 1, ramp: [-9.2, -12.6], low: -0.75, north: -15.6, lane: 1.2 };
 export const height = (z) => WALK.low * clamp((WALK.ramp[0] - z) / (WALK.ramp[0] - WALK.ramp[1]));
 /** Half width of the walkable strip at z. */
 export function halfWidth(z) {
-  if (z > WALK.mouth + 1.2) return 2.1 + 1.9 * ease(8.6, 10.4, z);
+  if (z > WALK.mouth + 1.2) return 2.1 + 1.2 * ease(9.7, 11.2, z);
   if (z > WALK.mouth) return mix(WALK.lane, 2.1, (z - WALK.mouth) / 1.2);
   if (z > END) return WALK.lane;
   if (z > END - 1) return mix(WALK.lane, 1.7, END - z);
   if (z > WALK.ramp[1]) return 1.7;
-  return mix(1.7, 3.6, ease(WALK.ramp[1], WALK.ramp[1] - 1, z) || clamp(WALK.ramp[1] - z)) * Math.sqrt(1 - 0.75 * clamp((WALK.ramp[1] - 1 - z) / 3) ** 2);
+  return mix(1.7, 2.5, clamp(WALK.ramp[1] - z));
 }
 export const side = (z) => (z >= WALK.mouth ? "outside" : z <= WALK.far ? "inside" : "tunnel");
 export function constrain(from, to, passable) {
@@ -123,7 +123,7 @@ export function createGate({ reduced = false } = {}) {
     },
     step(dt, players) {
       held = Math.max(0, held - dt / 1.2);
-      slack = Math.abs(slack) < 0.01 ? 0 : slack * Math.exp(-dt * 6);
+      slack = Math.abs(slack) < 0.01 ? 0 : slack * Math.exp(-dt * 3);
       if (!going) return;
       if (t > TIME.hold && t < TIME.end && t < TIME.warn && !clear(players)) { turnBack(); held = 1; }
       t += dt * going;
@@ -134,7 +134,7 @@ export function createGate({ reduced = false } = {}) {
   function turnBack() {
     const old = track(t, reduced);
     t = old.k >= 1 ? TIME.open : TIME.awake + old.k * (TIME.open - TIME.awake);
-    slack = old.fern - track(t, reduced).fern;
+    slack = clamp(old.fern + slack) - track(t, reduced).fern;
     going = t >= TIME.open ? 0 : 1;
   }
   const clear = (players) => { const s = players.map((p) => side(p.z)); return !s.includes("tunnel") && s.every((x) => x === s[0]); };

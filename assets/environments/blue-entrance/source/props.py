@@ -6,7 +6,7 @@ from mathutils import Matrix, Vector
 from kit import TAU, Mesh, smooth, srgb, turn
 
 V = Vector
-END, LOW, RAMP = -7.72, -1.2, (-9.4, -12.4)
+END, LOW, RAMP = -7.72, -.75, (-9.2, -12.6)
 
 
 def height(z):
@@ -74,8 +74,8 @@ def deck(name, cuts):
 
 
 # --- The great ribbon -----------------------------------------------------------
-LIP = [(1.0, 0, 9.6), (2.5, 0, 7.3), (4.3, .1, 5.0), (5.35, 1.0, 2.9), (5.3, 2.9, 1.2), (4.0, 4.95, .2), (1.5, 6.12, -.4), (-1.45, 5.75, -.75), (-3.6, 4.0, -.95),
-       (-4.25, 1.65, -1.0), (-3.45, -.55, -1.0), (-1.7, -1.8, -1.0)]
+LIP = [(1.0, 0, 9.6), (2.5, 0, 7.3), (4.3, .1, 5.0), (5.35, 1.0, 2.9), (5.3, 2.9, 1.2), (4.0, 4.95, .2), (1.5, 6.12, -.4), (-1.35, 5.72, -.75), (-3.3, 4.25, -.92),
+       (-3.78, 2.1, -.95), (-3.32, .25, -.95), (-2.0, -1.25, -.95)]
 AXIS = V((.2, 2.0, -.6))
 
 
@@ -210,6 +210,36 @@ def far_ridge(name, waves):
             m.block(((b - a).length * 1.12, th, 3), Matrix.Translation((a + b) / 2) @ Matrix.Rotation(math.atan2(t.y, t.x), 4, "Z"), "sky", cool(r.uniform(.93, 1)), 0, .2)
         coil(m, pts[-1], pts[-1] - pts[-2], w * .42, .9, -1, w * .4, 2.6, "sky", 2.2, .15, bevel=0)
         x += w * 1.25
+    return m
+
+
+def great_curl():
+    """The far landmark: the road stands up out of the mist and rolls over, five times a hero's height."""
+    m = Mesh("great-curl")
+    r = m.rng
+    x, base, top, rad = 5.7, -10, .6, 5.7
+    for i in range(9):
+        y = base + (top - base) * (i + .5) / 9
+        for dx, w, tile, d in ((0, .95, "pale", 2.3), (.78, .7, "azure", 2.6), (1.35, .6, "cobalt", 2.1)):
+            m.block((1.2, w, d), Matrix.Translation((x + dx, y, r.uniform(-.05, .05))) @ Matrix.Rotation(math.pi / 2, 4, "Z"), tile, cool(r.uniform(.92, 1)), .08, .03)
+    a, p, swept, total = math.pi / 2, V((x, top, 0)), 0, 2.3 * TAU
+    while swept < total:
+        f = swept / total
+        q = rad * (1 - .062 * swept)
+        d = max(.42, 1.15 * (1 - .6 * f))
+        bend = d / q
+        mid = p + V((math.cos(a + bend / 2), math.sin(a + bend / 2), 0)) * d / 2
+        k = 1 - .55 * f
+        at = Matrix.Translation(mid) @ Matrix.Rotation(a + bend / 2, 4, "Z")
+        for off, w, tile, deep in ((0, .95, "pale", 2.3), (-.78, .7, "azure", 2.6), (-1.35, .6, "cobalt", 2.1)):
+            if off < -1 and f > .45:
+                continue
+            m.block((d * (1.1 - off * .1), w * k, deep * (1 - .35 * f)), at @ Matrix.Translation((0, off * k, r.uniform(-.04, .04))), tile, cool(r.uniform(.92, 1)), .08, .02)
+        p += V((math.cos(a + bend / 2), math.sin(a + bend / 2), 0)) * d
+        a += bend
+        swept += bend
+    m.eye = p + V((-math.sin(a), math.cos(a), 0)) * .75
+    m.block((1.0, 1.0, 1.6), Matrix.Translation(m.eye) @ Matrix.Rotation(.78, 4, "Z"), "gold", 1.0, .25)
     return m
 
 
@@ -417,7 +447,7 @@ def ground():
     m = Mesh("ground", "ground")
     for z0, z1 in (FRONT, BACK):
         n = round((z1 - z0) / .5)
-        zs = [z0 + (z1 - z0) * i / n for i in range(n + 1)]
+        zs = sorted({round(z0 + (z1 - z0) * i / n, 4) for i in range(n + 1)} | {z for z in RAMP if z0 < z < z1})  # exact at the creases
         for a, b in zip(zs, zs[1:]):
             la, ra, lb, rb = *edges(a), *edges(b)
             for i in range(6):

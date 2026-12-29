@@ -12,11 +12,11 @@ export * from "./show.js";
 
 const heroFiles = [1, 2].map((n) => new URL(`../../../models/adventurers/player-${n}.glb`, import.meta.url).href);
 
-export async function createStage(renderer, { reducedMotion = false, detail = "full" } = {}) {
+export async function createStage(renderer, { reducedMotion = false, detail = "full", way = "down" } = {}) {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = T.PCFShadowMap;
   const scene = new T.Scene();
-  const env = await createBlueEntrance(T, GLTFLoader, { reducedMotion, detail });
+  const env = await createBlueEntrance(T, GLTFLoader, { reducedMotion, detail, way });
   env.mount(scene);
   const loader = new GLTFLoader();
   const extra = [];

@@ -30,7 +30,7 @@ def meshes():
             P.deck("deck-a", [-.5, .45]), P.deck("deck-b", [-.8, .1, .75]), P.lip(), P.spray("spray-large", 1.15, .8), P.spray("spray-small", .72, .6), P.abutment()]
     land = [P.ground(), *[P.cliff("cliff-" + c, i) for i, c in enumerate("abc")], P.cliff("cliff-deep-a", 0, False), P.cliff("cliff-deep-b", 1, False), P.under_spire("under-spire-a", 0, 5.5), P.under_spire("under-spire-b", 1, 3.6),
             P.crest("crest-tall", 10.5, 3.4, 2.1, 1.05, 3.3, ("azure", "cobalt", "sky")), P.crest("crest-broad", 7.2, 3.6, 1.8, 1.0, 3.7, ("cobalt", "abyss", "azure")),
-            P.crest("crest-low", 3.4, 2.0, 1.15, .95, 2.2, ("sky", "azure", "ice")), P.far_ridge("far-ridge-a", ((5, 9), (9.5, 13), (4, 8))), P.far_ridge("far-ridge-b", ((8, 15), (3.5, 9), (6, 9))), P.tread(), P.riser()]
+            P.crest("crest-low", 3.4, 2.0, 1.15, .95, 2.2, ("sky", "azure", "ice")), P.great_curl(), P.far_ridge("far-ridge-a", ((5, 9), (9.5, 13), (4, 8))), P.far_ridge("far-ridge-b", ((8, 15), (3.5, 9), (6, 9))), P.tread(), P.riser()]
     life = [P.shell("shell-pale", .8, "ice", "kerb"), P.shell("shell-deep", 1.35, "azure", "chalk"), P.fallen_arc(), P.boulder("boulder-a", (1.0, .75, .85), "azure"),
             P.boulder("boulder-b", (.6, .5, .55), "sky"), P.leaves(), P.kerb("kerb-long", .78), P.kerb("kerb-short", .46, "pale"),
             P.fern_joint(), P.fern_bud(), P.fern_foot(), P.curl_grass("grass-short", 4, .2, (0x2A7C8A, 0x6FC4B2)), P.curl_grass("grass-curl", 4, .42, (0x24628E, 0x7CC4D6)), P.bell(), P.flake()]
@@ -48,7 +48,8 @@ def meshes():
     return gate, land, life
 
 
-def place():
+def place(way="down"):
+    """way is the open question for Logan: beyond the gate the road curls down a well, or up a tower. Same kit."""
     r = random.Random(4949)
     rows = {}
 
@@ -87,12 +88,14 @@ def place():
         step = .84 * s / rad
         a += step
         rad -= step / TAU * 2.2
-        y -= .043 + .0006 * n
+        y += .056 if way == "up" else -.022 - .0005 * n
         n += 1
-    put("well-eye", "curl-eye", cx, y + .55, cz, 0, 1.25)
+    put("well-eye", "curl-eye", cx, y + (.75 if way == "up" else .55), cz, 0, 1.25)
     # Crests round the well. They all lean the same way, so the far wall reads as one breaking wave.
-    ring = [(-158, 12.5, "low", 1.1), (-146, 13.5, "broad", .95), (-121, 13.2, "tall", .92), (-98, 14.5, "broad", 1.12), (-74, 13.6, "tall", 1.12), (-47, 13.8, "broad", 1.02),
-            (-24, 12.6, "tall", .84), (-6, 12.0, "low", 1.35), (8, 11.2, "low", 1.0), (-176, 11.4, "low", .95), (-110, 21, "tall", 1.35), (-60, 22, "tall", 1.5), (-86, 25, "broad", 1.9), (-30, 22, "broad", 1.6), (-150, 22, "broad", 1.6)]
+    if way == "down":
+        put("great-curl", "great-curl", 0, .5, -37.5, 0, 1)
+    ring = [(-158, 12.5, "low", 1.1), (-150, 14.5, "broad", .95), (-131, 14.2, "tall", .92), (-118, 17.5, "broad", 1.05), (-60, 16.6, "tall", 1.05), (-44, 13.8, "broad", 1.02),
+            (-24, 12.6, "tall", .84), (-6, 12.0, "low", 1.35), (8, 11.2, "low", 1.0), (-176, 11.4, "low", .95), (-114, 25, "tall", 1.45), (-64, 26, "tall", 1.5), (-88, 29, "broad", 2.1), (-30, 22, "broad", 1.6), (-150, 22, "broad", 1.6)]
     for deg, d, kind, s in ring:
         t = math.radians(deg)
         x, z = cx + math.cos(t) * d, cz + math.sin(t) * d
@@ -111,6 +114,16 @@ def place():
         mid, t, up, across, _, _ = min(frames, key=lambda q: abs(q[5] - f))
         p = mid - up * (1.25 - f * .95)
         sprays.append({"mesh": mesh, "matrix": [round(v, 4) for v in (*(-t * s), 0, *(-up * s), 0, *(across * s), 0, *p, 1)]})
+    # Broken stones and tufts along both cut edges of the gap.
+    for z, y, lo, hi in ((.12, 0, 2.35, 4.2), (P.END - .12, 0, 2.3, 2.85)):
+        for s in (-1, 1):
+            x = lo
+            while x < hi:
+                k = r.choice(("long", "short"))
+                w = .78 if k == "long" else .46
+                put("kerb-" + k, "kerb-" + k, s * (x + w / 2), y + r.uniform(-.06, .05), z + r.uniform(-.12, .12), r.uniform(-.16, .16), 1, castShadow=True)
+                x += w * r.uniform(1.0, 1.35)
+                put("grass-curl", "grass-curl", s * x, y, z + r.uniform(-.05, .3) * (1 if z > -1 else -1), r.uniform(0, TAU), r.uniform(.8, 1.2), density=True)
     # Dressing on the near bank, away from the feet.
     walk = lambda x, z: abs(x) < 2.75 if z < 8.5 else abs(x) < 4.6
     foot = [V((p[0], 0, p[2])) for p in P.LIP[:5]]
@@ -120,13 +133,13 @@ def place():
         if z > 11.5:
             break
         for s in (-1, 1):
-            x = s * (2.42 + max(0, z - 8.6) * 1.0)
+            x = s * (2.68 + max(0, z - 8.6) * 1.0)
             if s > 0 and not lipfree(x, z, 1.55) or r.random() < .16:
                 continue
             k = r.choice(("long", "long", "short"))
             put("kerb-" + k, "kerb-" + k, x + r.uniform(-.05, .05), r.uniform(-.05, .02), z, math.pi / 2 + r.uniform(-.12, .12) - (s * .6 if z > 8.6 else 0), 1, castShadow=True)
     for id_, x, y, z, yaw, s in (("shell-deep", -4.7, 0, 4.4, .5, 1.15), ("shell-pale", -3.7, 0, 2.1, .2, 1.0), ("shell-pale", 6.9, 0, 6.6, -.5, 1.1), ("shell-deep", 6.7, 0, 1.4, -.35, .8), ("shell-pale", -6.4, 0, 7.4, .7, .8),
-                                 ("shell-deep", -3.5, P.LOW, -13.5, .5, .7), ("shell-pale", 3.6, P.LOW, -14.0, -.6, .9), ("fallen-arc", -5.7, 0, 8.9, .75, .82), ("slate-leaves", -5.8, 0, 2.6, .3, 1.1), ("slate-leaves", 5.0, 0, 8.9, 1.2, .9),
+                                 ("shell-deep", -3.9, P.LOW, -13.4, .5, .7), ("shell-pale", 3.85, P.LOW, -13.5, -.6, .9), ("fallen-arc", -5.7, 0, 8.9, .75, .82), ("slate-leaves", -5.8, 0, 2.6, .3, 1.1), ("slate-leaves", 5.0, 0, 8.9, 1.2, .9),
                                  ("slate-leaves", 7.2, 0, 4.2, .8, 1.2), ("slate-leaves", -3.0, 0, 11.7, 2, .7), ("boulder-a", -7.0, 0, 5.7, 1, 1.1), ("boulder-a", 6.2, 0, 11.0, 2, .95), ("boulder-b", -4.2, 0, 1.0, .4, 1), ("boulder-b", -6.4, 0, 6.4, .4, 1.1),
                                  ("boulder-b", 5.6, 0, 11.6, .9, .9), ("boulder-b", 2.6, 0, -8.6, .9, .7), ("boulder-a", -3.9, P.LOW, -12.9, .9, .6)):
         put(id_, id_, x, y, z, yaw, s, castShadow=True)
@@ -148,7 +161,7 @@ def place():
         if abs(x) > (2.4 if z > -13 else 3.4) and lo + .1 < x < hi - .1:
             put("grass-curl", "grass-curl", x, P.height(z), z, r.uniform(0, TAU), r.uniform(.7, 1.1), density=True)
     batches = [{**b, "count": len(b["transforms"]) // 5} for b in rows.values()]
-    ferns = [[-2.95, 0, 9.3, 1], [-2.95, 0, 6.6, 1], [-2.95, 0, 3.9, 1], [-2.95, 0, 1.4, 1], [2.95, 0, 3.9, -1], [2.95, 0, 1.4, -1],
+    ferns = [[-3.2, 0, 9.3, 1], [-3.2, 0, 6.6, 1], [-3.2, 0, 3.9, 1], [-3.2, 0, 1.4, 1], [3.2, 0, 3.9, -1], [3.2, 0, 1.4, -1],
              [-2.45, P.height(-10.6), -10.6, 1], [2.45, P.height(-10.6), -10.6, -1], [-3.55, P.LOW, -14.4, 1], [3.55, P.LOW, -14.4, -1]]
     return batches, sprays, ferns
 
@@ -170,13 +183,18 @@ def main():
         "meshes": {m.name: {"file": n + ".glb", "material": m.material, "triangles": m.triangles, "min": [round(v, 3) for v in m.bounds()[0]], "max": [round(v, 3) for v in m.bounds()[1]],
                             "pivot": "world origin" if m.name in ("ground", "great-ribbon") else "base centre" if m.name in used else "joint or block centre"}
                    for n, g in (("gate", gate), ("land", land), ("life", life)) for m in g},
-        "sockets": {"start1": [-.8, 0, 9.4], "start2": [.8, 0, 9.0], "threshold": [0, 0, 0], "bridgeEnd": [0, 0, P.END], "balcony": [0, P.LOW, -14.2], "wellEye": [0, round(batches[[b["id"] for b in batches].index("well-eye")]["transforms"][1], 3), -22.9]},
+        "sockets": {"start1": [-.8, 0, 9.4], "start2": [.8, 0, 9.0], "threshold": [0, 0, 0], "bridgeEnd": [0, 0, P.END], "balcony": [0, P.LOW, -14.2], "farEye": [round(v, 3) for v in next(m for m in land if m.name == "great-curl").eye + V((0, .5, -37.5))], "wellEye": [0, round(batches[[b["id"] for b in batches].index("well-eye")]["transforms"][1], 3), -22.9]},
+        "walk": {"note": "Half width by z, sampled from gate.js halfWidth(). Height is linear between the points.", "line": [[z, P.height(z)] for z in (11.2, 0, P.END, P.RAMP[0], P.RAMP[1], -15.6)], "south": 11.2, "north": -15.6, "lane": 1.2},
+        "collision": [{"id": "gate-near", "when": "not passable", "min": [-2.2, 0, .1], "max": [2.2, 4, .75]}, {"id": "gate-far", "when": "not passable", "min": [-2.2, 0, round(P.END - 1, 3)], "max": [2.2, 4, P.END]}],
         "sprays": sprays, "ferns": ferns, "batches": batches,
     }
     (OUT / "manifest.json").write_text(json.dumps(manifest, separators=(",", ":")) + "\n")
     count = sum(manifest["meshes"][b["mesh"]]["triangles"] * b["count"] for b in batches)
+    up = place("up")[0]
+    changed = {b["id"] for b in up if b not in batches}
+    (OUT / "manifest-up.json").write_text(json.dumps({"version": 1, "replaces": sorted(changed), "removes": sorted({b["id"] for b in batches} - {b["id"] for b in up}), "batches": [b for b in up if b["id"] in changed]}, separators=(",", ":")) + "\n")
     print(len(manifest["meshes"]), "meshes", len(batches), "batches", count, "placed triangles")
-    for f in ("gate.glb", "land.glb", "life.glb", "manifest.json"):
+    for f in ("gate.glb", "land.glb", "life.glb", "manifest.json", "manifest-up.json"):
         print(f, (OUT / f).stat().st_size)
 
 

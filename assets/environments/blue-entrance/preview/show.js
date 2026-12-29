@@ -1,5 +1,5 @@
 // The scripted walkthrough. Everything goes through the real movement, passage and gate rules, so it replays exactly.
-export const SECONDS = 46;
+export const SECONDS = 47;
 /** Waypoints: [from second, x, z] for each hero. */
 const PATH = [
   [[0, -0.8, 4.6], [9.6, -0.72, 0.5], [9.8, -0.72, -9], [10, -0.72, -12], [10.1, -1.5, -14.6], [28.6, -0.72, -12], [30, -0.72, -8], [30.5, -0.72, 1], [31.5, -0.9, 4.8]],
@@ -24,7 +24,7 @@ export function direct(tick, players) {
 }
 const K = [ // second, yaw, pitch, distance
   [0, 0.42, 0.2, 13], [3, 0.12, 0.2, 11.5], [9.6, -0.1, 0.24, 11], [12.2, 0.15, 0.24, 7.6], [14.5, 0.1, 0.46, 9], [17, 0.5, 0.8, 15], [21, 1.6, 0.42, 14], [24.5, 2.7, 0.24, 12], [28.5, 3.05, 0.22, 10], [32, 2.6, 0.24, 11],
-  [35.5, 1.35, 0.3, 13], [39, 0.55, 0.26, 13], [43, 0.2, 0.3, 14], [46, 0.42, 0.24, 16],
+  [35.5, 1.35, 0.3, 13], [39, 0.55, 0.26, 13], [43, 0.2, 0.3, 14], [47, 0.42, 0.24, 16],
 ];
 export function showCamera(s) {
   let i = 0;

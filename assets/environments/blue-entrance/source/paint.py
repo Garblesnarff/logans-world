@@ -156,7 +156,7 @@ def ground(road, strip):
     wob = (fbm(w, h, 17, 31) - .5) * .55
     half = np.vectorize(road)(z[:, 0])[:, None]
     foot, along = seg(x, z, strip)
-    d1, d2 = np.abs(x) - half, foot - 1.12 * np.clip((along + .4) / 2.4, .15, 1)
+    d1, d2 = np.abs(x) - half, foot - 1.12 * np.clip((along + 2.2) / 3.2, .15, 1)
     use = d2 < d1
     d = np.minimum(d1, d2) + wob
     s, t = np.where(use, along * 1.0, z), np.where(use, foot * 1.1, x)

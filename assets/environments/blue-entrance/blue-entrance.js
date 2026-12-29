@@ -2,7 +2,7 @@
 import { DECK, END, ROLL, STRANDS, hub, pose, slab, track } from "./gate.js";
 export * from "./gate.js";
 
-const FILES = Object.fromEntries(["gate.glb", "land.glb", "life.glb", "manifest.json"].map((f) => [f, new URL("./" + f, import.meta.url).href]));
+const FILES = Object.fromEntries(["gate.glb", "land.glb", "life.glb", "manifest.json", "manifest-up.json"].map((f) => [f, new URL("./" + f, import.meta.url).href]));
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const mix = (a, b, t) => a + (b - a) * t;
 const ease = (a, b, x) => ((x = clamp((x - a) / (b - a))), x * x * (3 - 2 * x));
@@ -17,17 +17,23 @@ float beBayer(vec2 p){ ivec2 q = ivec2(mod(p, 4.)); int i = q.x + q.y * 4;
   int m[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5); return (float(m[i]) + .5) / 16.; }`;
 
 export async function createBlueEntrance(T, GLTFLoader, options = {}) {
-  const { detail = "full", reducedMotion = false } = options;
+  const { detail = "full", reducedMotion = false, way = "down" } = options; // way: beyond the gate the road curls "down" a well or "up" a tower
   const low = detail === "low";
   const loader = new GLTFLoader();
-  const [manifest, ...files] = await Promise.all([
-    fetch(FILES["manifest.json"]).then((r) => { if (!r.ok) throw new Error("Blue entrance manifest: " + r.status); return r.json(); }),
+  const json = (f) => fetch(FILES[f]).then((r) => { if (!r.ok) throw new Error("Blue entrance: " + f + " " + r.status); return r.json(); });
+  const [manifest, other, ...files] = await Promise.all([
+    json("manifest.json"), way === "up" ? json("manifest-up.json") : null,
     ...["gate.glb", "land.glb", "life.glb"].map((f) => loader.loadAsync(FILES[f])),
   ]);
+  if (other) {
+    const gone = new Set([...other.replaces, ...other.removes]);
+    manifest.batches = [...manifest.batches.filter((b) => !gone.has(b.id)), ...other.batches];
+  }
   const owned = new Set(), own = (x) => (owned.add(x), x);
   const u = {
     uTime: { value: 0 }, uWind: { value: reducedMotion ? 0 : 1 }, uInside: { value: 0 }, uGhost: { value: 0 },
-    uHero: { value: [new T.Vector3(0, -99, 0), new T.Vector3(0, -99, 0)] }, uCut: { value: 1 },
+    uHero: { value: [new T.Vector3(0, -99, 0), new T.Vector3(0, -99, 0)] }, uCut: { value: 1 }, uWide: { value: 0 },
+    uDay: { value: new T.Color(0xa9d3e6) },
   };
 
   // --- Materials: one atlas, one light model -------------------------------------
@@ -57,17 +63,19 @@ vAt = (modelMatrix * vec4(transformed, 1.)).xyz;
       if (wind) s.fragmentShader = s.fragmentShader.replace("#include <normal_fragment_begin>", "vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;");
       s.fragmentShader = s.fragmentShader
         .replace("#include <common>", `#include <common>
-uniform float uTime, uInside, uGhost, uCut; uniform vec3 uHero[2]; varying vec3 vAt;${NOISE}${BAYER}`)
+uniform float uTime, uInside, uGhost, uCut, uWide; uniform vec3 uHero[2], uDay; varying vec3 vAt;${NOISE}${BAYER}`)
         .replace("#include <color_fragment>", `#include <color_fragment>
 ${ghost ? "if (uGhost > beBayer(gl_FragCoord.xy)) discard;" : ""}
 ${cut ? `for (int i = 0; i < 2; i++) { // open a dithered window where stone stands between the eye and a hero
   vec3 d = uHero[i] - cameraPosition; float t = dot(vAt - cameraPosition, d) / dot(d, d);
   if (t > 0. && t < .97 && vAt.y > uHero[i].y - .8) {
     float r = length(vAt - cameraPosition - d * t) / t;
-    if (uCut * (1. - smoothstep(1.05, 1.55, r)) * .94 > beBayer(gl_FragCoord.xy)) discard; } }` : ""}
+    if (uCut * (1. - smoothstep(mix(1.05, 1.9, uWide), mix(1.55, 2.9, uWide), r)) * 1.02 > beBayer(gl_FragCoord.xy)) discard; } }` : ""}
 ${shade ? `{ vec2 p = floor(vAt.xz * 8.) / 8.; float c = beNoise(p * .16 + uTime * vec2(-.02, .035)) * .7 + beNoise(p * .45 + 4. + uTime * .02) * .3;
   float k = floor(smoothstep(.5, .63, c) * 3. + .5) / 3.; diffuseColor.rgb *= mix(vec3(1.), vec3(.74, .82, .95), k); }` : ""}`)
-        .replace("#include <fog_fragment>", `#include <fog_fragment>
+        .replace("#include <fog_fragment>", `{ // the way out stays in daylight
+  float out_ = smoothstep(-.1, .75, normalize(vAt - cameraPosition).z) * uInside;
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(fogColor, uDay, out_), 1. - exp(-fogDensity * fogDensity * vFogDepth * vFogDepth)); }
 { float down = smoothstep(-1.3, -9.5, vAt.y) * (1. - smoothstep(26., 62., distance(vAt, cameraPosition))); down = floor(down * 9. + beBayer(gl_FragCoord.xy)) / 9.;
   gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(.045, .10, .34), down * .93); }`);
     };
@@ -98,8 +106,13 @@ ${shade ? `{ vec2 p = floor(vAt.xz * 8.) / 8.; float c = beNoise(p * .16 + uTime
     root.add(m);
     return m;
   };
+  const steps = { tread: [], riser: [], eye: [] }; // the inner road moves, so it is drawn on its own
   for (const b of manifest.batches) {
     if (low && b.full) continue;
+    if (/^well-/.test(b.id)) {
+      for (let i = 0; i < b.count; i++) steps[b.id.slice(5)].push(b.transforms.slice(i * 5, i * 5 + 5));
+      continue;
+    }
     const info = manifest.meshes[b.mesh];
     const material = info.material !== "kit" ? materials[info.material] : CUT.test(b.mesh) ? materials.cut : materials.kit;
     const count = Math.ceil(b.count * (low && b.density ? 0.3 : 1));
@@ -150,6 +163,37 @@ ${shade ? `{ vec2 p = floor(vAt.xz * 8.) / 8.; float c = beNoise(p * .16 + uTime
   const buds = instanced("fern-bud", materials.glow, posts.length);
   const feet = instanced("fern-foot", materials.kit, posts.length, !low);
   posts.forEach(([x, y, z], i) => feet.setMatrixAt(i, m4.makeTranslation(x, y, z)));
+  const treads = instanced("well-tread", materials.kit, steps.tread.length), risers = instanced("well-riser", materials.kit, steps.riser.length);
+  const heart = new T.Mesh(geometry["curl-eye"], materials.kit);
+  heart.name = "well-eye"; heart.receiveShadow = true;
+  root.add(heart);
+  const lampEvery = 4, lamps = instanced("fern-bud", materials.glow, Math.ceil(steps.tread.length / lampEvery) + 2);
+  lamps.name = "well-lamps"; lamps.receiveShadow = false;
+  let risen = -1;
+  /** The road beyond the gate: k 0 is under the mist, 1 is whole. Steps come up one after another round the curl. */
+  function rise(k) {
+    if (Math.abs(k - risen) < 1e-4) return;
+    risen = k;
+    const n = steps.tread.length, dim = X.set(0.2, 0.3, 0.55);
+    const one = (i) => ease((i / n) * 0.72, (i / n) * 0.72 + 0.28, k);
+    for (let i = 0; i < n; i++) {
+      const [x, y, z, yaw, s] = steps.tread[i], f = one(i), drop = (1 - f) * 9;
+      m4.compose(v.set(x, y - drop, z), q.setFromEuler(e.set(0, yaw + (1 - f) * 0.7, 0)), s3.setScalar(s));
+      treads.setMatrixAt(i, m4); risers.setMatrixAt(i, m4);
+      if (i % lampEvery) continue;
+      const out = (Math.hypot(x, z + 22.9) + 0.6 * s) / Math.hypot(x, z + 22.9), lit = ease(0.8, 1, f), c = 0.7 + 0.5 * s;
+      lamps.setMatrixAt(i / lampEvery, m4.makeScale(c, c, c).setPosition(x * out, y - drop + 0.16, (z + 22.9) * out - 22.9));
+      lamps.setColorAt(i / lampEvery, color.setRGB(mix(dim.x, 1, lit), mix(dim.y, 1, lit), mix(dim.z, 1, lit)));
+    }
+    const last = Math.ceil(n / lampEvery), f = ease(0.85, 1, k), [hx, hy, hz, , hs] = steps.eye[0], [fx, fy, fz] = manifest.sockets.farEye;
+    heart.position.set(hx, hy - (1 - one(n - 1)) * 9, hz); heart.scale.setScalar(hs); heart.rotation.z = (1 - f) * 3;
+    lamps.setMatrixAt(last, m4.makeScale(3.2, 3.2, 3.2).setPosition(hx, heart.position.y, hz + 0.5));
+    lamps.setMatrixAt(last + 1, m4.makeScale(way === "up" ? 0.001 : 6.4, 6.4, 6.4).setPosition(fx, fy, fz + 0.9));
+    for (const i of [last, last + 1]) lamps.setColorAt(i, color.setRGB(mix(0.55, 1, f), mix(0.62, 0.92, f), mix(0.75, 0.72, f)));
+    for (const m of [treads, risers, lamps]) m.instanceMatrix.needsUpdate = true;
+    lamps.instanceColor.needsUpdate = true;
+  }
+  rise(1);
   const flakes = instanced("drift-flake", materials.glow, low ? 14 : 44);
   flakes.receiveShadow = buds.receiveShadow = false;
 
@@ -159,7 +203,7 @@ float beCurl(vec2 p, float turns, float hand, float phase){ float r = length(p);
   const mist = new T.Mesh(own(new T.CircleGeometry(120, 40).rotateX(-Math.PI / 2)), own(new T.ShaderMaterial({
     uniforms: { ...u, uHorizon: { value: horizon } },
     vertexShader: "varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }",
-    fragmentShader: `uniform float uTime, uInside; uniform vec3 uHorizon; varying vec3 vW; ${NOISE}${BAYER}${CURL}
+    fragmentShader: `uniform float uTime, uInside; uniform vec3 uHorizon, uDay; varying vec3 vW; ${NOISE}${BAYER}${CURL}
 void main(){
   vec2 p = floor(vW.xz * 5.) / 5.; float d = distance(cameraPosition, vW), far = smoothstep(30., 95., d);
   vec2 w = p + (vec2(beNoise(p * .16 + uTime * .03), beNoise(p * .16 + 9. - uTime * .02)) - .5) * 5.;
@@ -171,7 +215,8 @@ void main(){
   vec3 deep = vec3(.045, .10, .34), mid = vec3(.09, .22, .55), light = vec3(.25, .52, .80), pale = vec3(.74, .84, .86);
   vec3 col = n < .2 ? pale : n < .4 ? light : n < .68 ? mid : deep;
   col = mix(col, deep, .12 + .3 * uInside);
-  gl_FragColor = vec4(mix(col, uHorizon, far), 1.);
+  float out_ = smoothstep(-.1, .75, normalize(vW - cameraPosition).z) * uInside;
+  gl_FragColor = vec4(mix(mix(col, light, out_ * .25), mix(uHorizon, uDay, out_), far), 1.);
   #include <colorspace_fragment>
 }`,
   })));
@@ -179,7 +224,7 @@ void main(){
   const dome = new T.Mesh(own(new T.SphereGeometry(150, 32, 20)), own(new T.ShaderMaterial({
     side: T.BackSide, depthWrite: false, uniforms: { ...u, uHorizon: { value: horizon } },
     vertexShader: "varying vec3 vD; void main(){ vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }",
-    fragmentShader: `uniform float uTime, uInside; uniform vec3 uHorizon; varying vec3 vD; ${NOISE}${BAYER}${CURL}
+    fragmentShader: `uniform float uTime, uInside; uniform vec3 uHorizon, uDay; varying vec3 vD; ${NOISE}${BAYER}${CURL}
 void main(){
   vec3 d = normalize(vD); float h = asin(clamp(d.y, -1., 1.)) * 57.3, a = atan(d.x, -d.z) * 57.3;
   vec2 g = floor(vec2(a, h) * 3.2) / 3.2;
@@ -192,14 +237,18 @@ void main(){
   cloud = min(cloud, mix(1., beCurl((k - vec2(150., 27.)) * vec2(.6, 1.), .9, 1., .7), step(length((k - vec2(150., 27.)) * vec2(.6, 1.)), 16.)));
   float bank = beNoise(vec2(g.x * .05, 3.)) * 9. + beNoise(vec2(g.x * .21, 9.)) * 3.;
   if (cloud < .3 || g.y < bank - 1.) col = mix(col, vec3(.93, .95, .90), cloud < .17 || g.y < bank - 3. ? .85 : .45);
+  float out_ = smoothstep(-.1, .75, d.z) * uInside;
   vec3 night = mix(vec3(.09, .20, .50), vec3(.045, .09, .30), t);
-  col = mix(col, mix(night, vec3(.30, .52, .78), cloud < .3 ? .4 : 0.), uInside * .88);
-  gl_FragColor = vec4(mix(uHorizon, col, smoothstep(-1., 7., h)), 1.);
+  col = mix(col, mix(night, vec3(.30, .52, .78), cloud < .3 ? .4 : 0.), uInside * .88 * (1. - out_));
+  gl_FragColor = vec4(mix(mix(uHorizon, uDay, out_), col, smoothstep(-1., 7., h)), 1.);
   #include <colorspace_fragment>
 }`,
   })));
-  dome.renderOrder = -10; dome.frustumCulled = false; dome.name = "sky";
+  dome.frustumCulled = false; dome.name = "sky";
   root.add(mist, dome);
+
+  // Near things first: stone hides most of the cliffs, the mist and the sky before their shaders run.
+  for (const m of root.children) m.renderOrder = m === dome ? 4 : m === mist ? 3 : /^far-ridge/.test(m.name) ? 2 : /^(crest|great-curl|well-(tread|riser))/.test(m.name) ? 1 : 0;
 
   const sun = new T.DirectionalLight(0xffefcf, 2.7);
   sun.position.set(-7.5, 12, 7); sun.target.position.set(0, 0, -2);
@@ -208,8 +257,9 @@ void main(){
   Object.assign(sun.shadow.camera, { left: -13, right: 13, top: 13, bottom: -13, near: 0.1, far: 45 });
   sun.shadow.normalBias = 0.04;
   const ambient = new T.HemisphereLight(0xe4f2ff, 0x5f78b4, 1.5);
-  for (const l of [sun, ambient]) l.layers.enable(1); // the game draws the heroes on layer 1
-  root.add(sun, sun.target, ambient);
+  const fill = new T.DirectionalLight(0xcfe2ff, 0.3); // follows the eye, so faces never turn black on the way back
+  for (const l of [sun, ambient, fill]) l.layers.enable(1); // the game draws the heroes on layer 1
+  root.add(sun, sun.target, ambient, fill, fill.target);
 
   // --- Drawing one moment ----------------------------------------------------------------
   let scene = null, before = null, current = null;
@@ -274,10 +324,16 @@ void main(){
   function view(camera, heroes = []) {
     dome.position.set(camera.position.x, 0, camera.position.z);
     heroes.slice(0, 2).forEach((p, i) => u.uHero.value[i].set(p.x, (p.y ?? 0) + 0.9, p.z));
+    const lead = heroes.length ? Math.min(...heroes.map((p) => p.z)) : 9;
+    rise(reducedMotion ? 1 : clamp((-6.2 - lead) / 6.6));
+    const focus = heroes[0];
+    u.uWide.value = focus ? ease(0.45, 0.75, (camera.position.y - focus.y) / camera.position.distanceTo(v.copy(focus))) : 0;
     const z = heroes.length ? heroes.reduce((s, p) => s + p.z, 0) / heroes.length : 9;
     const k = (u.uInside.value = ease(-1, -11, z));
     horizon.copy(day).lerp(dusk, k); fog.color.copy(horizon); fog.density = mix(0.0125, 0.017, k);
-    sun.intensity = mix(2.7, 1.75, k); ambient.color.copy(skyDay).lerp(skyDusk, k); ambient.intensity = mix(1.5, 1.35, k);
+    fill.position.copy(camera.position); fill.target.position.copy(heroes[0] ?? root.position);
+    fill.intensity = mix(0.25, 0.8, k) + 0.7 * ease(2, -4, camera.position.z);
+    sun.intensity = mix(2.7, 1.75, k); ambient.color.copy(skyDay).lerp(skyDusk, k); ambient.intensity = mix(1.5, 1.45, k);
   }
 
   return {
@@ -288,7 +344,7 @@ void main(){
       if (scene) throw new Error("The blue entrance is already mounted");
       scene = target; before = { background: scene.background, fog: scene.fog };
       scene.background = horizon; scene.fog = fog;
-      scene.add(root); apply(track(0)); view({ position: { x: 0, z: 0 } });
+      scene.add(root); apply(track(0)); view({ position: new T.Vector3(0, 4, 12) });
     },
     unmount() { if (!scene) return; scene.remove(root); Object.assign(scene, before); scene = null; },
     dispose() { this.unmount(); sun.shadow.dispose(); for (const x of owned) x.dispose(); owned.clear(); root.clear(); },

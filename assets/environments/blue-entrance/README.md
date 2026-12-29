@@ -35,13 +35,20 @@ Both are built from the same kit. `way: "down"` or `way: "up"` selects one.
 
 ## Confirmed, and invented
 
-**Confirmed:** the blue curl is the dungeon. The entrance is near the outer tip of the broad pale strip. Pale bands curl through light and deep blue. The style is pixelated 3D. The fish area is separate and is not here.
+**Confirmed:** the blue curl is the dungeon. The entrance is near the outer tip of the broad pale strip. The style is pixelated 3D. The fish area is separate and is not here.
 
-**Not seen:** Logan's drawing was not available for this work. It follows the written description in the issue. Someone who has the drawing must compare them.
+**Taken from Logan's drawing** (seen after the first version of this work; the photo stays outside Git):
+- The pale bands are roads: white, with yellow dashes along the middle and a dark line along each edge.
+- The blue goes from bright turquoise to deep blue.
+- The road folds over like a breaking wave and ends in a small curl.
+
+**In the drawing, but not here.** These are questions, not decisions:
+- The sky next to the blue is black, with a moon. Here it is day outside.
+- The word "BLACK" is written on the deep blue.
 
 **Invented, for review.** Each one can change or go:
 - The road as a rolled-up gate, its golden eye, and the way it opens.
-- Slate as the material of the blue, and pale paving as the bands.
+- Slate as the material of the blue, and paving stones as the material of the road.
 - The gap, the bridge that slides out, the balcony, the road beyond and its direction.
 - The giant curl on the far wall, the wave-shaped cliffs and the sea of mist.
 - Guard ferns that stand up when the way is open and curl up when it closes. They are the cue that needs no color.
@@ -92,16 +99,16 @@ Add `--bench` for the speed test. `preview/captures.py` makes the evidence again
 
 ## Measured
 
-Software renderer (SwiftShader, 4 cores), same 20-second route of the walkthrough, 80 frames per row. Times on real hardware will differ. Use the rows only to compare with each other. Raw data: [bench.json](captures/bench.json).
+Software renderer (SwiftShader, 4 cores), same 20-second route of the walkthrough, 80 frames per row. Times on real hardware will differ. Use the rows only to compare with each other: an earlier run of almost the same scene gave 97.2 ms in the first cell, so runs differ by about 20%. Raw data: [bench.json](captures/bench.json).
 
 | | 640 x 360 median / p95 | 480 x 270 median / p95 | Draw calls | Triangles in view |
 |---|---|---|---|---|
-| Full | 97.2 / 133.9 ms | 76.9 / 99.5 ms | 101 | 160,512 |
-| Low | 86.1 / 117.8 ms | 62.4 / 71.9 ms | 89 | 140,080 |
+| Full | 116.8 / 160.3 ms | 87.9 / 114.7 ms | 101 | 164,004 |
+| Low | 92.7 / 140.8 ms | 69.1 / 102.3 ms | 89 | 143,572 |
 
 - Draw calls are the highest of 37 views and include the shadow pass and both heroes. Target: 160.
-- Triangles in view include both heroes. Target: 180,000. **While the gate moves, the shadow pass brings the total to 209,100** (low: 171,260). While it is still, the shadows are not redrawn and the bridge view needs 72 calls and 155,820 triangles in total.
-- Runtime files: 1.10 MiB with gzip, 1.90 MiB raw. Target: 3 MiB.
+- Triangles in view include both heroes. Target: 180,000. **While the gate moves, the shadow pass brings the total to 214,692** (low: 176,852). While it is still, the shadows are not redrawn and the bridge view needs 72 calls and 159,312 triangles in total.
+- Runtime files: 1.12 MiB with gzip, 1.95 MiB raw. Target: 3 MiB.
 - Two costs were cut. Drawing near stone first: 122 to 105 ms. Redrawing shadows only when stone moves: 116 to 102 ms. Each is the median of two or three fixed views, old and new measured in turns.
 - Two heroes side by side have 43 cm of free space on each side in the tunnel.
 - Rules: 60 simulated parties, one hour of play in total, with requests at random moments. Nobody was caught or cut off.

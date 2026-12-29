@@ -222,7 +222,7 @@ void main(){
   float n = la < lb && la < lc ? a : lb < lc ? b : c;
   n += smoothstep(5., .3, abs(min(max(la, lb), min(max(lb, lc), max(la, lc))) - min(la, min(lb, lc)))) * .5;
   n += (beNoise(p * .5) - .5) * .16 + (beBayer(gl_FragCoord.xy) - .5) * .05;
-  vec3 deep = vec3(.045, .10, .34), mid = vec3(.09, .22, .55), light = vec3(.25, .52, .80), pale = vec3(.74, .84, .86);
+  vec3 deep = vec3(.045, .10, .34), mid = vec3(.09, .22, .55), light = vec3(.12, .56, .80), pale = vec3(.74, .84, .86);
   vec3 col = n < .2 ? pale : n < .4 ? light : n < .68 ? mid : deep;
   col = mix(col, deep, .12 + .3 * uInside);
   float out_ = smoothstep(-.1, .75, normalize(vW - cameraPosition).z) * uInside;

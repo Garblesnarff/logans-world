@@ -25,6 +25,11 @@ def warm(t):
     return (t, t * .985, t * .955)
 
 
+def dash(m, at, size):
+    """A yellow dash of the drawn road line, laid on the stone."""
+    m.block(size, at, "line", 1.0, 0)
+
+
 # --- The roll -----------------------------------------------------------------
 # Local axes of a roll block: x along the road, +y toward the axis of the curl, z across. Width 1.5 m before scaling.
 def ribbon_block(name, cut):
@@ -35,6 +40,10 @@ def ribbon_block(name, cut):
         m.block((.61, .36, z1 - z0 - .02), Matrix.Translation((0, -.03 + r.uniform(-.012, .012), (z0 + z1) / 2)), "pale", warm(r.uniform(.93, 1)), .045, .012)
     for s in (-1, 1):
         m.block((.62, .44, .185), Matrix.Translation((0, .0, s * .655)), "kerb", warm(r.uniform(.95, 1)), .05, .01)
+    if name != "ribbon-c":  # two stones with a dash, one without
+        dash(m, Matrix.Translation((0, .15, 0)), (.6, .05, .24))
+        for s in (-1, 1):  # and along the rim, so the closed curl shows the line too
+            dash(m, Matrix.Translation((0, 0, s * .745)), (.56, .13, .03))
     return m
 
 
@@ -69,6 +78,8 @@ def deck(name, cuts):
         m.block((b - a - .02, .2, .67), Matrix.Translation(((a + b) / 2, -.1, 0)), "pale", warm(r.uniform(.92, 1)), .035, 0)
     for s in (-1, 1):
         m.block((.18, .24, .68), Matrix.Translation((s * 1.51, -.12, 0)), "kerb", 1.0, .04)
+    if name == "deck-a":
+        dash(m, Matrix.Translation((0, -.01, 0)), (.26, .04, .66))
     m.block((2.5, .1, .5), Matrix.Translation((0, -.24, 0)), "azure", 1.0, .02)
     return m
 
@@ -125,9 +136,13 @@ def lip():
         sink = 1 - smooth(.1, .26, f)  # the foot lies in the ground, flush with the painted road
         if f > .13:
             cut = r.uniform(-.25, .25) * wide
+            if k % 4 < 2:
+                dash(m, q @ Matrix.Translation((0, .015 - sink * .02, 0)), (length * .95, .05, .24))
             for z0, z1 in ((-wide / 2 + .2, cut), (cut, wide / 2 - .2)):
                 m.block((length * 1.03, .3, z1 - z0 - .02), q @ Matrix.Translation((0, -.14 - sink * .02 + r.uniform(-.01, .01), (z0 + z1) / 2)), "pale", warm(r.uniform(.92, 1)), .05, .015)
             for s in (-1, 1):
+                if k % 4 < 2 and f > .2:
+                    dash(m, q @ Matrix.Translation((0, -.11, s * (wide / 2 + .015))), (length * .95, .14, .03))
                 m.block((length * 1.04, .42, .22), q @ Matrix.Translation((0, -.11 - sink * .08, s * (wide / 2 - .1))), "kerb", warm(r.uniform(.95, 1)), .055, .012)
         if f > .2:  # blue slate grows on the outside of the turn, thick at the right shoulder and thin at the end
             grow = smooth(.2, .4, f) * (1 - .55 * smooth(.55, .95, f))
@@ -190,9 +205,9 @@ def crest(name, tall, reach, radius, turns, base, tiles, band=True):
             th = base * (1 - .62 * f) * r.uniform(.92, 1.08)
             m.block(((b - a).length * 1.06, th, 1.05 * r.uniform(.9, 1.1)), q @ Matrix.Translation((0, 0, z + r.uniform(-.08, .08))), tile, cool(r.uniform(.88, 1)), .14 if f > .25 else 0, .06)
             if band and layer == 1 and f > .22:
-                m.block(((b - a).length * 1.04, .16, .72), q @ Matrix.Translation((0, -th * .5 - .02, 0)), "chalk", 1.0, 0, 0)
+                m.block(((b - a).length * 1.04, .16, .72), q @ Matrix.Translation((0, -th * .5 - .02, 0)), "ice", 1.0, 0, 0)
     a, b = pts[-2], pts[-1]
-    coil(m, b, b - a, radius, turns, -1, base * .4, 1.3, tiles[0], 1.0, .15, inner="chalk" if band else None)
+    coil(m, b, b - a, radius, turns, -1, base * .4, 1.3, tiles[0], 1.0, .15, inner="ice" if band else None)
     return m
 
 
@@ -222,7 +237,7 @@ def great_curl():
         y = base + (top - base) * (i + .5) / 9
         for dx, w, tile, d in ((0, .95, "pale", 2.3), (.78, .7, "azure", 2.6), (1.35, .6, "cobalt", 2.1)):
             m.block((1.2, w, d), Matrix.Translation((x + dx, y, r.uniform(-.05, .05))) @ Matrix.Rotation(math.pi / 2, 4, "Z"), tile, cool(r.uniform(.92, 1)), .08, .03)
-    a, p, swept, total = math.pi / 2, V((x, top, 0)), 0, 2.3 * TAU
+    a, p, swept, total, turn_, deep_ = math.pi / 2, V((x, top, 0)), 0, 2.3 * TAU, 0, 2.3
     while swept < total:
         f = swept / total
         q = rad * (1 - .062 * swept)
@@ -235,6 +250,8 @@ def great_curl():
             if off < -1 and f > .45:
                 continue
             m.block((d * (1.1 - off * .1), w * k, deep * (1 - .35 * f)), at @ Matrix.Translation((0, off * k, r.uniform(-.04, .04))), tile, cool(r.uniform(.92, 1)), .08, .02)
+        if (turn_ := turn_ + 1) % 2:
+            dash(m, at @ Matrix.Translation((0, 0, deep_ * (1 - .35 * f) / 2 + .02)), (d * .8, .13 * k + .06, .06))
         p += V((math.cos(a + bend / 2), math.sin(a + bend / 2), 0)) * d
         a += bend
         swept += bend
@@ -291,6 +308,7 @@ def tread():
     """One step of the road that curls down the well. x along the road, z across, 1.4 m wide."""
     m = Mesh("well-tread")
     m.block((.86, .22, .98), Matrix.Translation((0, -.11, 0)), "pale", 1.0, .05, .01)
+    dash(m, Matrix.Translation((0, -.005, 0)), (.56, .04, .2))
     for s in (-1, 1):
         m.block((.87, .3, .2), Matrix.Translation((0, -.11, s * .6)), "kerb", 1.0, .05, .01)
     return m
@@ -360,7 +378,7 @@ def fern_joint():
     m.tube([(0, -.02, 0), (0, .17, 0), (0, .36, 0)], [.1, .088, .092], 6, 2, "fern", 1.0, .03)
     for s in (-1, 1):
         m.block((.05, .2, .15), Matrix.Translation((.03, .2, s * .13)) @ Matrix.Rotation(s * .55, 4, "X"), "turf", 1.0, 0)
-    m.block((.07, .3, .1), Matrix.Translation((-.09, .18, 0)), "chalk", 1.0, 0)
+    m.block((.07, .3, .1), Matrix.Translation((-.09, .18, 0)), "ice", 1.0, 0)
     return m
 
 

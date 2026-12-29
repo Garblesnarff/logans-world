@@ -31,7 +31,7 @@ def meshes():
     land = [P.ground(), *[P.cliff("cliff-" + c, i) for i, c in enumerate("abc")], P.cliff("cliff-deep-a", 0, False), P.cliff("cliff-deep-b", 1, False), P.under_spire("under-spire-a", 0, 5.5), P.under_spire("under-spire-b", 1, 3.6),
             P.crest("crest-tall", 10.5, 3.4, 2.1, 1.05, 3.3, ("azure", "cobalt", "sky")), P.crest("crest-broad", 7.2, 3.6, 1.8, 1.0, 3.7, ("cobalt", "abyss", "azure")),
             P.crest("crest-low", 3.4, 2.0, 1.15, .95, 2.2, ("sky", "azure", "ice")), P.great_curl(), P.far_ridge("far-ridge-a", ((5, 9), (9.5, 13), (4, 8))), P.far_ridge("far-ridge-b", ((8, 15), (3.5, 9), (6, 9))), P.tread(), P.riser()]
-    life = [P.shell("shell-pale", .8, "ice", "kerb"), P.shell("shell-deep", 1.35, "azure", "chalk"), P.fallen_arc(), P.boulder("boulder-a", (1.0, .75, .85), "azure"),
+    life = [P.shell("shell-pale", .8, "ice", "kerb"), P.shell("shell-deep", 1.35, "azure", "ice"), P.fallen_arc(), P.boulder("boulder-a", (1.0, .75, .85), "azure"),
             P.boulder("boulder-b", (.6, .5, .55), "sky"), P.leaves(), P.kerb("kerb-long", .78), P.kerb("kerb-short", .46, "pale"),
             P.fern_joint(), P.fern_bud(), P.fern_foot(), P.curl_grass("grass-short", 4, .2, (0x2A7C8A, 0x6FC4B2)), P.curl_grass("grass-curl", 4, .42, (0x24628E, 0x7CC4D6)), P.bell(), P.flake()]
     for m in gate + land + life:

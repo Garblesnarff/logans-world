@@ -60,12 +60,12 @@ def dots(a, seed, count, colors, shapes=((0, 0),)):
 
 
 RAMPS = {
-    "pale": [0xB9A88F, 0xD0C0A1, 0xE4D6B5, 0xF2E8CB, 0xFCF6E0],
-    "worn": [0x9C9A97, 0xB3AEA1, 0xC9C1AC, 0xDCD3BA],
-    "kerb": [0xCDBF9F, 0xE6DABA, 0xF7EFD5, 0xFFFBEA],
-    "ice": [0x7FB8D2, 0x9BCDE0, 0xB7DEE9, 0xD3EEF1],
-    "sky": [0x4F93C6, 0x66A9D6, 0x80BDE2, 0x9DD0EA],
-    "azure": [0x2E68AE, 0x3B7BC1, 0x4C8FD0, 0x63A4DD],
+    "pale": [0xC3BBB0, 0xD9D2C6, 0xE9E4DA, 0xF4F1E9, 0xFDFCF7],
+    "worn": [0xA2A2A4, 0xB8B7B4, 0xCDCAC3, 0xDFDBD2],
+    "kerb": [0xD3CCBF, 0xE8E3D8, 0xF7F4EC, 0xFFFEFA],
+    "ice": [0x62BFDC, 0x86D2E6, 0xAAE2EE, 0xCFF1F5],
+    "sky": [0x1F93C4, 0x2FABD6, 0x4CC2E4, 0x7DD8EE],
+    "azure": [0x1763B4, 0x2078C8, 0x2F8FDA, 0x4AA8E6],
     "cobalt": [0x234A97, 0x2C59AB, 0x386ABD, 0x4A7ECC],
     "abyss": [0x1C2F74, 0x243B86, 0x2E4A99, 0x3A5BAB],
     "turf": [0x2F8088, 0x3E9797, 0x55AEA3, 0x74C4B0],
@@ -73,9 +73,9 @@ RAMPS = {
     "fern": [0x27628C, 0x2F779F, 0x4190B0, 0x5FABBF],
     "gold": [0xC9823C, 0xE3A348, 0xF6C65F, 0xFFE59A],
     "under": [0x2A2F6B, 0x353C7C, 0x434C8E, 0x535EA0],
-    "chalk": [0x98B7C6, 0xB4CDD4, 0xCFDFDD, 0xE8EFE6],
+    "line": [0xE3A81E, 0xEFB92C, 0xF8C93C, 0xFFDA5C],
 }
-STRATA = ("ice", "sky", "azure", "cobalt", "abyss", "under", "chalk")
+STRATA = ("ice", "sky", "azure", "cobalt", "abyss", "under")
 
 
 def atlas():
@@ -120,7 +120,7 @@ def atlas():
 SEA = [0x3A9A98, 0x4FB0A3, 0x6BC3AE, 0x8FD5B9]     # grass where the road begins
 MID = [0x2F7FA3, 0x3E95B2, 0x55ABC0, 0x79C3CD]     # the same grass, bluer
 NEAR = [0x2B62A6, 0x3876B8, 0x4B8CC8, 0x68A5D6]    # at the edge of the gap
-STONE = [0xA99B88, 0xC6B89C, 0xDED0AF, 0xEFE4C6, 0xFAF3DC]
+STONE = [0xB4ADA4, 0xCDC6BA, 0xE1DCD0, 0xF0ECE3, 0xFAF8F2]
 JOINT = 0x7D7F8C
 
 
@@ -174,8 +174,9 @@ def ground(road, strip):
     on = (d < 0) & ~((d > -.5) & (cell > .72))
     a = np.where((on & ~joint)[..., None], stone, a)
     a = np.where((on & joint)[..., None], rgb(JOINT) * .55 + a * .45, a)
-    edge = (d >= 0) & (d < .1)
-    a = np.where(edge[..., None], a * .72, a)
+    a = np.where(((d >= 0) & (d < .13))[..., None], np.array([22, 34, 74]), a)  # the drawn road has a dark outline
+    line = np.where(use, (foot < .14) & (np.modf(along / 1.5)[0] < .58) & (d2 < -.35), (np.abs(x) < .14) & (np.modf((z + 40) / 1.5)[0] < .58) & (foot > .7))
+    a = np.where((line & (d < -.1))[..., None], ramp(np.clip(.2 + .7 * fine, 0, .999), RAMPS["line"]), a)
     # Pale curls scratched into the turf, larger toward the gate.
     r = np.random.RandomState(8)
     for cx, cz, size, hand in ((-5.6, 8.6, .8, 1), (-6.0, 4.0, 1.15, -1), (6.4, 9.2, .7, 1), (-4.4, 1.6, .75, 1), (7.0, 2.2, .7, -1), (3.0, -13.6, .6, 1), (-3.2, -13.4, .7, -1)):

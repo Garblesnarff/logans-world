@@ -17,7 +17,7 @@ TAU = math.tau
 TEXELS = 32          # texels per metre, shared by the atlas and the painted ground
 TILE, COLUMNS = 64, 4
 TILES = ("pale", "worn", "kerb", "ice", "sky", "azure", "cobalt", "abyss",
-         "turf", "moss", "fern", "gold", "foam", "white", "under", "chalk")
+         "turf", "moss", "fern", "gold", "foam", "white", "under", "line")
 
 
 def srgb(hexed):

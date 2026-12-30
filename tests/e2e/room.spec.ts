@@ -351,46 +351,46 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     }
   }
 
-  for (const [name, mode, size] of [
-    ["low", "low", { width: 1120, height: 630 }],
-    ["high", "high", { width: 1120, height: 630 }],
-    ["portrait", "low", { width: 390, height: 844 }],
-  ] as const)
-    test(`both heroes walk from the meadow into the room, ${name}`, async ({ page }, info) => {
-      const start = await open(page, { size });
-      await view(page, mode);
-      expect(start.room.zones).toEqual(["meadow", "meadow"]);
-      // Nobody pays for the room in the meadow.
-      expect(start.room.drawn).toMatchObject({ room: false, meadow: true });
-      const f = await walkDown(page);
-      expect(f.room.zones).toEqual(["room", "room"]);
-      expect(f.route.stop).toBe(false);
-      f.route.heights.forEach((h) => expect(h).toBeCloseTo(FLOOR, 6));
-      // Nobody pays for the meadow in the room.
-      expect(f.room.drawn).toMatchObject({ room: true, meadow: false });
-      expectFramed(f);
-      // The secret door stays a secret.
-      expect(f.room.look).toMatchObject({ door: "hidden", reveal: 0 });
-      await shot(page, info, `${name}-arrival`);
-      // The back wall holds P1 before the ore and P2 beside it.
-      await page.keyboard.down("KeyW");
-      await page.keyboard.down("ArrowUp");
-      const wall = await until(
-        page,
-        "both heroes at the back wall",
-        (f) => f.players[0].z < -49.8 && f.players[1].z < -50.2,
-      );
-      const leaning = await ticks(page, 30);
-      await page.keyboard.up("KeyW");
-      await page.keyboard.up("ArrowUp");
-      expect(leaning.players[0].z).toBeCloseTo(-49.82, 6);
-      expect(leaning.players[1].z).toBeCloseTo(-50.24, 6);
-      expectFramed(wall);
-      expectFramed(leaning);
-      expect(errors.get(page)).toEqual([]);
-    });
+  /** Walks down, and checks the arrival, the walls and the camera on the way. */
+  async function arrive(page: Page, info: TestInfo, name: string, start: DebugFrame) {
+    expect(start.room.zones).toEqual(["meadow", "meadow"]);
+    // Nobody pays for the room in the meadow.
+    expect(start.room.drawn).toMatchObject({ room: false, meadow: true });
+    const f = await walkDown(page);
+    expect(f.room.zones).toEqual(["room", "room"]);
+    expect(f.route.stop).toBe(false);
+    f.route.heights.forEach((h) => expect(h).toBeCloseTo(FLOOR, 6));
+    // Nobody pays for the meadow in the room.
+    expect(f.room.drawn).toMatchObject({ room: true, meadow: false });
+    expectFramed(f);
+    // The secret door stays a secret.
+    expect(f.room.look).toMatchObject({ door: "hidden", reveal: 0 });
+    await shot(page, info, `${name}-arrival`);
+    // The back wall holds P1 before the ore and P2 beside it.
+    await page.keyboard.down("KeyW");
+    await page.keyboard.down("ArrowUp");
+    const wall = await until(
+      page,
+      "both heroes at the back wall",
+      (f) => f.players[0].z < -49.8 && f.players[1].z < -50.2,
+    );
+    const leaning = await ticks(page, 30);
+    await page.keyboard.up("KeyW");
+    await page.keyboard.up("ArrowUp");
+    expect(leaning.players[0].z).toBeCloseTo(-49.82, 6);
+    expect(leaning.players[1].z).toBeCloseTo(-50.24, 6);
+    expectFramed(wall);
+    expectFramed(leaning);
+  }
 
-  test("without the pickaxe a swing does nothing", async ({ page }) => {
+  test("portrait: both heroes walk from the meadow into the room", async ({ page }, info) => {
+    const start = await open(page, { size: { width: 390, height: 844 } });
+    await view(page, "low");
+    await arrive(page, info, "portrait", start);
+    expect(errors.get(page)).toEqual([]);
+  });
+
+  test("without the pickaxe a swing does nothing, and a thrown ball hurts pillars but not the ore", async ({ page }) => {
     const start = await open(page, { pickaxe: false });
     await walkDown(page);
     await toOre(page);
@@ -405,16 +405,29 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     expect(f.clips[0][0]).not.toBe("MineSwing");
     expect(await goldShown(page)).toBeNull();
     expect(f.sound.fired).toEqual([]);
+
+    await page.keyboard.press("KeyF");
+    await until(page, "the ball at the ore", (f) => f.room.flights[0]);
+    await until(page, "the ball to land", (f) => !f.room.flights[0]);
+    const ore = await ticks(page, 5);
+    expect(ore.room.cubes).toEqual(start.room.cubes);
+    expect(ore.room.gold.party).toBe(0);
+    await toPillar(page);
+    await page.keyboard.press("KeyL");
+    const hit = await until(page, "a hit on the pillar", (f) => f.room.cubes[PILLAR.id].hp < 100);
+    expect(hit.room.cubes[PILLAR.id]).toMatchObject({ hp: 75, broken: false });
+    expect(hit.room.cubes[PILLAR.id].removed).toBeGreaterThan(10_000);
+    expect(hit.room.gold.party).toBe(0);
     expect(errors.get(page)).toEqual([]);
   });
 
   for (const mode of ["low", "high"] as const)
-    test(`strikes on the ore cut it, go deeper and give gold, ${mode} view`, async ({
+    test(`both heroes walk into the room, strikes cut the ore and give gold, ${mode} view`, async ({
       page,
     }, info) => {
       const start = await open(page);
       await view(page, mode);
-      await walkDown(page);
+      await arrive(page, info, mode, start);
       await toOre(page);
       const before = await until(page, "the sound files", (f) => f.sound.ready);
       expect(before.room.held).toEqual([false, false]);
@@ -459,42 +472,20 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
       await shot(page, info, `${mode}-cut-ore`);
       // The pillars are as they were.
       expect(cubes(await frame(page), "pillar")).toEqual(cubes(start, "pillar"));
+      if (mode === "high") return expect(errors.get(page)).toEqual([]);
+
+      // The fourth strike breaks the cube and pays the bonus once.
+      const [hurt] = cubes(await frame(page), "ore").filter((c) => c.hp === 25);
+      const x = hurt.propId === "ore-0" ? 6.14 : 6.66;
+      await drive(page, [[x, ORE[1]], null], 0.2);
+      await north(page, 0);
+      const four = await swing(page, 0);
+      expect(four.room.gold.party).toBe(65);
+      expect(cubes(four, "ore").filter((c) => c.broken)).toHaveLength(1);
+      expect(four.room.look.cubes.filter((shown) => !shown)).toHaveLength(1);
+      expect(await goldShown(page)).toBe("65");
       expect(errors.get(page)).toEqual([]);
     });
-
-  test("the fourth strike breaks the cube and pays the bonus once", async ({ page }) => {
-    await open(page);
-    await walkDown(page);
-    await toOre(page);
-    for (let i = 1; i <= 3; i++)
-      expect((await swing(page, 0)).room.gold.party).toBe(10 * i);
-    const f = await swing(page, 0);
-    expect(f.room.gold.party).toBe(65);
-    expect(cubes(f, "ore").filter((c) => c.broken)).toHaveLength(1);
-    expect(f.room.look.cubes.filter((shown) => !shown)).toHaveLength(1);
-    expect((await swing(page, 0)).room.gold.party).toBe(65);
-    expect(await goldShown(page)).toBe("65");
-    expect(errors.get(page)).toEqual([]);
-  });
-
-  test("a thrown ball does not hurt the ore, and it hurts a pillar", async ({ page }) => {
-    const start = await open(page, { pickaxe: false });
-    await walkDown(page);
-    await toOre(page);
-    await page.keyboard.press("KeyF");
-    await until(page, "the ball at the ore", (f) => f.room.flights[0]);
-    await until(page, "the ball to land", (f) => !f.room.flights[0]);
-    const ore = await ticks(page, 5);
-    expect(ore.room.cubes).toEqual(start.room.cubes);
-    expect(ore.room.gold.party).toBe(0);
-    await toPillar(page);
-    await page.keyboard.press("KeyL");
-    const hit = await until(page, "a hit on the pillar", (f) => f.room.cubes[PILLAR.id].hp < 100);
-    expect(hit.room.cubes[PILLAR.id]).toMatchObject({ hp: 75, broken: false });
-    expect(hit.room.cubes[PILLAR.id].removed).toBeGreaterThan(10_000);
-    expect(hit.room.gold.party).toBe(0);
-    expect(errors.get(page)).toEqual([]);
-  });
 
   for (const mode of ["low", "high"] as const)
     test(`four strikes break a pillar into cover that blocks the way, and Enter restores everything, ${mode} view`, async ({

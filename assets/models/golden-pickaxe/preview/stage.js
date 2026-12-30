@@ -37,7 +37,6 @@ export async function createStage(renderer, options = {}) {
     act(i, clip, k = 0) {
       const h = hands[i];
       if (h.clip !== clip) { h.mixer.stopAllAction(); h.clip = clip; if (clip) h.actions[clip].reset().play(); }
-      h.hand.socket.visible = !!clip;
       if (clip) { const length = P.mining.characters[NAMES[i]].clips[clip].ticks; h.actions[clip].time = Math.min(k, length - 1e-4) / 60; h.mixer.update(0); }
       h.hand.swing(clip === "MineSwing" ? base.tick - k : null);
     },

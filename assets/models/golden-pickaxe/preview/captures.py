@@ -37,6 +37,11 @@ for place, what in (("meadow", "Waystone"), ("room", "Ore")):
 sheet("clips", [[("out-6", "Take out: 6"), ("out-10", "10"), ("out-13", "13"), ("out-17", "17")], [("swing-0", "Swing: 0"), ("swing-13", "13"), ("swing-17", "17"), ("swing-18", "18: strike")], [("swing-21", "21"), ("swing-28", "28"), ("away-4", "Put away: 4"), ("away-10", "10")]], 360)
 sheet("reward", [[("reward-close", "Reward"), ("reward-low", "Low camera"), ("reward-high", "High camera")]])
 sheet("reduced-motion", [[("still-swing", "Reduced motion: strike"), ("still-reward", "Reduced motion: reward")]])
+if len(sys.argv) > 3:  # the raw pictures of the version of #88
+    now, old = raw, Path(sys.argv[3])
+    pairs = [(f"room-{c}-20", c, z) for c, z in (("low", 3), ("high", 3))]
+    raw = Path("/")
+    sheet("before-after-flash", [[(str(d / f), f"{t}. Two ticks after the strike, {c} camera, {z}x", .5, .46, z) for d, t in ((old, "BEFORE"), (now, "AFTER"))] for f, c, z in pairs], 480)
 raw = moving
 sheet("mined", [[("room-hole", "Ore after three swings each"), ("meadow-hole", "Waystone after three swings")]], 560)
 film = [Image.open(p).convert("RGB") for p in sorted(moving.glob("[0-9]*.png"))]

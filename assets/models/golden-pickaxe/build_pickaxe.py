@@ -228,6 +228,12 @@ def main():
         facts = {"version": 1, "units": "metres, Y up. The origin is the grip, the shaft runs up +Y, the striking point looks along -Z",
                  "size": {"min": [low[0], low[2], -high[1]], "max": [high[0], high[2], -low[1]]},
                  "tip": [round(tip.x, 3) + 0, round(tip.z, 3), -round(tip.y, 3)], "triangles": count}
+        clips = HERE.parent / "adventurers" / "mining.json"
+        if clips.exists():  # the real hit point of each hero, measured by build_mining.py. Run this file again after a change of the swing
+            facts["strike"] = {"note": "metres, from the feet of a hero who looks along -Z. turn: radians about +Y that bring the point straight in front of the hero", "tick": 18, "heroes": {}}
+            for who, c in json.loads(clips.read_text())["characters"].items():
+                x, y, z = c["clips"]["MineSwing"]["strikePoint"]
+                facts["strike"]["heroes"][who] = {"point": [x, y, z], "left": round(-x, 4), "reach": round(math.hypot(x, z), 4), "turn": round(math.atan2(x, -z), 4)}
         (HERE / "pickaxe.json").write_text(json.dumps(facts) + "\n")
 
 

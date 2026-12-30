@@ -101,7 +101,7 @@ export function plan(seed = 1, stairs = true) {
     let k = 0;
     if (special) k = 5;
     else if (w.courses >= 3) { put(`wall-${kind}${pick("abc", "wall" + kind)}`, w.x, 0, w.z, w.yaw, 0.94 + 0.08 * r()); k = 3; }
-    for (; k < w.courses; k++) put(`course-${kind}${Math.min(3, Math.floor((k + 1) / 2.6))}${pick("ab")}`, w.x, k * H, w.z, w.yaw, 0.94 + 0.08 * r());
+    for (; k < w.courses; k++) put(`course-${kind}${Math.min(3, Math.floor((k + 1) / 2.6))}${pick("abc", "course")}`, w.x, k * H, w.z, w.yaw, 0.94 + 0.08 * r());
     put(w.courses >= 8 ? `crest-${kind}${pick("ab")}` : `cap-${kind}${w.courses < 3 ? "a" : pick("bc")}`, w.x, w.courses * H, w.z, w.yaw, 0.95 + 0.07 * r());
     const m = w.courses > 6 ? "c" : w.courses > 2 ? "b" : "a", high = { a: 1.25, b: 2.4, c: 3.9 }[m];
     for (const [o, down] of [[1.3, 0.3], [2.7, 0.75]]) if (Math.hypot(w.x - sin * o - D.x, w.z - cos * o - D.z + 1.2) > 2.3) put("mass-" + m, w.x - sin * o, w.courses * H - high - down + 0.2 * r(), w.z - cos * o, w.yaw, 0.85 + 0.15 * r());
@@ -112,7 +112,6 @@ export function plan(seed = 1, stairs = true) {
     for (let k = 0; k < n; k++) put("pier-" + Math.min(3, Math.floor((k + 1) / 2.6)), x, k * H, z, Math.floor(r() * 4) * TAU / 8, 0.95 + 0.06 * r());
     put("pier-cap", x, n * H, z, r());
   });
-  put("breaker", -4.35, 0, -3.35);
   put("seam", S.x, 0, S.z);
   put("gate", D.x, 0, D.z);
   const spots = [[-2.45, -9.93, 0], [0.7, -9.93, 0], [4.93, -5.1, -TAU / 4], [-4.93, -7.2, TAU / 4], [-3.6, -9.35, 0.7], [3.45, -2.53, -2.35]];
@@ -122,7 +121,7 @@ export function plan(seed = 1, stairs = true) {
     const y = layout.stairs.rise * (j + 0.5), z = layout.stairs.depth * (j + 0.5);
     put("step-" + (j % 2 ? "b" : "a"), 0, y, z, 0, 0.92 - 0.02 * j);
     for (const s of [-1, 1]) if (j % 3 === 0) for (let k = 0; k < 2; k++) {
-      put("course-slope-" + (k ? "2" : "1") + pick("ab"), s * 1.68, y + (k - 1) * H + 0.25, z + 0.7, -s * TAU / 4, 0.62);
+      put("course-slope-" + (k ? "2" : "1") + pick("abc", "course"), s * 1.68, y + (k - 1) * H + 0.25, z + 0.7, -s * TAU / 4, 0.62);
       if (k) put("cap-slope-a", s * 1.68, y + 0.75, z + 0.7, -s * TAU / 4, 0.6);
     }
   }
@@ -133,7 +132,7 @@ export function plan(seed = 1, stairs = true) {
 export const doorTime = Object.freeze({ found: layout.door.ticks.found, back: 40, open: layout.door.ticks.open });
 export function doorAt(state, age, reduced = false) {
   const out = { sink: 0, drop: 0, glow: 0, ghost: 0, shake: 0 };
-  if (state === "hidden") return out;
+  if (state === "hidden") return out; // plain wall: no light at all
   if (state === "found") { out.glow = reduced ? 1 : ease(0, doorTime.found, age); return out; }
   if (reduced) { out.glow = 1; out.ghost = clamp(age / 45); return out; } // the slab fades. Nothing moves
   out.sink = 0.34 * ease(0, doorTime.back, age);
@@ -143,10 +142,9 @@ export function doorAt(state, age, reduced = false) {
   return out;
 }
 
-/** The head of a pillar at an age in ticks after its cube is gone. null when it lies in the rubble. */
+/** What a pillar does at an age in ticks after its core is gone: the foot sinks and leans, the broken shaft rises out of the floor. foot is null when it is under the ground. */
 export const fall = Object.freeze({ land: 20 });
-export function crownAt(age, reduced = false) {
-  if (reduced || age >= fall.land) return null;
-  const t = Math.max(0, age) / 60;
-  return { drop: Math.min(0.68, 4.9 * 1.25 * t * t), tilt: 0.55 * (age / fall.land) ** 2 };
+export function collapseAt(age, reduced = false) {
+  const t = reduced ? 1 : clamp(age / fall.land);
+  return { foot: t < 1 ? { drop: 0.6 * t * t, tilt: 0.3 * t * t } : null, cover: { drop: 0.75 * (1 - ease(0.2, 1, t)) } };
 }

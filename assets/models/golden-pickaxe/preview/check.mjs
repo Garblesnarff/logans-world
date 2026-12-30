@@ -18,6 +18,7 @@ if (!process.argv.includes("--part")) {
   const chips = planStrike(9, 0).map((c) => [0, 10, 30, 50, 71].map((a) => chipAt(c, a, 0.75)));
   ok(chips.flat().every((p) => p && p.y > -0.75) && planStrike(9, 0).every((c) => chipAt(c, effects.end, 0.75) === null), "chips stay above the floor and all are gone after " + effects.end + " ticks");
   ok(JSON.stringify(planStrike(4, 1)) === JSON.stringify(planStrike(4, 1)) && JSON.stringify(planStrike(4, 1)) !== JSON.stringify(planStrike(5, 1)), "the seed decides the chips");
+  { const s = JSON.parse(readFileSync(join(here, "pickaxe.json"))).strike; ok(Object.entries(mining.characters).every(([n, c]) => { const h = s.heroes[n], [x, y, z] = c.clips.MineSwing.strikePoint; return JSON.stringify(h.point) === JSON.stringify([x, y, z]) && Math.abs(x * Math.cos(h.turn) + z * Math.sin(h.turn)) < 0.002; }), "pickaxe.json holds the real hit point of each hero, and its turn brings the point straight in front"); }
   ok(Object.values(mining.characters).every((c) => c.clips.MineSwing.cues.strike === 18), "the strike cue is tick 18 for both heroes");
   const codes = await Promise.all(PARTS.map(run));
   if (process.argv.includes("--bench")) codes.push(await run("bench"));
@@ -72,6 +73,8 @@ if (!process.argv.includes("--part")) {
       }
       return out;
     });
+    const shown = await ask(() => [0, 1].map((i) => { const h = stage.hands[i], see = () => { stage.kit.sample(5); return h.hand.pickaxe.visible; }, r = {}; stage.act(i, null); r.rest = see(); for (const c of ["MineOut", "MineHold", "MineSwing", "MineAway"]) { stage.act(i, c, 12); r[c] = see(); } stage.act(i, "MineAway", 20); r.gone = see(); h.mixer.stopAllAction(); r.stopped = see(); stage.actors[i].motion.step(0.05, 0, 0); r.walk = see(); return r; }));
+    ok(shown.every((r) => !r.rest && r.MineOut && r.MineHold && r.MineSwing && r.MineAway && !r.gone && !r.stopped && !r.walk), "the pickaxe shows only while a mining clip plays: not after equip, not after MineAway stops, not while walking " + JSON.stringify(shown[0]));
     console.log("    percent of pickaxe corners inside head or body, worst tick", JSON.stringify(r));
     ok(Object.values(r).every(([w]) => w < 8), "the pickaxe stays out of heads and bodies");
   } else {
@@ -85,7 +88,7 @@ if (!process.argv.includes("--part")) {
       stage.kit.clear(); pose(14); const calm = shot({ mode: "low" }); 
       pose(18); [0, 1].forEach((i) => stage.hit(i, cubes[i])); pose(20); const hit = shot({ mode: "low" }), again = shot({ mode: "low" }); out.same = hit === again;
       out.cost = {}; for (const mode of ["low", "high"]) out.cost[mode] = stage.draw({ mode });
-      for (const h of stage.hands) h.hand.socket.visible = h.hand.arc.visible = false; stage.kit.root.visible = false; stage.hands.forEach((h) => h.hand.swing(null)); out.cost.without = stage.draw({ mode: "low" }); stage.kit.root.visible = true;
+      for (const h of stage.hands) h.hand.socket.visible = h.hand.arc.visible = false; stage.kit.root.visible = false; stage.hands.forEach((h) => h.hand.swing(null)); out.cost.without = stage.draw({ mode: "low" }); stage.kit.root.visible = true; stage.hands.forEach((h) => (h.hand.socket.visible = true));
       stage.kit.clear(); pose(14); out.back = shot({ mode: "low" }) === calm; out.read = stage.kit.read();
       for (let i = 0; i < 40; i++) stage.kit.strike({ tick: 100, point: new T.Vector3(0, 1, 0), seed: i }); stage.kit.sample(110); out.pool = stage.kit.read().strikes;
       for (let i = 0; i < 4; i++) { await make(); stage.draw(); stage.dispose(); window.stage = null; renderer.renderLists.dispose(); out.gone.push([renderer.info.memory.geometries, renderer.info.memory.textures]); }

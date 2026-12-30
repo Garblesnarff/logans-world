@@ -4,7 +4,7 @@ export type Miner = "player-1" | "player-2";
 export type MiningClip = "MineOut" | "MineHold" | "MineSwing" | "MineAway";
 export interface ClipFacts { ticks: number; duration: number; loop: boolean; cues?: Record<string, number>; strikeAt?: number; strikePoint?: Triple; arc?: [Triple, Triple][] }
 export interface Hand<T extends HandTypes = HandTypes> {
-  /** The node "PickSocket" in the left hand. The clips move it. */
+  /** The node "PickSocket" in the left hand. The clips move it. Its scale is 0 at rest, so the pickaxe shows only while a mining clip plays. */
   readonly socket: T["Object3D"];
   readonly pickaxe: T["Object3D"];
   readonly arc: T["Object3D"];
@@ -32,7 +32,9 @@ export interface PickaxeKit<T extends HandTypes = HandTypes> {
   clear(): void;
   dispose(): void;
 }
-export const facts: { version: 1; units: string; size: { min: Triple; max: Triple }; tip: Triple; triangles: Record<string, number> };
+export const facts: { version: 1; units: string; size: { min: Triple; max: Triple }; tip: Triple; triangles: Record<string, number>;
+  /** The real hit point of each hero, metres from the feet, looking along -Z. turn: radians about +Y that bring it straight in front. */
+  strike: { note: string; tick: number; heroes: Record<Miner, { point: Triple; left: number; reach: number; turn: number }> } };
 export const mining: { version: 1; sampleRate: 60; units: string; characters: Record<Miner, { file: string; socket: { parent: string; name: string; position: Triple; quaternion: [number, number, number, number] }; clips: Record<MiningClip, ClipFacts> }> };
 export const effects: { chips: number; rays: number; spark: number; settled: number; end: number; still: number };
 export function random(seed: number): () => number;

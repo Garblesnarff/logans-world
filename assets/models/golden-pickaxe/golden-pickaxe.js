@@ -6,6 +6,7 @@
 //   const hand = kit.equip(model, "player-1");        // model: the scene of player-1.glb
 //   mixer.clipAction(hand.clips.MineSwing).play();    // your own mixer on that model
 //   hand.swing(startTick);                            // draws the golden arc. null hides it
+//   (the pickaxe shows only while a mining clip has a hold of it)
 //   kit.strike({ tick, point, from, seed });          // spark and chips, on tick 18 of the swing
 //   kit.pickup(0, { x, y, z });                       // the reward. null takes it away
 //   kit.sample(tick);                                 // once per drawn frame, 60 ticks a second
@@ -60,26 +61,38 @@ export async function createPickaxes(T, GLTFLoader, options = {}) {
   const parts = {}; let material;
   pick.scene.traverse((n) => { if (n.isMesh) { parts[n.name] = n.geometry; material = n.material; } });
   const clips = { "player-1": one.animations, "player-2": two.animations };
+  // The socket has scale 0 at rest, and the mixer gives that back when an action stops. So each mining clip must say that the pickaxe is there.
+  for (const c of [...one.animations, ...two.animations]) if (!c.tracks.some((t) => t.name === "PickSocket.scale")) c.tracks.push(new T.VectorKeyframeTrack("PickSocket.scale", [0, c.duration], [1, 1, 1, 1, 1, 1]));
   const flat = new T.MeshBasicMaterial({ map: material.map, side: T.DoubleSide }); // the spark is its own light
+  const white = new T.MeshBasicMaterial({ side: T.DoubleSide }); // the flash of the blow: pale with a dark rim, so it reads on gold, on blue and on grass
   const trail = new T.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: T.DoubleSide });
   const halo = new T.MeshBasicMaterial({ color: 0xffc928, transparent: true, opacity: 0.8, depthWrite: false });
   const ringGeometry = new T.RingGeometry(0.4, 0.5, 8);
   const root = new T.Group(); root.name = "golden-pickaxes";
   const pool = (geometry, mat, count) => { const m = new T.InstancedMesh(geometry, mat, count); m.frustumCulled = false; m.count = 0; root.add(m); return m; };
-  const chipMesh = pool(parts.Chip, material, strikes * effects.chips), sparkMesh = pool(parts.Spark, flat, strikes * (1 + effects.rays) + pickups * 3);
+  const chipMesh = pool(parts.Chip, material, strikes * effects.chips), sparkMesh = pool(parts.Spark, flat, strikes * effects.rays + pickups * 3);
+  const flashMesh = pool(parts.Spark, white, strikes * 2);
   const rewardMesh = pool(parts.Pickaxe, material, pickups), haloMesh = pool(ringGeometry, halo, pickups);
   const hits = Array(strikes).fill(null), rewards = Array(pickups).fill(null), hands = new Set();
   const o = new T.Object3D(), eye = new T.Quaternion();
   let turn = 0, now = 0, gone = false;
 
   const put = (mesh, x, y, z, scale) => { o.position.set(x, y, z); o.scale.setScalar(scale); o.updateMatrix(); mesh.setMatrixAt(mesh.count++, o.matrix); };
+  const PALE = new T.Color(0xf4fcff), RIM = new T.Color(0x1b1650), near = new T.Vector3();
+  const flash = (h, size, roll) => { // it stands 12 cm in front of the stone
+    for (const [tint, grow, lift] of [[RIM, 1.4, 0.12], [PALE, 1, 0.14]]) {
+      near.set(0, 0, lift).applyQuaternion(eye); o.quaternion.copy(eye); o.rotateZ(roll);
+      flashMesh.setColorAt(flashMesh.count, tint); put(flashMesh, h.x + near.x, h.y + near.y, h.z + near.z, size * grow);
+    }
+    flashMesh.instanceColor.needsUpdate = true;
+  };
   const star = (x, y, z, size, roll = 0) => { o.quaternion.copy(eye); o.rotateZ(roll); put(sparkMesh, x, y, z, size); };
 
   function equip(model, who) {
     const facing = mining.characters[who], arm = model.getObjectByName("ArmL");
     if (!facing || !arm) throw new Error("equip needs the model of player-1 or player-2 and its name");
     const socket = new T.Object3D(), pickaxe = new T.Mesh(parts.Pickaxe, material), swing = facing.clips.MineSwing, n = swing.arc.length;
-    socket.name = facing.socket.name; socket.position.fromArray(facing.socket.position); socket.quaternion.fromArray(facing.socket.quaternion);
+    socket.name = facing.socket.name; socket.position.fromArray(facing.socket.position); socket.quaternion.fromArray(facing.socket.quaternion); socket.scale.setScalar(0);
     socket.add(pickaxe); arm.add(socket);
     // The golden arc: flat steps between the places of the head, white at the point and gold inside
     const g = new T.BufferGeometry(), color = new T.BufferAttribute(new Float32Array((n - 1) * 8 * 4), 4), at = [], index = [];
@@ -98,6 +111,7 @@ export async function createPickaxes(T, GLTFLoader, options = {}) {
       strikePoint(target = new T.Vector3()) { model.updateWorldMatrix(true, false); return target.fromArray(swing.strikePoint).applyMatrix4(model.matrixWorld); },
       swing(tick) { start = tick; },
       sample(tick) {
+        pickaxe.visible = socket.scale.x > 0.01;
         const age = start == null || reducedMotion ? -1 : tick - start - (swing.cues.strike - 3), head = Math.min(n - 1, age * (n - 1) / 3);
         arc.visible = age > 0 && age < 9;
         if (!arc.visible) return;
@@ -128,7 +142,7 @@ export async function createPickaxes(T, GLTFLoader, options = {}) {
     view(camera) { camera.getWorldQuaternion(eye); },
     sample(tick) {
       now = tick;
-      chipMesh.count = sparkMesh.count = rewardMesh.count = haloMesh.count = 0;
+      chipMesh.count = sparkMesh.count = flashMesh.count = rewardMesh.count = haloMesh.count = 0;
       for (const h of hits) {
         if (!h) continue;
         const age = tick - h.tick;
@@ -138,8 +152,8 @@ export async function createPickaxes(T, GLTFLoader, options = {}) {
         }
         if (age < 0 || age >= effects.spark) continue;
         const f = age / effects.spark;
-        if (reducedMotion) { star(h.x, h.y, h.z, 0.5); continue; } // one quiet star that does not grow
-        star(h.x, h.y, h.z, [0.9, 1.6, 1.5, 1.25, 0.95, 0.7, 0.45, 0.28, 0.15][Math.floor(age)] ?? 0.1, (h.seed % 4) * 0.2);
+        if (reducedMotion) { flash(h, 0.5, 0); continue; } // one quiet star that does not grow
+        flash(h, [0.55, 0.85, 0.82, 0.74, 0.62, 0.5, 0.36, 0.24, 0.14][Math.floor(age)] ?? 0.1, (h.seed % 4) * 0.2);
         for (let i = 0; i < effects.rays; i++) { // small stars that fly out in a ring round the big one
           const a = i / effects.rays * TAU + h.seed, d = 0.2 + 0.7 * (1 - (1 - f) ** 2);
           o.position.set(Math.cos(a) * d, Math.sin(a) * d, 0.05).applyQuaternion(eye);
@@ -159,7 +173,7 @@ export async function createPickaxes(T, GLTFLoader, options = {}) {
           star(p.x + o.position.x, y + o.position.y, p.z + o.position.z, 0.7 * beat);
         });
       });
-      for (const m of [chipMesh, sparkMesh, rewardMesh, haloMesh]) { m.visible = m.count > 0; m.instanceMatrix.needsUpdate = true; }
+      for (const m of [chipMesh, sparkMesh, flashMesh, rewardMesh, haloMesh]) { m.visible = m.count > 0; m.instanceMatrix.needsUpdate = true; }
       for (const h of hands) h.sample(tick);
     },
     read() { return { tick: now, strikes: hits.filter((h) => h && now - h.tick < effects.end).length, pickups: rewards.map(Boolean), hands: hands.size }; },
@@ -168,10 +182,10 @@ export async function createPickaxes(T, GLTFLoader, options = {}) {
       if (gone) return; gone = true;
       for (const h of [...hands]) h.remove();
       root.removeFromParent();
-      for (const m of [chipMesh, sparkMesh, rewardMesh, haloMesh]) m.dispose();
+      for (const m of [chipMesh, sparkMesh, flashMesh, rewardMesh, haloMesh]) m.dispose();
       for (const g of [...Object.values(parts), ringGeometry]) g.dispose();
       for (const t of new Set([material.map, material.emissiveMap])) t?.dispose();
-      for (const m of [material, flat, trail, halo]) m.dispose();
+      for (const m of [material, flat, white, trail, halo]) m.dispose();
     },
   };
   kit.sample(0);

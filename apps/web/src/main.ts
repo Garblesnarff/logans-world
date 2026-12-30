@@ -1,3 +1,4 @@
+import { landscape } from "./landscape";
 import {
   createTraining,
   stepTraining,
@@ -20,7 +21,8 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = T.PCFShadowMap;
 const scene = new T.Scene();
 const camera = new T.PerspectiveCamera(50, 1, 0.05, 160);
-const { actors, pillar, boss } = meadow(scene);
+const { env, detail, reducedMotion } = await landscape(renderer);
+const { actors, pillar, boss } = meadow(scene, env);
 for (const a of actors) a.g.traverse((node) => node.layers.set(1));
 scene.traverse((node) => {
   if (node instanceof T.Light) node.layers.enable(1);
@@ -153,7 +155,7 @@ function step(pads: readonly (Gamepad | null)[]) {
 const ray = new T.Raycaster();
 const aim = new T.Vector3();
 function draw(t: number) {
-  drawTree(game);
+  drawTree(game, state.players);
   drawTrainer(round, inspect);
   if (round?.finished) t = 1;
   const positions = state.players.map((p, i) => {
@@ -188,6 +190,8 @@ function draw(t: number) {
   // Keep the camera on the solved orbit. Draw players in a separate depth pass
   // so terrain cannot hide either one at grazing angles.
   camera.lookAt(target.x, target.y, target.z);
+  env?.sample({ tick: state.tick, casting: game?.frame });
+  env?.view(camera, positions);
   scene.updateMatrixWorld();
   for (const obj of [pillar, boss]) {
     obj.visible = true;
@@ -255,6 +259,7 @@ function draw(t: number) {
   renderer.autoClear = true;
   if (debug) {
     canvas.dataset.frame = JSON.stringify({
+      environment: { detail, reducedMotion, mood: env?.mood?.state },
       casting: game?.frame,
       tick: state.tick,
       training: round && {

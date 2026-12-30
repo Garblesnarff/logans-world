@@ -5,7 +5,23 @@ import * as T from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { height, obstacle, tree } from "./arena";
 
-export function meadow(scene: T.Scene) {
+const material = (color: number) =>
+  new T.MeshStandardMaterial({ color, flatShading: true });
+function mesh(
+  parent: T.Object3D,
+  g: T.BufferGeometry,
+  color: number,
+  x: number,
+  y: number,
+  z: number,
+) {
+  const m = new T.Mesh(g, material(color));
+  m.position.set(x, y, z);
+  m.castShadow = m.receiveShadow = true;
+  parent.add(m);
+  return m;
+}
+function practiceField(scene: T.Scene) {
   scene.background = new T.Color(0xa4ddf1);
   scene.fog = new T.FogExp2(0xc3e3ef, 0.029);
   const sun = new T.DirectionalLight(0xffefc6, 2.35);
@@ -22,22 +38,6 @@ export function meadow(scene: T.Scene) {
   });
   sun.shadow.normalBias = 0.025;
   scene.add(sun, new T.HemisphereLight(0xfff7ee, 0x8c90bd, 1.28));
-  const material = (color: number) =>
-    new T.MeshStandardMaterial({ color, flatShading: true });
-  function mesh(
-    parent: T.Object3D,
-    g: T.BufferGeometry,
-    color: number,
-    x: number,
-    y: number,
-    z: number,
-  ) {
-    const m = new T.Mesh(g, material(color));
-    m.position.set(x, y, z);
-    m.castShadow = m.receiveShadow = true;
-    parent.add(m);
-    return m;
-  }
   const box = (
     p: T.Object3D,
     w: number,
@@ -217,6 +217,15 @@ export function meadow(scene: T.Scene) {
     );
   }
   mesh(pillar, new T.OctahedronGeometry(0.42), 0xffb537, 0, 3.75, 0);
+  return pillar;
+}
+// Standalone art previews still use the practice field as their baseline.
+export function meadow(
+  scene: T.Scene,
+  environment?: { mount(s: T.Scene): void; pillar: T.Group } | null,
+) {
+  environment?.mount(scene);
+  const pillar = environment?.pillar ?? practiceField(scene);
   const boss = new T.Group();
   scene.add(boss);
   boss.position.set(tree.x, height(tree.z), tree.z);

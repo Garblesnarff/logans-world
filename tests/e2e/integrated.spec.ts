@@ -4,9 +4,7 @@
  * (issue #21, reused rather than repeated). Owns tests/e2e/ with
  * docs/playtests/01.md. No runtime changes.
  *
- * Same harness rules as arena.spec.ts: Playwright is a temporary
- * install outside tracked manifests (Codex owns package changes),
- * the spec serves apps/web/dist itself or uses ARENA_URL, movement
+ * Same harness rules as arena.spec.ts: the spec serves apps/web/dist itself or uses ARENA_URL, movement
  * is held for simulation ticks, and the file stays inert under Bun.
  *
  * Sweep timing: windup 45 ticks, active 6, recovery 36. A dodge
@@ -155,7 +153,13 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
       undefined,
       { timeout: 30_000 },
     );
-    return waitForFrame(page, (f) => f.tick >= 5, "simulation ticking");
+    // The adventurer models load on their own. Until then a clip has no name,
+    // and a model that arrives during a pause still reads Idle.
+    return waitForFrame(
+      page,
+      (f) => f.tick >= 5 && f.clips.every((c) => !!c[0]),
+      "simulation ticking and models loaded",
+    );
   }
 
   async function frame(page: Page): Promise<DebugFrame> {

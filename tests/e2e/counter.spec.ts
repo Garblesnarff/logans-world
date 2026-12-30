@@ -7,8 +7,7 @@
  * Owns tests/e2e/counter.spec.ts with docs/playtests/counter-qa.md.
  * No runtime changes; other suites untouched.
  *
- * Same harness rules as tree.spec.ts: Playwright temporary install
- * outside tracked manifests, self-served apps/web/dist or
+ * Same harness rules as tree.spec.ts: self-served apps/web/dist or
  * ARENA_URL, inert under Bun. Timing waits on rendered
  * debug-frame conditions, never sleeps. The walking route mirrors
  * apps/web/counter.test.ts: partner runs north from caster age 2,

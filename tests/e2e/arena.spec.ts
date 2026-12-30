@@ -1,15 +1,10 @@
 /**
  * Windfall Meadow arena end-to-end tests (issue #21).
  *
- * Run with Playwright, which is deliberately NOT in the tracked
- * manifests yet (Codex owns package changes). Temporary install:
+ * Run with Playwright, a root devDependency:
  *
- *   mkdir -p /tmp/arena-e2e && cd /tmp/arena-e2e
- *   npm init -y && npm install @playwright/test
- *   cd <repo> && bun install --frozen-lockfile && bun run build
- *   NODE_PATH=/tmp/arena-e2e/node_modules \
- *     /tmp/arena-e2e/node_modules/.bin/playwright test \
- *     tests/e2e/arena.spec.ts --workers=1
+ *   bun install --frozen-lockfile && bun run build
+ *   bun run test:e2e tests/e2e/arena.spec.ts
  *
  * The spec serves apps/web/dist itself on an ephemeral port, or uses
  * ARENA_URL when set (e.g. a Vite dev server). Set CHROME_PATH to use
@@ -22,11 +17,9 @@
  * time, so the tests mean the same thing at 60 fps on a GPU and at
  * software-rendering frame rates.
  *
- * NOTE: `bun test` discovers *.spec.ts files, and Playwright is not
- * a tracked dependency, so this file must stay inert under Bun. The
- * suite registers only when the Bun runtime is absent. If Codex adds
- * Playwright to the manifests, keep this guard or exclude tests/e2e
- * from `bun test`.
+ * NOTE: bunfig.toml excludes tests/e2e from `bun test`. As a second
+ * guard this file stays inert under Bun: the suite registers only
+ * when the Bun runtime is absent.
  */
 import { createServer, type Server } from "node:http";
 import { readFile } from "node:fs/promises";

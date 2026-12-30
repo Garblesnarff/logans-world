@@ -19,6 +19,10 @@ Use Bun 1.4.4 from the repository root. After installation, launch with `bun run
 - `bun install --frozen-lockfile` installs all workspaces.
 - `bun run check` type-checks sources, runs tests and builds the Three.js game in apps/web/dist/.
 
+- `bun run test:e2e` plays the built game in a browser. Run `bun run build` first, and `bunx playwright install chromium` once, or set `CHROME_PATH`. Set `ARENA_SWIFTSHADER=1` on a machine without a graphics card.
+
+GitHub runs both checks on every pull request.
+
 The web workspace imports the simulation directly. Keep game rules free of browser APIs.
 Press H for controls. Move together with WASD and arrows. Dodge with Space and right Shift. Drag to orbit, scroll to zoom, C to cycle locks, R to recenter and Enter to reset. Standard gamepads join with A. The first takes player two, the second takes player one. V passes camera control. A disconnected pad pauses play.
 

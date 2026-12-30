@@ -7,8 +7,7 @@
  * No runtime changes.
  *
  * Same harness rules as arena.spec.ts / integrated.spec.ts:
- * Playwright is a temporary install outside tracked manifests
- * (Codex owns package changes), the spec serves apps/web/dist
+ * the spec serves apps/web/dist
  * itself or uses ARENA_URL, and the file stays inert under Bun.
  * All timing waits on rendered debug-frame conditions
  * (canvas.dataset.frame), never sleeps: caster age/phase, aim

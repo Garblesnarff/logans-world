@@ -1,3 +1,4 @@
+import { stones } from "./stones";
 import { landscape } from "./landscape";
 import {
   createTraining,
@@ -27,6 +28,7 @@ for (const a of actors) a.g.traverse((node) => node.layers.set(1));
 scene.traverse((node) => {
   if (node instanceof T.Light) node.layers.enable(1);
 });
+const scenery = stones(scene, reducedMotion);
 const drawTrainer = trainer(scene);
 const tags = document.querySelectorAll<HTMLElement>(".runner");
 const drawTree = treeView(scene, boss);
@@ -64,6 +66,7 @@ function resize() {
 resize();
 window.addEventListener("resize", resize);
 function reset() {
+  scenery.reset(!game && !round);
   round = round ? createTraining() : null;
   state = round?.world ?? createSession();
   if (game) {
@@ -131,6 +134,7 @@ function step(pads: readonly (Gamepad | null)[]) {
   state.players.forEach((p, i) => {
     const old = prev.players[i];
     Object.assign(p, constrain(old.x, old.z, p.x, p.z));
+    scenery.constrainBase(p);
     if (inputs[i].x || inputs[i].z)
       actors[i].body.rotation.y = Math.atan2(inputs[i].x, inputs[i].z);
     if (round) {
@@ -144,6 +148,11 @@ function step(pads: readonly (Gamepad | null)[]) {
       }
     }
   });
+  scenery.step(
+    state,
+    inputs.map((x) => x.shootPressed),
+    state.players.map((p, i) => !!(p.dodgeTicks || prev.players[i].dodgeTicks)),
+  );
   game?.step(
     state.players,
     inputs.map((x) => x.shootPressed),
@@ -151,8 +160,12 @@ function step(pads: readonly (Gamepad | null)[]) {
   );
   state.players.forEach((p, i) => {
     const old = prev.players[i],
-      age = game?.frame.counter?.age[i] ?? 0;
-    if (age) actors[i].body.rotation.y = Math.atan2(tree.x - p.x, tree.z - p.z);
+      thrower = scenery.shots[i],
+      age = game?.frame.counter?.age[i] ?? thrower.age;
+    if (age) {
+      const target = game ? tree : scenery.targets[thrower.target];
+      actors[i].body.rotation.y = Math.atan2(target.x - p.x, target.z - p.z);
+    }
     actors[i].motion?.step(
       Math.hypot(p.x - old.x, p.z - old.z),
       old.dodgeTicks,
@@ -232,8 +245,10 @@ function draw(t: number) {
   const label =
     "<span><b>P1</b> " +
     labels[0] +
+    (!game && !round && controls.pads[0] === null ? " · F throw" : "") +
     "</span> <span><i>P2</i> " +
     labels[1] +
+    (!game && !round && controls.pads[1] === null ? " · L throw" : "") +
     "</span>";
   if (playerLabel.innerHTML !== label) playerLabel.innerHTML = label;
 
@@ -271,6 +286,7 @@ function draw(t: number) {
   if (debug) {
     canvas.dataset.frame = JSON.stringify({
       environment: { detail, reducedMotion, mood: env?.mood?.state },
+      stones: scenery.debug(),
       reacting: boss.userData.reacting,
       casting: game?.frame,
       tick: state.tick,

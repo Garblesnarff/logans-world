@@ -75,6 +75,22 @@
       dialog::backdrop {
         background: #081c2a88;
       }
+      #hud .lw-hud > *,
+      #hud .lw-face,
+      #hud .lw-slot {
+        transition: opacity 0.15s;
+      }
+      /* The kit puts the reward card in the middle, over the heroes who win it.
+         Here it takes the place of the beaten tree at the bottom. */
+      #hud[data-card="reward"] .lw-card {
+        top: auto !important;
+        bottom: 8px;
+        scale: 0.6;
+        transform-origin: 50% 100%;
+      }
+      #hud .thin {
+        opacity: 0.25;
+      }
       dialog button {
         margin: 0 4px 6px 0;
         background: #335467;

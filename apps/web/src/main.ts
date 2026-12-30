@@ -531,7 +531,6 @@ function draw(t: number) {
         Math.max(28, ((1 - heads[i].y) * innerHeight) / 2 - 6) + "px";
     });
   } else tags.forEach((tag) => (tag.hidden = true));
-  hud.draw(hudOf(facts(), learned), camera);
   const sky = scene.background;
   const zones = state.players.map((p) => route.zone(p));
   const area = active && zones.includes("room") ? "First Room"
@@ -560,6 +559,19 @@ function draw(t: number) {
     active &&
     roomReady &&
     zones.some((z) => z === "terrace" || z === "stairs" || z === "room");
+  const screen = {
+    heroes: actors.map((a) => screenBox(a.g.position, 0.35, 1.9)),
+    tree: (under?.meadow ?? true) && !game?.duel.gone ? screenBox(boss.position, 0.9, 3.6) : null,
+    ore:
+      showRoom && zones.includes("room")
+        ? room.centres.slice(-2).map((c) => screenBox({ ...c, y: c.y - 0.26 }, 0.26, 0.52))
+        : [],
+  };
+  hud.draw(hudOf(facts(), learned), camera, [
+    ...screen.heroes,
+    ...(screen.tree ? [screen.tree] : []),
+    ...screen.ore,
+  ]);
   if (showRoom)
     chamber!.draw(passage!.lens, positions.map(passage!.local), state.tick, near);
   chamber?.tools(camera, state.tick);
@@ -594,6 +606,7 @@ function draw(t: number) {
       },
       party: { pickaxe: hasPickaxe() },
       hud: hud.debug(),
+      screen,
       controls: { owner: controls.owner, pads: controls.pads },
       room: {
         ready: roomReady,
@@ -658,6 +671,24 @@ function draw(t: number) {
       ),
     });
   }
+}
+/** The part of the screen that a thing of this size covers: left, top, right, bottom. */
+function screenBox({ x, y, z }: { x: number; y: number; z: number }, half: number, tall: number) {
+  const box = [Infinity, Infinity, -Infinity, -Infinity],
+    p = new T.Vector3();
+  for (const dx of [-half, half])
+    for (const dz of [-half, half])
+      for (const dy of [0, tall]) {
+        p.set(x + dx, y + dy, z + dz).project(camera);
+        if (p.z > 1) continue; // behind the camera
+        const sx = ((p.x + 1) * innerWidth) / 2,
+          sy = ((1 - p.y) * innerHeight) / 2;
+        box[0] = Math.min(box[0], sx);
+        box[1] = Math.min(box[1], sy);
+        box[2] = Math.max(box[2], sx);
+        box[3] = Math.max(box[3], sy);
+      }
+  return box;
 }
 /** The drawn tree, to prove that a reset gives back the same picture. */
 function look() {

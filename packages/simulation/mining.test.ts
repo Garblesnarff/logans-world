@@ -601,3 +601,28 @@ describe("createMining, stepMining, resetMining, and replayMining", () => {
     ]);
   });
 });
+
+test("automatic swing IDs skip explicit reservations and blank IDs advance", () => {
+  let state = createMining(ROOM_PROPS);
+  for (const [i, swingId] of ["pick-1-1", undefined, " ", undefined].entries()) {
+    const run = runFullSwing(state, ROOM_PROPS, [
+      minerAt(1, 0, 0, 0, -1, { swingPressed: true, swingId }),
+    ]);
+    expect(run.events).toContainEqual(expect.objectContaining({
+      type: "swingStarted", swingId: "pick-1-" + (i + 1),
+    }));
+    state = run.state;
+  }
+});
+
+test("the tool and material both limit a mining cut", () => {
+  for (const radius of [16, 32]) {
+    const cfg = readMining({ ...mining, pickaxeCutRadiusMm: radius });
+    const run = runFullSwing(createMining(ROOM_PROPS, cfg), ROOM_PROPS, [
+      minerAt(1, 2.8, -3, 0, -1, { swingPressed: true }),
+    ], cfg);
+    expect(run.strikeTickEvents).toContainEqual(expect.objectContaining({
+      type: "carve", propId: "pillar-1", cutRadiusMm: Math.min(radius, cfg.pillarCutRadiusMm),
+    }));
+  }
+});

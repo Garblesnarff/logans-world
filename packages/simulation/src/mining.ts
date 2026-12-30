@@ -401,10 +401,12 @@ export function stepMining(
 
     // Handle new swing press if slot is idle (or reject if busy/no pickaxe/duplicate).
     if (input?.swingPressed === true) {
-      const requestedId =
-        typeof input.swingId === "string" && input.swingId.trim().length > 0
-          ? input.swingId
-          : `pick-${slot}-${nextSeq}`;
+      const explicit = typeof input.swingId === "string" && input.swingId.trim().length > 0;
+      // Explicit IDs can occupy a future generated sequence number.
+      if (!explicit) {
+        while (seenSwingSet.has(`pick-${slot}-${nextSeq}`)) nextSeq++;
+      }
+      const requestedId = explicit ? input.swingId! : `pick-${slot}-${nextSeq}`;
 
       if (!input.hasPickaxe) {
         events.push({
@@ -431,7 +433,7 @@ export function stepMining(
         // Cancelled immediately before strike tick on press tick if dodging/hit
         seenSwingSet.add(requestedId);
         seenSwingIds.push(requestedId);
-        if (input.swingId === undefined) nextSeq += 1;
+        if (!explicit) nextSeq += 1;
         events.push({
           type: "swingCancelled",
           slot,
@@ -442,7 +444,7 @@ export function stepMining(
       } else {
         seenSwingSet.add(requestedId);
         seenSwingIds.push(requestedId);
-        if (input.swingId === undefined) nextSeq += 1;
+        if (!explicit) nextSeq += 1;
         phase = "windup";
         swingId = requestedId;
         age = 0;
@@ -479,9 +481,6 @@ export function stepMining(
       propBounds,
       state.breakables,
     );
-    const contactByAttackId = new Map<string, PropContact>(
-      thrownPreview.contacts.map((c) => [c.attackId, c]),
-    );
     const blockedAttackIds = new Set<string>();
 
     for (const contact of thrownPreview.contacts) {
@@ -500,20 +499,26 @@ export function stepMining(
     }
 
     for (const shot of thrownShots) {
-      if (!blockedAttackIds.has(shot.attackId)) {
-        // Only pass shots that weren't blocked by ore (misses are harmless in stepPropContacts)
-        if (contactByAttackId.has(shot.attackId) || !blockedAttackIds.has(shot.attackId)) {
-          allowedThrownShots.push(shot);
-        }
-      }
+      if (!blockedAttackIds.has(shot.attackId)) allowedThrownShots.push(shot);
     }
   }
 
-  // 3. Feed all pickaxe strikes and allowed thrown shots through the existing stepPropContacts.
-  const combinedStrikes: readonly PropStrikeSegment[] = [
-    ...pickaxeStrikes,
-    ...allowedThrownShots,
-  ];
+  // Cap the tool radius by the material on the nearest intact surface.
+  if (pickaxeStrikes.length) {
+    const preview = resolvePropContacts(pickaxeStrikes, propBounds, state.breakables);
+    for (const contact of preview.contacts) {
+      const material = propSpecById.get(contact.propId)?.material;
+      if (material !== "ore" && material !== "pillar") continue;
+      const index = pickaxeStrikes.findIndex((s) => s.attackId === contact.attackId);
+      pickaxeStrikes[index] = {
+        ...pickaxeStrikes[index],
+        cutRadiusMm: Math.min(config.pickaxeCutRadiusMm, bConfig.materials[material].cutRadiusMm),
+      };
+    }
+  }
+
+  // Resolve simultaneous strikes together so only one hit earns the break bonus.
+  const combinedStrikes = [...pickaxeStrikes, ...allowedThrownShots];
   const propStep = stepPropContacts(
     state.breakables,
     combinedStrikes,

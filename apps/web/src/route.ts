@@ -1,0 +1,163 @@
+/**
+ * The walkable route from Windfall Meadow to the bottom of the blue stairs.
+ * Pure math: no rendering, no browser, no rounding.
+ *
+ * Three areas touch: the meadow, a straight road, and the entrance. A step may
+ * end in any of them. The entrance kit owns its own floor line and widths.
+ */
+import {
+  WALK,
+  constrain as kitConstrain,
+  foot as kitFoot,
+  height as kitHeight,
+} from "../../../assets/environments/blue-entrance/gate.js";
+import { constrain as meadowConstrain, height as meadowHeight } from "./arena";
+
+/**
+ * PROVISIONAL. Logan has not decided the world layout. Everything about where
+ * the entrance sits is in this one record. Move it here and the road, the
+ * floor, the bounds and the night follow.
+ */
+export const PLACE = {
+  /** World position of the entrance threshold, in metres. */
+  position: { x: 7.4, y: 1.5, z: -28 },
+  /** Turn round Y in radians. At 0 the stairs run away from the locked cameras. */
+  yaw: 0,
+  join: {
+    /** Where the road leaves the meadow. World, on the edge of its walkable area. */
+    from: { x: 7.4, z: -9.7 },
+    /** Where the road meets the terrace. Entrance space. */
+    to: { x: 0, z: WALK.south },
+    halfWidth: 1.2,
+    /** How far the road's walkable strip reaches into both neighbours. */
+    overlap: 0.5,
+  },
+};
+export type Place = typeof PLACE;
+export type Zone = "meadow" | "road" | "terrace" | "stairs" | "landing";
+type Point = { x: number; z: number };
+
+const NEAR = 1e-9;
+const same = (a: Point, b: Point) =>
+  Math.abs(a.x - b.x) < NEAR && Math.abs(a.z - b.z) < NEAR;
+const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+const turn = (p: Point, yaw: number) => {
+  const c = Math.cos(yaw),
+    s = Math.sin(yaw);
+  return { x: p.x * c + p.z * s, z: p.z * c - p.x * s };
+};
+
+export function createRoute(place: Place = PLACE) {
+  const { position: at, yaw, join } = place;
+  const toLocal = (p: Point) => turn({ x: p.x - at.x, z: p.z - at.z }, -yaw);
+  const toWorld = (p: Point) => {
+    const t = turn(p, yaw);
+    return { x: t.x + at.x, z: t.z + at.z };
+  };
+  const start = join.from,
+    end = toWorld(join.to);
+  const length = Math.hypot(end.x - start.x, end.z - start.z);
+  const along = { x: (end.x - start.x) / length, z: (end.z - start.z) / length };
+  /** Distance along the road, and to the side of its middle line. */
+  const onRoad = (p: Point) => {
+    const dx = p.x - start.x,
+      dz = p.z - start.z;
+    return {
+      along: dx * along.x + dz * along.z,
+      side: dz * along.x - dx * along.z,
+    };
+  };
+  const roadLimit = (p: Point) => {
+    const r = onRoad(p),
+      u = clamp(r.along, -join.overlap, length + join.overlap),
+      w = clamp(r.side, -join.halfWidth, join.halfWidth);
+    return {
+      x: start.x + along.x * u - along.z * w,
+      z: start.z + along.z * u + along.x * w,
+    };
+  };
+
+  /** Where a step may end. The gate blocks the tunnel until it is passable. */
+  function constrain(from: Point, to: Point, open: boolean, passable: boolean): Point {
+    const meadow = (a: Point, b: Point) => meadowConstrain(a.x, a.z, b.x, b.z);
+    const field = meadow(from, to);
+    // The drills, and a route that has not loaded, keep the old meadow edge.
+    if (!open || same(field, to)) return field;
+    const entrance = (a: Point, b: Point) =>
+      toWorld(kitConstrain(toLocal(a), toLocal(b), passable));
+    const road = (_: Point, b: Point) => roadLimit(b);
+    if (same(road(from, to), to) || same(entrance(from, to), to))
+      return { x: to.x, z: to.z };
+    // Slide along the edge of an area the player already stands in.
+    const areas = [meadow, road, entrance];
+    const mine = areas.filter((area) => same(area(from, from), from));
+    let best = field,
+      least = Infinity;
+    for (const area of mine.length ? mine : areas) {
+      const p = area(from, to),
+        d = Math.hypot(p.x - to.x, p.z - to.z);
+      if (d < least) {
+        least = d;
+        best = p;
+      }
+    }
+    return best;
+  }
+
+  function zone(p: Point): Zone {
+    const l = toLocal(p);
+    if (same(meadowConstrain(p.x, p.z, p.x, p.z), p)) return "meadow";
+    if (onRoad(p).along < length) return "road";
+    if (l.z > WALK.ramp[0]) return "terrace";
+    return l.z > WALK.ramp[1] ? "stairs" : "landing";
+  }
+
+  function floor(p: Point, line: (z: number) => number) {
+    const where = zone(p);
+    if (where === "meadow") return meadowHeight(p.z);
+    if (where === "road") {
+      const a = meadowHeight(start.z),
+        u = clamp(onRoad(p).along / length, 0, 1);
+      return a + (at.y - a) * u;
+    }
+    return at.y + line(toLocal(p).z);
+  }
+  /** Metres walked past the meadow edge. Zero in the meadow. */
+  function progress(p: Point) {
+    const where = zone(p);
+    if (where === "meadow") return 0;
+    if (where === "road") return clamp(onRoad(p).along, 0, length);
+    return length + Math.max(0, join.to.z - toLocal(p).z);
+  }
+  /** 0 is day, 1 is night. Night is complete before the threshold. */
+  function night(p: Point) {
+    const k = clamp((progress(p) - 0.5) / (length + 4), 0, 1);
+    return k * k * (3 - 2 * k);
+  }
+  return {
+    place,
+    length,
+    start,
+    end,
+    toLocal,
+    toWorld,
+    constrain,
+    zone,
+    progress,
+    night,
+    /** Even line of the floor, for the camera and for rules. */
+    height: (p: Point) => floor(p, kitHeight),
+    /** Where feet are drawn: on the treads. At most 0.105 m from height. */
+    foot: (p: Point) => floor(p, kitFoot),
+    /** Metres below the threshold. */
+    depth: (p: Point) => {
+      const where = zone(p);
+      return where === "stairs" || where === "landing"
+        ? -kitHeight(toLocal(p).z)
+        : 0;
+    },
+    /** Close enough to the end of the landing to say that more comes later. */
+    atStop: (p: Point) => zone(p) === "landing" && toLocal(p).z < WALK.north + 1.8,
+  };
+}
+export type Route = ReturnType<typeof createRoute>;

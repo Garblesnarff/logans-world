@@ -12,7 +12,10 @@ import { trainer } from "./trainer";
 import * as T from "three";
 import { createSession, stepMovement, TICKS_PER_SECOND } from "./index";
 import { solveCamera } from "./camera";
-import { sameIntent, constrain, height, relative } from "./arena";
+import { sameIntent, relative } from "./arena";
+import { createGate } from "../../../assets/environments/blue-entrance/gate.js";
+import { createRoute } from "./route";
+import { routeView } from "./routeView";
 import { Controls } from "./input";
 import { meadow } from "./meadow";
 
@@ -29,6 +32,28 @@ scene.traverse((node) => {
   if (node instanceof T.Light) node.layers.enable(1);
 });
 const scenery = stones(scene, reducedMotion);
+const route = createRoute();
+const gate = createGate({ reduced: reducedMotion });
+const below = document.querySelector<HTMLElement>("#below")!;
+// The practice field has no sky or water to turn into night, so it has no route.
+const passage = env
+    ? routeView(renderer, scene, env.root as T.Group, route, {
+        detail: detail === "full" ? "full" : "low",
+        reducedMotion,
+      })
+    : null;
+let routeReady = false;
+function loadRoute() {
+  passage
+    ?.load()
+    .then(() => (routeReady = true))
+    .catch((error) =>
+      console.error("The blue entrance did not load. The meadow stays closed.", error),
+    );
+  window.addEventListener("pagehide", (e) => {
+    if (!e.persisted) passage?.dispose();
+  });
+}
 const drawTrainer = trainer(scene);
 const tags = document.querySelectorAll<HTMLElement>(".runner");
 const drawTree = treeView(scene, boss);
@@ -67,6 +92,7 @@ resize();
 window.addEventListener("resize", resize);
 function reset() {
   scenery.reset(!game && !round);
+  gate.reset();
   round = round ? createTraining() : null;
   state = round?.world ?? createSession();
   if (game) {
@@ -131,9 +157,10 @@ function step(pads: readonly (Gamepad | null)[]) {
   if (round?.finished) return;
   prev = state;
   state = stepMovement(state, inputs);
+  const open = routeReady && !game && !round;
   state.players.forEach((p, i) => {
     const old = prev.players[i];
-    Object.assign(p, constrain(old.x, old.z, p.x, p.z));
+    Object.assign(p, route.constrain(old, p, open, gate.passable));
     scenery.constrainBase(p);
     if (inputs[i].x || inputs[i].z)
       actors[i].body.rotation.y = Math.atan2(inputs[i].x, inputs[i].z);
@@ -148,6 +175,9 @@ function step(pads: readonly (Gamepad | null)[]) {
       }
     }
   });
+  // The first step onto the road wakes the gate. It then stays open.
+  if (open && state.players.some((p) => route.progress(p) > 0.5)) gate.wake();
+  gate.step(1 / TICKS_PER_SECOND, state.players);
   scenery.step(
     state,
     inputs.map((x) => x.shootPressed),
@@ -187,10 +217,13 @@ function draw(t: number) {
       x = T.MathUtils.lerp(old.x, p.x, t),
       z = T.MathUtils.lerp(old.z, p.z, t);
     const { g, ring, body, shadow } = actors[i];
-    g.position.set(x, height(z), z);
+    // Feet take the treads. The camera follows the even line, so it glides.
+    const at = { x, z },
+      y = route.height(at),
+      onBridge = route.zone(at) === "meadow" && y > 0 && y < 1.5;
+    g.position.set(x, route.foot(at), z);
     body.rotation.x = 0;
-    ring.rotation.x =
-      -Math.PI / 2 + (height(z) > 0 && height(z) < 1.5 ? Math.atan(0.5) : 0);
+    ring.rotation.x = -Math.PI / 2 + (onBridge ? Math.atan(0.5) : 0);
     shadow.rotation.x = ring.rotation.x;
     const f = round?.feedback[i];
     const hit = f?.kind === "hit" && state.tick - f.tick < 14;
@@ -199,7 +232,7 @@ function draw(t: number) {
     const down = round?.health[i] === 0;
     body.position.y = down ? 0.38 : hit ? 0.16 : 0;
     if (down) body.rotation.x = -Math.PI / 2;
-    return g.position;
+    return new T.Vector3(x, y, z);
   });
   const mode = modes[controls.mode];
   const { eye, target } = solveCamera({
@@ -216,6 +249,9 @@ function draw(t: number) {
   camera.lookAt(target.x, target.y, target.z);
   env?.sample({ tick: state.tick, casting: game?.frame });
   env?.view(camera, positions);
+  // Night follows the player who is farthest along the route.
+  const dark = Math.max(...positions.map((p) => route.night(p)));
+  const active = routeReady && !game && !round;
   scene.updateMatrixWorld();
   for (const obj of [pillar, boss]) {
     obj.visible = true;
@@ -272,11 +308,24 @@ function draw(t: number) {
         Math.max(28, ((1 - heads[i].y) * innerHeight) / 2 - 6) + "px";
     });
   } else tags.forEach((tag) => (tag.hidden = true));
-  renderer.render(scene, camera);
+  below.hidden = !(active && state.players.some((p) => route.atStop(p)));
+  const sky = scene.background;
+  const under = passage?.draw(
+    camera,
+    positions,
+    gate,
+    active,
+    dark,
+    state.tick / TICKS_PER_SECOND,
+  );
+  if (under?.started) {
+    renderer.autoClear = false;
+    scene.background = null;
+  }
+  if (under?.meadow ?? true) renderer.render(scene, camera);
 
   renderer.autoClear = false;
   renderer.clearDepth();
-  const sky = scene.background;
   scene.background = null;
   camera.layers.set(1);
   renderer.render(scene, camera);
@@ -295,6 +344,21 @@ function draw(t: number) {
         sweep: round.sweep,
         feedback: round.feedback,
         finished: round.finished,
+      },
+      route: {
+        ready: routeReady,
+        gate: gate.pose.state,
+        night: dark,
+        // The player who is farthest along speaks for the route.
+        ...state.players
+          .map((p) => ({
+            zone: route.zone(p),
+            depth: route.depth(p),
+            progress: route.progress(p),
+          }))
+          .reduce((a, b) => (b.progress > a.progress ? b : a)),
+        heights: state.players.map((p) => route.height(p)),
+        stop: !below.hidden,
       },
       players: state.players,
       clips: actors.map((a) => [a.motion?.name, a.motion?.time]),
@@ -337,4 +401,7 @@ function frame(now: number) {
   draw(acc * TICKS_PER_SECOND);
   requestAnimationFrame(frame);
 }
-requestAnimationFrame(frame);
+requestAnimationFrame((now) => {
+  frame(now);
+  loadRoute(); // after the first picture, so the meadow never waits for it
+});

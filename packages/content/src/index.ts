@@ -1,5 +1,6 @@
 import player from "../data/movement.json";
 import sweep from "../data/trainer-sweep.json";
+import miningData from "../data/mining.json";
 
 function readNumbers<K extends string>(
   name: string, input: unknown, fields: readonly K[],
@@ -20,6 +21,8 @@ function readNumbers<K extends string>(
 
 // One minute at 60 Hz is the authoring ceiling for these short actions.
 const MAX_ACTION_TICKS = 3600;
+const MAX_CUT_RADIUS_MM = 48;
+const MAX_PROP_EXTENT_MM = 4096;
 
 function integer(value: number, field: string, minimum = 1) {
   if (!Number.isSafeInteger(value) || value < minimum) {
@@ -57,5 +60,80 @@ export function readSweep(input: unknown) {
   return Object.freeze(s);
 }
 
+export function readMining(input: unknown) {
+  const g = readNumbers("mining", input, [
+    "version",
+    "windupTicks",
+    "strikeTicks",
+    "recoverTicks",
+    "reachMetres",
+    "strikeHeightMetres",
+    "pickaxeCutRadiusMm",
+    "oreSizeMm",
+    "oreCutRadiusMm",
+    "oreMaxIntegrity",
+    "oreIntegrityLossPerHit",
+    "goldPerOreCut",
+    "oreBreakBonusGold",
+    "pillarSizeMm",
+    "pillarCutRadiusMm",
+    "pillarMaxIntegrity",
+    "pillarIntegrityLossPerHit",
+    "pillarCoverRadiusMetres",
+    "pillarCoverHeightMetres",
+  ]);
+  for (const key of [
+    "windupTicks",
+    "strikeTicks",
+    "recoverTicks",
+    "pickaxeCutRadiusMm",
+    "oreSizeMm",
+    "oreCutRadiusMm",
+    "oreMaxIntegrity",
+    "oreIntegrityLossPerHit",
+    "goldPerOreCut",
+    "pillarSizeMm",
+    "pillarCutRadiusMm",
+    "pillarMaxIntegrity",
+    "pillarIntegrityLossPerHit",
+  ] as const) {
+    integer(g[key], key);
+  }
+  integer(g.oreBreakBonusGold, "oreBreakBonusGold", 0);
+  if (g.windupTicks + g.strikeTicks + g.recoverTicks > MAX_ACTION_TICKS) {
+    throw new Error("Mining swing cycle exceeds one minute");
+  }
+  if (g.reachMetres <= 0 || g.reachMetres > 20) {
+    throw new Error("reachMetres must be in (0, 20]");
+  }
+  if (g.strikeHeightMetres < 0 || g.strikeHeightMetres > 10) {
+    throw new Error("strikeHeightMetres must be in [0, 10]");
+  }
+  if (
+    g.pickaxeCutRadiusMm > MAX_CUT_RADIUS_MM ||
+    g.oreCutRadiusMm > MAX_CUT_RADIUS_MM ||
+    g.pillarCutRadiusMm > MAX_CUT_RADIUS_MM
+  ) {
+    throw new Error(`Cut radii cannot exceed ${MAX_CUT_RADIUS_MM} mm`);
+  }
+  if (g.oreSizeMm > MAX_PROP_EXTENT_MM || g.pillarSizeMm > MAX_PROP_EXTENT_MM) {
+    throw new Error(`Prop extent cannot exceed ${MAX_PROP_EXTENT_MM} mm`);
+  }
+  if (g.oreIntegrityLossPerHit > g.oreMaxIntegrity) {
+    throw new Error("oreIntegrityLossPerHit cannot exceed oreMaxIntegrity");
+  }
+  if (g.pillarIntegrityLossPerHit > g.pillarMaxIntegrity) {
+    throw new Error("pillarIntegrityLossPerHit cannot exceed pillarMaxIntegrity");
+  }
+  if (g.pillarCoverRadiusMetres <= 0 || g.pillarCoverRadiusMetres > 20) {
+    throw new Error("pillarCoverRadiusMetres must be in (0, 20]");
+  }
+  if (g.pillarCoverHeightMetres <= 0 || g.pillarCoverHeightMetres > 10) {
+    throw new Error("pillarCoverHeightMetres must be in (0, 10]");
+  }
+  return Object.freeze(g);
+}
+
 export const movement = readMovement(player);
 export const trainerSweep = readSweep(sweep);
+export const mining = readMining(miningData);

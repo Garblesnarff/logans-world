@@ -1,0 +1,660 @@
+import { mining } from "@logans-world/content";
+import {
+  breakableConfig,
+  createBreakables,
+  readBreakable,
+  type BreakableConfig,
+  type BreakableEvent,
+  type BreakablePropSpec,
+  type BreakableState,
+  type Vec3Mm,
+} from "./breakable";
+import type { Vec2XZ } from "./caster";
+import {
+  resolvePropContacts,
+  stepPropContacts,
+  type PropBoundsMm,
+  type PropContact,
+  type PropStrikeSegment,
+} from "./propContacts";
+import type { Slot } from "./world";
+
+const SLOTS: readonly Slot[] = [1, 2];
+const DEFAULT_FACING: Vec2XZ = { x: 0, z: -1 };
+
+export type MiningConfig = typeof mining;
+
+export type SwingPhase = "idle" | "windup" | "strike" | "recover";
+
+export interface MiningPropSpec extends BreakablePropSpec {
+  /** Axis-aligned world minimum corner in integer millimetres. */
+  readonly minMm: Vec3Mm;
+}
+
+export interface MiningPlayerInput {
+  readonly slot: Slot;
+  /** World foot position in metres (Y up, -Z forward). */
+  readonly x: number;
+  readonly y?: number;
+  readonly z: number;
+  /** Facing direction on the world XZ plane (normalized defensively). */
+  readonly facingX: number;
+  readonly facingZ: number;
+  /** Whether this player currently holds the golden pickaxe. */
+  readonly hasPickaxe: boolean;
+  /** Rising edge to start a pickaxe swing. */
+  readonly swingPressed?: boolean;
+  /** Stable swing identifier for deduplication; defaults to deterministic per-slot ID. */
+  readonly swingId?: string;
+  /** True while dodging; cancels an active swing before the strike tick. */
+  readonly dodging?: boolean;
+  /** True if hit on this tick; cancels an active swing before the strike tick. */
+  readonly hit?: boolean;
+}
+
+export interface SlotSwingState {
+  readonly slot: Slot;
+  readonly phase: SwingPhase;
+  readonly swingId: string | null;
+  /** Zero-based tick age within the active swing, or -1 when idle. */
+  readonly age: number;
+  /** Next auto-generated swing sequence number for this slot. */
+  readonly nextSeq: number;
+}
+
+export interface PillarCoverRecord {
+  readonly propId: string;
+  readonly centre: Vec2XZ;
+  readonly radius: number;
+  readonly height: number;
+}
+
+export interface MiningState {
+  readonly breakables: BreakableState;
+  readonly swings: readonly SlotSwingState[];
+  readonly goldBySlot: Readonly<Record<Slot, number>>;
+  readonly partyGold: number;
+  readonly covers: readonly PillarCoverRecord[];
+  readonly seenSwingIds: readonly string[];
+}
+
+export interface MiningSwingStartedEvent {
+  readonly type: "swingStarted";
+  readonly slot: Slot;
+  readonly swingId: string;
+}
+
+export interface MiningSwingCancelledEvent {
+  readonly type: "swingCancelled";
+  readonly slot: Slot;
+  readonly swingId: string;
+  readonly reason: "dodge" | "hit";
+  readonly age: number;
+}
+
+export interface MiningSwingRejectedEvent {
+  readonly type: "swingRejected";
+  readonly slot: Slot;
+  readonly swingId: string | null;
+  readonly reason: "no_pickaxe" | "already_swinging" | "duplicate_swing";
+}
+
+export interface MiningSwingStruckEvent {
+  readonly type: "swingStruck";
+  readonly slot: Slot;
+  readonly swingId: string;
+  readonly segment: PropStrikeSegment;
+  readonly hitPropId: string | null;
+}
+
+export interface MiningShotBlockedEvent {
+  readonly type: "shotBlocked";
+  readonly attackId: string;
+  readonly slot: Slot;
+  readonly propId: string;
+  readonly material: "ore";
+  readonly reason: "ore_requires_pickaxe";
+}
+
+export interface MiningGoldGainedEvent {
+  readonly type: "goldGained";
+  readonly slot: Slot;
+  readonly amount: number;
+  readonly reason: "ore_cut" | "ore_break_bonus";
+  readonly propId: string;
+  readonly hitId: string;
+  readonly playerGold: number;
+  readonly partyGold: number;
+}
+
+export interface MiningPillarCollapsedEvent {
+  readonly type: "collapsed";
+  readonly propId: string;
+  readonly hitId: string;
+  readonly cover: PillarCoverRecord;
+}
+
+export type MiningEvent =
+  | BreakableEvent
+  | MiningSwingStartedEvent
+  | MiningSwingCancelledEvent
+  | MiningSwingRejectedEvent
+  | MiningSwingStruckEvent
+  | MiningShotBlockedEvent
+  | MiningGoldGainedEvent
+  | MiningPillarCollapsedEvent;
+
+export interface MiningStepResult {
+  readonly state: MiningState;
+  readonly events: readonly MiningEvent[];
+  /** Raw contacts returned by propContacts.ts on this tick. */
+  readonly contacts: readonly PropContact[];
+}
+
+export interface MiningTickInput {
+  readonly players: readonly MiningPlayerInput[];
+  readonly thrownShots?: readonly PropStrikeSegment[];
+}
+
+/**
+ * Builds the combined BreakableConfig containing the default breakable materials
+ * plus data-driven `ore` and `pillar` materials from mining.json.
+ */
+export function buildMiningBreakableConfig(
+  config: MiningConfig = mining,
+): BreakableConfig {
+  const oreSize = {
+    x: config.oreSizeMm,
+    y: config.oreSizeMm,
+    z: config.oreSizeMm,
+  };
+  const pillarSize = {
+    x: config.pillarSizeMm,
+    y: config.pillarSizeMm,
+    z: config.pillarSizeMm,
+  };
+
+  return readBreakable({
+    version: 1,
+    maxCutRadiusMm: breakableConfig.maxCutRadiusMm,
+    maxReplaysPerProp: breakableConfig.maxReplaysPerProp,
+    materials: {
+      ...breakableConfig.materials,
+      ore: {
+        sizeMm: oreSize,
+        cutRadiusMm: config.oreCutRadiusMm,
+        maxIntegrity: config.oreMaxIntegrity,
+        integrityLossPerHit: config.oreIntegrityLossPerHit,
+      },
+      pillar: {
+        sizeMm: pillarSize,
+        cutRadiusMm: config.pillarCutRadiusMm,
+        maxIntegrity: config.pillarMaxIntegrity,
+        integrityLossPerHit: config.pillarIntegrityLossPerHit,
+      },
+    },
+  });
+}
+
+export const miningBreakableConfig: BreakableConfig =
+  buildMiningBreakableConfig(mining);
+
+function normalizeFacing(fx: number, fz: number): Vec2XZ {
+  if (!Number.isFinite(fx) || !Number.isFinite(fz)) {
+    return DEFAULT_FACING;
+  }
+  const len = Math.hypot(fx, fz);
+  if (len <= 0 || !Number.isFinite(len)) {
+    return DEFAULT_FACING;
+  }
+  return { x: fx / len, z: fz / len };
+}
+
+function buildPropBounds(
+  props: readonly MiningPropSpec[],
+  breakables: BreakableState,
+  bConfig: BreakableConfig,
+): PropBoundsMm[] {
+  const brokenIds = new Set<string>();
+  for (const p of breakables.props) {
+    if (p.broken) brokenIds.add(p.propId);
+  }
+
+  return props.map((prop) => {
+    const mat = bConfig.materials[prop.material];
+    const sizeMm = mat
+      ? { x: mat.sizeMm.x, y: mat.sizeMm.y, z: mat.sizeMm.z }
+      : { x: 512, y: 512, z: 512 };
+    return {
+      propId: prop.propId,
+      minMm: { x: prop.minMm.x, y: prop.minMm.y, z: prop.minMm.z },
+      sizeMm,
+      broken: brokenIds.has(prop.propId),
+    };
+  });
+}
+
+function buildPickaxeStrikeSegment(
+  player: MiningPlayerInput,
+  swingId: string,
+  config: MiningConfig,
+): PropStrikeSegment {
+  const px = Number.isFinite(player.x) ? player.x : 0;
+  const py =
+    player.y !== undefined && Number.isFinite(player.y) ? player.y : 0;
+  const pz = Number.isFinite(player.z) ? player.z : 0;
+  const facing = normalizeFacing(player.facingX, player.facingZ);
+
+  const startY = Math.round((py + config.strikeHeightMetres) * 1000);
+  return {
+    attackId: swingId,
+    slot: player.slot,
+    startMm: {
+      x: Math.round(px * 1000),
+      y: startY,
+      z: Math.round(pz * 1000),
+    },
+    endMm: {
+      x: Math.round((px + facing.x * config.reachMetres) * 1000),
+      y: startY,
+      z: Math.round((pz + facing.z * config.reachMetres) * 1000),
+    },
+    cutRadiusMm: config.pickaxeCutRadiusMm,
+  };
+}
+
+/**
+ * Creates the initial mining state for the given room props and validated balance config.
+ */
+export function createMining(
+  props: readonly MiningPropSpec[],
+  config: MiningConfig = mining,
+): MiningState {
+  const bConfig =
+    config === mining
+      ? miningBreakableConfig
+      : buildMiningBreakableConfig(config);
+
+  const breakables = createBreakables(
+    props.map((p) => ({ propId: p.propId, material: p.material })),
+    bConfig,
+  );
+
+  return {
+    breakables,
+    swings: SLOTS.map((slot) => ({
+      slot,
+      phase: "idle",
+      swingId: null,
+      age: -1,
+      nextSeq: 1,
+    })),
+    goldBySlot: { 1: 0, 2: 0 },
+    partyGold: 0,
+    covers: [],
+    seenSwingIds: [],
+  };
+}
+
+/**
+ * Resets the mining state back to the exact initial state.
+ */
+export function resetMining(
+  props: readonly MiningPropSpec[],
+  config: MiningConfig = mining,
+): MiningState {
+  return createMining(props, config);
+}
+
+/**
+ * Advances golden pickaxe swings, strike segments (via stepPropContacts), thrown-shot
+ * ore protection, ore gold/bonus accounting, and pillar collapse cover publishing by one 60 Hz tick.
+ */
+export function stepMining(
+  state: MiningState,
+  props: readonly MiningPropSpec[],
+  players: readonly MiningPlayerInput[],
+  thrownShots: readonly PropStrikeSegment[] = [],
+  config: MiningConfig = mining,
+): MiningStepResult {
+  const bConfig =
+    config === mining
+      ? miningBreakableConfig
+      : buildMiningBreakableConfig(config);
+
+  const totalSwingTicks =
+    config.windupTicks + config.strikeTicks + config.recoverTicks;
+
+  const playerBySlot = new Map<Slot, MiningPlayerInput>();
+  for (const player of players) {
+    if (player.slot === 1 || player.slot === 2) {
+      playerBySlot.set(player.slot, player);
+    }
+  }
+
+  const prevSwingBySlot = new Map<Slot, SlotSwingState>();
+  for (const s of state.swings) {
+    prevSwingBySlot.set(s.slot, s);
+  }
+
+  const seenSwingIds: string[] = [...state.seenSwingIds];
+  const seenSwingSet = new Set<string>(seenSwingIds);
+  const events: MiningEvent[] = [];
+  const nextSwings: SlotSwingState[] = [];
+  const pickaxeStrikes: PropStrikeSegment[] = [];
+
+  // 1. Advance per-slot swing state machines in deterministic slot order [1, 2].
+  for (const slot of SLOTS) {
+    const prev = prevSwingBySlot.get(slot) ?? {
+      slot,
+      phase: "idle" as const,
+      swingId: null,
+      age: -1,
+      nextSeq: 1,
+    };
+    const input = playerBySlot.get(slot);
+
+    let phase: SwingPhase = prev.phase;
+    let swingId: string | null = prev.swingId;
+    let age = prev.age;
+    let nextSeq = prev.nextSeq;
+
+    if (phase !== "idle") {
+      const nextAge = age + 1;
+
+      if (nextAge >= totalSwingTicks) {
+        phase = "idle";
+        swingId = null;
+        age = -1;
+      } else if (nextAge < config.windupTicks) {
+        // Still in wind-up (before strike tick): dodge or hit cancels the swing.
+        if (input?.hit === true || input?.dodging === true) {
+          events.push({
+            type: "swingCancelled",
+            slot,
+            swingId: swingId!,
+            reason: input.hit === true ? "hit" : "dodge",
+            age: nextAge,
+          });
+          phase = "idle";
+          swingId = null;
+          age = -1;
+        } else {
+          age = nextAge;
+          phase = "windup";
+        }
+      } else if (nextAge === config.windupTicks) {
+        // Strike tick! Produce a PropStrikeSegment and execute regardless of later cancels.
+        age = nextAge;
+        phase = "strike";
+        if (input && swingId !== null) {
+          pickaxeStrikes.push(buildPickaxeStrikeSegment(input, swingId, config));
+        }
+      } else if (nextAge < config.windupTicks + config.strikeTicks) {
+        age = nextAge;
+        phase = "strike";
+      } else {
+        age = nextAge;
+        phase = "recover";
+      }
+    }
+
+    // Handle new swing press if slot is idle (or reject if busy/no pickaxe/duplicate).
+    if (input?.swingPressed === true) {
+      const requestedId =
+        typeof input.swingId === "string" && input.swingId.trim().length > 0
+          ? input.swingId
+          : `pick-${slot}-${nextSeq}`;
+
+      if (!input.hasPickaxe) {
+        events.push({
+          type: "swingRejected",
+          slot,
+          swingId: requestedId,
+          reason: "no_pickaxe",
+        });
+      } else if (phase !== "idle") {
+        events.push({
+          type: "swingRejected",
+          slot,
+          swingId: requestedId,
+          reason: "already_swinging",
+        });
+      } else if (seenSwingSet.has(requestedId)) {
+        events.push({
+          type: "swingRejected",
+          slot,
+          swingId: requestedId,
+          reason: "duplicate_swing",
+        });
+      } else if (input.hit === true || input.dodging === true) {
+        // Cancelled immediately before strike tick on press tick if dodging/hit
+        seenSwingSet.add(requestedId);
+        seenSwingIds.push(requestedId);
+        if (input.swingId === undefined) nextSeq += 1;
+        events.push({
+          type: "swingCancelled",
+          slot,
+          swingId: requestedId,
+          reason: input.hit === true ? "hit" : "dodge",
+          age: 0,
+        });
+      } else {
+        seenSwingSet.add(requestedId);
+        seenSwingIds.push(requestedId);
+        if (input.swingId === undefined) nextSeq += 1;
+        phase = "windup";
+        swingId = requestedId;
+        age = 0;
+        events.push({
+          type: "swingStarted",
+          slot,
+          swingId: requestedId,
+        });
+      }
+    }
+
+    nextSwings.push({
+      slot,
+      phase,
+      swingId,
+      age,
+      nextSeq,
+    });
+  }
+
+  // 2. Filter thrown shots against ore (thrown shots cannot damage ore; pickaxe damages all materials).
+  const propBounds = buildPropBounds(props, state.breakables, bConfig);
+  const propSpecById = new Map<string, MiningPropSpec>(
+    props.map((p) => [p.propId, p]),
+  );
+  const propBoundsById = new Map<string, PropBoundsMm>(
+    propBounds.map((p) => [p.propId, p]),
+  );
+
+  const allowedThrownShots: PropStrikeSegment[] = [];
+  if (Array.isArray(thrownShots) && thrownShots.length > 0) {
+    const thrownPreview = resolvePropContacts(
+      thrownShots,
+      propBounds,
+      state.breakables,
+    );
+    const contactByAttackId = new Map<string, PropContact>(
+      thrownPreview.contacts.map((c) => [c.attackId, c]),
+    );
+    const blockedAttackIds = new Set<string>();
+
+    for (const contact of thrownPreview.contacts) {
+      const spec = propSpecById.get(contact.propId);
+      if (spec?.material === "ore") {
+        blockedAttackIds.add(contact.attackId);
+        events.push({
+          type: "shotBlocked",
+          attackId: contact.attackId,
+          slot: contact.slot,
+          propId: contact.propId,
+          material: "ore",
+          reason: "ore_requires_pickaxe",
+        });
+      }
+    }
+
+    for (const shot of thrownShots) {
+      if (!blockedAttackIds.has(shot.attackId)) {
+        // Only pass shots that weren't blocked by ore (misses are harmless in stepPropContacts)
+        if (contactByAttackId.has(shot.attackId) || !blockedAttackIds.has(shot.attackId)) {
+          allowedThrownShots.push(shot);
+        }
+      }
+    }
+  }
+
+  // 3. Feed all pickaxe strikes and allowed thrown shots through the existing stepPropContacts.
+  const combinedStrikes: readonly PropStrikeSegment[] = [
+    ...pickaxeStrikes,
+    ...allowedThrownShots,
+  ];
+  const propStep = stepPropContacts(
+    state.breakables,
+    combinedStrikes,
+    propBounds,
+    bConfig,
+  );
+
+  const contactByHitId = new Map<string, PropContact>(
+    propStep.contacts.map((c) => [c.attackId, c]),
+  );
+
+  // Emit swingStruck for each pickaxe strike segment produced on this tick.
+  for (const segment of pickaxeStrikes) {
+    const contact = contactByHitId.get(segment.attackId);
+    events.push({
+      type: "swingStruck",
+      slot: segment.slot,
+      swingId: segment.attackId,
+      segment,
+      hitPropId: contact ? contact.propId : null,
+    });
+  }
+
+  // 4. Process raw breakable events from stepPropContacts: award ore gold/bonus and publish pillar cover.
+  const goldBySlot: Record<Slot, number> = {
+    1: state.goldBySlot[1],
+    2: state.goldBySlot[2],
+  };
+  let partyGold = state.partyGold;
+  const covers: PillarCoverRecord[] = state.covers.map((c) => ({
+    propId: c.propId,
+    centre: { x: c.centre.x, z: c.centre.z },
+    radius: c.radius,
+    height: c.height,
+  }));
+  const collapsedIds = new Set<string>(covers.map((c) => c.propId));
+
+  for (const ev of propStep.events) {
+    events.push(ev);
+
+    if (ev.type === "carve" && ev.material === "ore") {
+      const contact = contactByHitId.get(ev.hitId);
+      if (contact) {
+        const slot = contact.slot;
+        goldBySlot[slot] += config.goldPerOreCut;
+        partyGold += config.goldPerOreCut;
+        events.push({
+          type: "goldGained",
+          slot,
+          amount: config.goldPerOreCut,
+          reason: "ore_cut",
+          propId: ev.propId,
+          hitId: ev.hitId,
+          playerGold: goldBySlot[slot],
+          partyGold,
+        });
+      }
+    } else if (ev.type === "broken" && ev.material === "ore") {
+      const contact = contactByHitId.get(ev.hitId);
+      if (contact && config.oreBreakBonusGold > 0) {
+        const slot = contact.slot;
+        goldBySlot[slot] += config.oreBreakBonusGold;
+        partyGold += config.oreBreakBonusGold;
+        events.push({
+          type: "goldGained",
+          slot,
+          amount: config.oreBreakBonusGold,
+          reason: "ore_break_bonus",
+          propId: ev.propId,
+          hitId: ev.hitId,
+          playerGold: goldBySlot[slot],
+          partyGold,
+        });
+      }
+    } else if (ev.type === "broken" && ev.material === "pillar") {
+      if (!collapsedIds.has(ev.propId)) {
+        collapsedIds.add(ev.propId);
+        const bounds = propBoundsById.get(ev.propId);
+        const centre: Vec2XZ = bounds
+          ? {
+              x: (bounds.minMm.x + bounds.sizeMm.x / 2) / 1000,
+              z: (bounds.minMm.z + bounds.sizeMm.z / 2) / 1000,
+            }
+          : { x: 0, z: 0 };
+        const cover: PillarCoverRecord = {
+          propId: ev.propId,
+          centre,
+          radius: config.pillarCoverRadiusMetres,
+          height: config.pillarCoverHeightMetres,
+        };
+        covers.push(cover);
+        events.push({
+          type: "collapsed",
+          propId: ev.propId,
+          hitId: ev.hitId,
+          cover,
+        });
+      }
+    }
+  }
+
+  return {
+    state: {
+      breakables: propStep.state,
+      swings: nextSwings,
+      goldBySlot,
+      partyGold,
+      covers,
+      seenSwingIds,
+    },
+    events,
+    contacts: propStep.contacts,
+  };
+}
+
+/**
+ * Replays a recorded sequence of per-tick inputs from the initial mining state,
+ * returning the resulting state and full event log.
+ */
+export function replayMining(
+  props: readonly MiningPropSpec[],
+  ticks: readonly MiningTickInput[],
+  config: MiningConfig = mining,
+): { readonly state: MiningState; readonly events: readonly MiningEvent[] } {
+  let state = createMining(props, config);
+  const allEvents: MiningEvent[] = [];
+
+  for (const tick of ticks) {
+    const step = stepMining(
+      state,
+      props,
+      tick.players,
+      tick.thrownShots ?? [],
+      config,
+    );
+    state = step.state;
+    allEvents.push(...step.events);
+  }
+
+  return {
+    state,
+    events: allEvents,
+  };
+}

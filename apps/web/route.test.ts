@@ -50,7 +50,7 @@ describe("one walkable route", () => {
     ]);
     const heights = path.map(r.height);
     expect(heights[0]).toBe(1.5);
-    expect(end(path) && heights[heights.length - 1]).toBeCloseTo(1.5 - 3.78, 9);
+    expect(heights[heights.length - 1]).toBeCloseTo(1.5 - 3.78, 9);
     heights.slice(1).forEach((h, i) => expect(h).toBeLessThanOrEqual(heights[i] + 1e-12));
     expect(r.atStop(end(path))).toBe(true);
     expect(r.atStop(path[0])).toBe(false);
@@ -88,7 +88,14 @@ describe("one walkable route", () => {
     const gate = createGate();
     expect(gate.passable).toBe(false);
     gate.wake();
-    for (let i = 0; i < 60 * 8; i++) gate.step(1 / 60, [top]);
+    let opened = 0;
+    for (let i = 1; i <= 60 * 20; i++) {
+      gate.step(1 / 60, [top]);
+      if (gate.passable && !opened) opened = i;
+    }
+    // Opens after 7.2 s of simulation and stays open: 20 s is past the kit's own closing time.
+    expect(opened / 60).toBeGreaterThan(7.1);
+    expect(opened / 60).toBeLessThan(7.3);
     expect(gate.passable).toBe(true);
   });
 

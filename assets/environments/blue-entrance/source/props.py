@@ -6,7 +6,7 @@ from mathutils import Matrix, Vector
 from kit import TAU, Mesh, smooth, srgb, turn
 
 V = Vector
-END, LOW, RAMP = -7.72, -.75, (-9.2, -12.6)
+END, LOW, RAMP = -7.72, -3.78, (-.02, -12.62)  # the descent starts at the threshold, see WALK in gate.js
 
 
 def height(z):
@@ -74,12 +74,16 @@ def deck(name, cuts):
     m = Mesh(name)
     r = m.rng
     xs = [-1.42, *cuts, 1.42]
-    for a, b in zip(xs, xs[1:]):
-        m.block((b - a - .02, .2, .67), Matrix.Translation(((a + b) / 2, -.1, 0)), "pale", warm(r.uniform(.92, 1)), .035, 0)
+    for a, b in zip(xs, xs[1:]):  # dark at the foot of the last step, pale at the edge of the next: a staircase in any light
+        t = r.uniform(.8, .88)
+        m.block((b - a - .02, .2, .17), Matrix.Translation(((a + b) / 2, -.102, .25)), "pale", tuple(.3 * v for v in cool(1)), 0, 0)
+        m.block((b - a - .02, .2, .14), Matrix.Translation(((a + b) / 2, -.101, .095)), "pale", tuple(.42 * v for v in cool(1)), 0, 0)
+        m.block((b - a - .02, .2, .18), Matrix.Translation(((a + b) / 2, -.1, -.065)), "pale", warm(t), 0, 0)
+    m.block((2.84, .24, .17), Matrix.Translation((0, -.115, -.25)), "kerb", 1.0, .03, 0)
     for s in (-1, 1):
         m.block((.18, .24, .68), Matrix.Translation((s * 1.51, -.12, 0)), "kerb", 1.0, .04)
     if name == "deck-a":
-        dash(m, Matrix.Translation((0, -.01, 0)), (.26, .04, .66))
+        dash(m, Matrix.Translation((0, -.01, -.06)), (.26, .04, .54))
     m.block((2.5, .1, .5), Matrix.Translation((0, -.24, 0)), "azure", 1.0, .02)
     return m
 
@@ -303,6 +307,22 @@ def abutment():
     return m
 
 
+def descent_wall():
+    """Side of the cutting, 1.3 m long. Its courses and its top are level, so the falling path shows against it. y 0 is the terrace."""
+    m = Mesh("descent-wall")
+    r = m.rng
+    m.block((.72, .26, 1.32), Matrix.Translation((0, .3, 0)), "kerb", 1.0, .06, .01)
+    y = .17
+    for k, tile in enumerate(("pale", "sky", "ice", "azure", "sky", "cobalt")):
+        h = .34 if k == 0 else .74
+        cut = r.uniform(-.25, .25)
+        for a, b in ((-.65, cut), (cut, .65)):
+            m.block((.56 + r.uniform(-.04, .04), h - .03, b - a - .03), Matrix.Translation((0, y - h / 2, (a + b) / 2)), tile, cool(r.uniform(.9, 1)), .05, .012)
+        y -= h
+    m.block((.56, 1.6, 1.3), Matrix.Translation((0, y - .8, 0)), "abyss", 1.0, 0)
+    return m
+
+
 # --- Well ----------------------------------------------------------------------
 def tread():
     """One step of the road that curls down the well. x along the road, z across, 1.4 m wide."""
@@ -461,6 +481,11 @@ def edges(z):
 FRONT, BACK = (0.0, 13.2), (-16.45, END)
 
 
+def bed(z):
+    """Ground beside and under the stairs: just below the treads."""
+    return height(z) - (.12 * min(1, (z - RAMP[1]) / .35) if RAMP[1] < z < -1 else 0)
+
+
 def ground():
     m = Mesh("ground", "ground")
     for z0, z1 in (FRONT, BACK):
@@ -472,8 +497,8 @@ def ground():
                 f, g = i / 6, (i + 1) / 6
                 if i in (0, 5):  # a short skirt closes the joint with the cliffs
                     p, q = ((la, a), (lb, b)) if i == 0 else ((rb, b), (ra, a))
-                    m.face([(p[0], height(p[1]), p[1]), (p[0], height(p[1]) - .6, p[1]), (q[0], height(q[1]) - .6, q[1]), (q[0], height(q[1]), q[1])])
-                m.face([(la + (ra - la) * f, height(a), a), (lb + (rb - lb) * f, height(b), b), (lb + (rb - lb) * g, height(b), b), (la + (ra - la) * g, height(a), a)])
+                    m.face([(p[0], bed(p[1]), p[1]), (p[0], bed(p[1]) - .6, p[1]), (q[0], bed(q[1]) - .6, q[1]), (q[0], bed(q[1]), q[1])])
+                m.face([(la + (ra - la) * f, bed(a), a), (lb + (rb - lb) * f, bed(b), b), (lb + (rb - lb) * g, bed(b), b), (la + (ra - la) * g, bed(a), a)])
     return m
 
 

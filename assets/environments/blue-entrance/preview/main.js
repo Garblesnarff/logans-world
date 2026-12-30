@@ -9,16 +9,16 @@ const view = { mode: "low", yaw: 0.35, pitch: 0.35, distance: 13 };
 const keys = new Set();
 let dodge = [false, false];
 let reduced = query.has("reduced") || matchMedia("(prefers-reduced-motion: reduce)").matches, low = query.has("low");
-let way = query.has("up") ? "up" : "down", rows = 360, paused = false, playing = null, stage = null, clock = 0, spare = 0, before = 0, busy = false;
+let rows = 360, paused = false, playing = null, stage = null, clock = 0, spare = 0, before = 0, busy = false;
 
 async function build() {
   if (busy) return; // the running build looks again when it is done
   busy = true;
-  for (let made = ""; made !== `${reduced} ${low} ${way}`; ) {
-    made = `${reduced} ${low} ${way}`;
+  for (let made = ""; made !== `${reduced} ${low}`; ) {
+    made = `${reduced} ${low}`;
     stage?.dispose();
     stage = null;
-    stage = await createStage(renderer, { reducedMotion: reduced, detail: low ? "low" : "full", way });
+    stage = await createStage(renderer, { reducedMotion: reduced, detail: low ? "low" : "full" });
   }
   window.stage = stage;
   busy = false;
@@ -44,7 +44,6 @@ const play = (what) => () => { const again = playing === what; restart(); playin
 group(["Wake / close", trigger, null, "E"], ["Restart", restart, null, "Enter"], ["Pause", () => (paused = !paused), () => paused, "P"]);
 group(...["low", "high", "free"].map((m) => [m === "free" ? "Orbit" : m[0].toUpperCase() + m.slice(1), () => (view.mode = m), () => view.mode === m && !playing, "C"]));
 group(["Walkthrough", play("show"), () => playing === "show"], ["Tour", play("tour"), () => playing === "tour"]);
-group(["Road goes down", () => ((way = "down"), build()), () => way === "down"], ["Road goes up", () => ((way = "up"), build()), () => way === "up"]);
 group(["360", () => ((rows = 360), resize()), () => rows === 360], ["270", () => ((rows = 270), resize()), () => rows === 270], ["Low detail", () => ((low = !low), build()), () => low],
   ["Reduced motion", () => ((reduced = !reduced), build()), () => reduced], ["Grey", () => canvas.classList.toggle("gray"), () => canvas.classList.contains("gray"), "G"]);
 const line = group();

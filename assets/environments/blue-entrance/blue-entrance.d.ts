@@ -29,10 +29,13 @@ export interface BlueEntrance {
   /** Call each frame after the camera moves. */
   view(camera: object, heroes?: Vec3[]): void;
 }
-export function createBlueEntrance(three: object, GLTFLoader: unknown, options?: { detail?: "full" | "low"; reducedMotion?: boolean; way?: "down" | "up" }): Promise<BlueEntrance>;
+export function createBlueEntrance(three: object, GLTFLoader: unknown, options?: { detail?: "full" | "low"; reducedMotion?: boolean }): Promise<BlueEntrance>;
 export function createGate(options?: { reduced?: boolean }): Gate;
 /** Where a step from one place to another may end. */
 export function constrain(from: { x: number; z: number }, to: { x: number; z: number }, passable: boolean): { x: number; z: number };
+/** Where to draw the feet: on the treads of the staircase. */
+export function foot(z: number): number;
+/** Even line of the path at z, for camera and rules: 0 on the terrace, falling from the threshold to the landing. */
 export function height(z: number): number;
 export function halfWidth(z: number): number;
 export function track(t: number, reduced?: boolean): GatePose;

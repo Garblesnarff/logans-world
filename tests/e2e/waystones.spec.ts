@@ -637,7 +637,7 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     const aligned = await waitForFrame(
       page,
       (f) => f.players.every((p, i) =>
-        Math.abs(p.x - (i ? 2.25 : -2.25)) < 0.2 && p.z === 0 && f.clips[i][0] === "Idle",
+        Math.abs(p.x - (i ? 2.25 : -2.25)) < 0.2 && Math.abs(p.z) < 1e-6 && f.clips[i][0] === "Idle",
       ),
       "heroes directly south of both stones",
     );

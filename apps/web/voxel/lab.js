@@ -18,7 +18,7 @@ camera.layers.enable(1);
 actors.forEach((a, i) => a.g.position.set(i ? 1.45 : -1.45, 0, -0.5));
 const params = new URLSearchParams(location.search);
 const width = [1, 2, 3, 4].find((n) => String(n) === params.get("grid")) ?? 0;
-const grid = group(width || 1, surface);
+const grid = group(width || 1, surface, !!width);
 const meshes = grid.props.map((p) => p.mesh);
 const ids = meshes.map((_, i) => i);
 $("count").textContent = meshes.length + " stone" + (width > 1 ? "s" : "");
@@ -69,10 +69,20 @@ function stats() {
     grid.total("used") +
     " / " +
     512 * meshes.length +
-    " blocks";
+    " blocks" +
+    (width
+      ? " · " + grid.state.props.filter((p) => p.broken).length + " broken"
+      : "");
 }
-function reset() {
-  grid.reset();
+let benchMode = false;
+function reset(benchmark = false) {
+  benchMode = benchmark;
+  grid.reset(benchmark);
+  document.querySelector("small").textContent = benchmark
+    ? "Reset to carve again."
+    : width
+      ? "Four cuts break a stone. Drag to rotate all stones."
+      : "Tap to carve. Drag to rotate.";
   stats();
   $("results").textContent = "";
 }
@@ -87,7 +97,7 @@ $("brush").onclick = () => {
   radius = radius === 24 ? 0 : 24;
   $("brush").textContent = radius ? "Cut · 24 mm" : "Single voxel";
 };
-$("reset").onclick = reset;
+$("reset").onclick = () => reset();
 const ray = new T.Raycaster();
 let down;
 canvas.onpointerdown = (e) => {
@@ -106,6 +116,10 @@ canvas.onpointerup = (e) => {
   const [x, y] = down;
   down = null;
   if (Math.hypot(e.clientX - x, e.clientY - y) > 5) return;
+  if (benchMode) {
+    $("results").textContent = "Reset to resume carving after the benchmark.";
+    return;
+  }
   ray.setFromCamera(
     {
       x: (e.clientX / innerWidth) * 2 - 1,
@@ -114,6 +128,7 @@ canvas.onpointerup = (e) => {
     camera,
   );
   for (const hit of ray.intersectObjects(meshes)) {
+    if (!hit.object.visible) continue;
     const mesh = hit.object,
       id = meshes.indexOf(mesh),
       stone = grid.props[id].stone;
@@ -144,7 +159,7 @@ function frame() {
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }
-stats();
+reset();
 frame();
 const next = () => new Promise((resolve) => requestAnimationFrame(resolve));
 function summary(arr) {
@@ -161,7 +176,7 @@ $("bench").onclick = async () => {
   running = true;
   down = null;
   document.querySelectorAll("button").forEach((b) => (b.disabled = true));
-  reset();
+  reset(true);
   zoom = width ? 0 : 1;
   view();
   for (const mesh of meshes) mesh.rotation.y = 0.28;
@@ -213,6 +228,7 @@ $("bench").onclick = async () => {
         });
     }
     stats();
+    result.accepted = grid.state.replay.carves.length;
     result.pages = grid.total("used");
     result.removed = grid.total("removed");
     $("results").textContent =

@@ -30,3 +30,14 @@ test("packed overlapping spheres agree with integer distance across full words a
       }
   expect(s.removed).toBe(count);
 });
+test("simulation deduplicates hits, hides one broken stone and resets it", () => {
+  const g = group(2, () => ({ mesh: { position: { set() {} } }, upload() {} }));
+  for (const i of [1, 1, 2, 3, 4, 5])
+    g.impact([2], 50 * i, 256, 511, 24, String(i));
+  expect(g.state.replay.carves.length).toBe(4);
+  expect(g.props[2].mesh.visible).toBe(false);
+  expect(g.props[1].stone.removed).toBe(0);
+  g.reset();
+  expect(g.props[2].mesh.visible).toBe(true);
+  expect(g.state.replay.carves).toEqual([]);
+});

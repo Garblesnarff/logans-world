@@ -1,3 +1,5 @@
+import { timing as shotTiming } from "./shot";
+import { shotView } from "./shotView";
 import timing from "../../../assets/models/tree/clips.json";
 import * as T from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -10,6 +12,7 @@ import { tree, height } from "./arena";
 import type { Player } from "@logans-world/simulation";
 import { escapeCue, type treeRound } from "./treeRound";
 export function treeView(scene: T.Scene, boss: T.Group) {
+  const drawShots = shotView(scene);
   const hud = document.querySelector<HTMLElement>("#casting")!;
   const radius = projectileConfig.impactRadiusMetres;
   const ring = new T.Mesh(
@@ -80,7 +83,14 @@ export function treeView(scene: T.Scene, boss: T.Group) {
   return (
     game: ReturnType<typeof treeRound> | null,
     players: readonly Player[],
+    pads: readonly (number | null)[] = [null, null],
   ) => {
+    const shot = game?.frame.counter;
+    drawShots(
+      shot,
+      game?.frame.caster.aim.lost ?? false,
+      game?.frame.caster.aim.direction,
+    );
     hud.hidden = !game;
     border.visible = ring.visible = bolt.visible = burst.visible = false;
     const pivot = boss.getObjectByName("Aim");
@@ -175,7 +185,25 @@ export function treeView(scene: T.Scene, boss: T.Group) {
         : b
           ? "Incoming!"
           : "Circle the tree together";
+    const keys = pads.map((id, i) => (id === null ? (i ? "L" : "F") : "X"));
+    const ready = shot?.eligible
+      .map((can, i) => (can ? "P" + (i + 1) + " shoot " + keys[i] : ""))
+      .filter(Boolean)
+      .join(" / ");
+    const prompt = shot?.won
+      ? "Team shot"
+      : !lost
+        ? "Shoot   P1 " + keys[0] + "   ·   P2 " + keys[1]
+        : shot && shot.ticksLeft <= shotTiming[0].release
+          ? "Retry next cast"
+          : ready || "One player to green arc";
     hud.textContent =
-      title + "\nP1 " + (line[0] ?? "0%") + "   ·   P2 " + (line[1] ?? "0%");
+      title +
+      "\nP1 " +
+      (line[0] ?? "0%") +
+      "   ·   P2 " +
+      (line[1] ?? "0%") +
+      "\n" +
+      (ready && !shot?.won ? ready : shot?.feedback || prompt);
   };
 }

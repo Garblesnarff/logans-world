@@ -10,6 +10,7 @@ import * as T from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { Gate } from "../../../assets/environments/blue-entrance/blue-entrance";
 import { WALK } from "../../../assets/environments/blue-entrance/gate.js";
+import { layout } from "./roomFloor";
 import type { Route } from "./route";
 
 type Kit = Awaited<
@@ -45,6 +46,8 @@ const mood = (
 });
 const DUSK = mood(0xc98f8f, 0.0145, 0xffb27a, 1.9, 0xc9b4ee, 0x6a5590, 1.35);
 const NIGHT = mood(0x1d3468, 0.0125, 0xbcd0ff, 2, 0x9db8ff, 0x34407c, 1.4);
+/** The heroes in the first room: less moon, and a little warmth from the snail lamps. */
+const ROOM = mood(0x050a1c, 0.0125, 0xc6ccff, 1.45, 0x9fb0ff, 0x5a4a78, 1.3);
 
 function blend(out: Mood, a: Mood, b: Mood, t: number) {
   out.horizon.lerpColors(a.horizon, b.horizon, t);
@@ -88,6 +91,7 @@ export function routeView(
   const lens = new T.PerspectiveCamera();
   const seen = new T.Frustum(),
     clip = new T.Matrix4(),
+    back = new T.Matrix4(),
     size = new T.Vector3();
   const meadowBox = new T.Box3(new T.Vector3(-11, -4, -14), new T.Vector3(11, 8, 8));
   const day = lightsOf(meadowRoot);
@@ -103,6 +107,7 @@ export function routeView(
     ambient: day.ambient.intensity,
   };
   const now: Mood = mood(0, 0, 0, 0, 0, 0, 0);
+  const indoors: Mood = mood(0, 0, 0, 0, 0, 0, 0);
   const daySky = meadowRoot.getObjectByName("sky") as T.Mesh;
   const water = meadowRoot.getObjectByName("water");
   const far = meadowRoot.children.filter((n) =>
@@ -113,6 +118,12 @@ export function routeView(
   let nightSky: T.Object3D | undefined, mist: T.Object3D | undefined;
   let sunken: T.Object3D[] = []; // under the water by day
   let night: ReturnType<typeof lightsOf>;
+  let rail: T.Object3D[] = []; // closes the landing while there is no room
+  // What is left of the entrance when the room is there: gate, stairs and lamps.
+  const stairsBox = new T.Box3(
+    new T.Vector3(-8, -12, layout.join.position[2]),
+    new T.Vector3(8, 9, 14),
+  );
 
   // Meadow scenery that stands where the road or the entrance now stands.
   // The drills show the meadow alone, so the scenery comes back for them.
@@ -160,6 +171,7 @@ export function routeView(
     mesh.receiveShadow = true;
     mesh.name = "route-" + name;
     (kit!.root as T.Group).add(mesh);
+    return mesh;
   }
   const put = (x: number, y: number, z: number, turn: number, scale = 1) =>
     new T.Matrix4()
@@ -200,11 +212,13 @@ export function routeView(
     const z = WALK.north - 0.5,
       y = WALK.low;
     const stones = Array.from({ length: 9 }, (_, i) => (i - 4) * 0.68);
-    copies("kerb-long", [
-      ...stones.map((x) => put(x, y + 0.08, z, 0, 0.95)),
-      ...stones.slice(1).map((x) => put(x - 0.34, y + 0.36, z, 0, 0.95)),
-    ]);
-    copies("fern-bud", [-2.05, -0.68, 0.68, 2.05].map((x) => put(x, y + 0.74, z, 0, 1.3)));
+    rail = [
+      copies("kerb-long", [
+        ...stones.map((x) => put(x, y + 0.08, z, 0, 0.95)),
+        ...stones.slice(1).map((x) => put(x - 0.34, y + 0.36, z, 0, 0.95)),
+      ]),
+      copies("fern-bud", [-2.05, -0.68, 0.68, 2.05].map((x) => put(x, y + 0.74, z, 0, 1.3))),
+    ];
   }
 
   async function load() {
@@ -226,19 +240,24 @@ export function routeView(
     await renderer.compileAsync(scene, lens);
   }
 
-  function setMood(k: number) {
+  /** k: 0 is day and 1 is night. room: 1 when the heroes stand in the room. */
+  function setMood(k: number, room = 0) {
     if (k < 0.5) blend(now, DAY, DUSK, k * 2);
     else blend(now, DUSK, NIGHT, k * 2 - 1);
     dayHorizon.copy(now.horizon);
     dayFog.color.copy(now.horizon);
     dayFog.density = now.density;
-    for (const { sun, ambient } of [day, night]) {
-      sun.color.copy(now.sun);
+    // The lights of the meadow also light the heroes, wherever they are.
+    blend(indoors, now, ROOM, room);
+    for (const lights of [day, night]) {
+      const { sun, ambient } = lights,
+        mine = lights === day ? indoors : now;
+      sun.color.copy(mine.sun);
       // At full night the kit dims its own moonlight on the way down.
-      if (sun === day.sun || k < 1) sun.intensity = now.sunPower;
-      ambient.color.copy(now.sky);
-      ambient.groundColor.copy(now.ground);
-      ambient.intensity = now.ambient;
+      if (lights === day || k < 1) sun.intensity = mine.sunPower;
+      ambient.color.copy(mine.sky);
+      ambient.groundColor.copy(mine.ground);
+      ambient.intensity = mine.ambient;
     }
     // At full night the kit also sets its own fog.
     if (k < 1) {
@@ -253,14 +272,24 @@ export function routeView(
     fade(daySky, left);
     fade(water, left);
     far.forEach((m) => fade(m, left));
-    if (nightSky) nightSky.visible = k > 0;
-    if (mist) mist.visible = k > 0;
+    // The dark of the room covers the sky and the mist of the entrance.
+    fade(nightSky, k > 0 ? 1 - room : 0);
+    fade(mist, k > 0 ? 1 - room : 0);
     for (const n of sunken) n.visible = k > 0;
   }
   const local = (p: T.Vector3) => p.clone().applyMatrix4(inverse);
 
   return {
     load,
+    /** The camera in the space of the entrance. The room is drawn with it too. */
+    lens,
+    local,
+    /** Takes away the rail and all that stands where the room is. */
+    openRoom(clear: (three: typeof T, root: object) => void) {
+      clear(T, kit!.root);
+      rail.forEach((m) => (m.visible = false));
+      sunken = sunken.filter((n) => !layout.join.drops.meshes.includes(n.name));
+    },
     get loaded() {
       return kit !== null;
     },
@@ -275,28 +304,40 @@ export function routeView(
       active: boolean,
       dark: number,
       seconds: number,
+      room = { near: 0, all: false },
     ) {
       show(active && !!kit);
-      if (!kit) return { started: false, meadow: true };
+      if (!kit) return { started: false, stairs: false, meadow: true };
       if (!active) {
         setMood(0);
-        return { started: false, meadow: true };
+        return { started: false, stairs: false, meadow: true };
       }
       camera.updateMatrixWorld();
       lens.projectionMatrix.copy(camera.projectionMatrix);
       lens.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
       lens.matrixWorld.multiplyMatrices(inverse, camera.matrixWorld);
       lens.matrixWorld.decompose(lens.position, lens.quaternion, size);
-      kit.apply(gate.pose, seconds);
-      kit.view(lens, heroes.map(local));
-      setMood(dark);
-      renderer.render(scene, lens);
+      setMood(dark, room.near);
+      // The dark of the room hides everything of the entrance but the stairs.
+      seen.setFromProjectionMatrix(
+        clip.multiplyMatrices(
+          lens.projectionMatrix,
+          back.copy(lens.matrixWorld).invert(),
+        ),
+      );
+      const stairs = !room.all || seen.intersectsBox(stairsBox);
+      if (stairs) {
+        kit.apply(gate.pose, seconds);
+        kit.view(lens, heroes.map(local));
+        renderer.render(scene, lens);
+      } else renderer.clear();
       seen.setFromProjectionMatrix(
         clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
       );
       return {
         started: true,
-        meadow: dark < 1 || seen.intersectsBox(meadowBox),
+        stairs,
+        meadow: !room.all && (dark < 1 || seen.intersectsBox(meadowBox)),
       };
     },
     dispose: () => kit?.dispose(),

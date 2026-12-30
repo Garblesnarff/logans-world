@@ -1,0 +1,212 @@
+/**
+ * Draws the first room at the foot of the blue stairs: the room kit, the six
+ * cubes, the thrown balls and the golden pickaxe in the hands of the heroes.
+ *
+ * The room keeps its own scene, so its lamps change nothing in the entrance.
+ * It is drawn with the lens of the entrance, over the same depth buffer.
+ */
+import * as T from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import pickaxe from "../../../assets/models/golden-pickaxe/pickaxe.json";
+import { surface } from "../voxel/surface";
+import type { Hand } from "../../../assets/models/golden-pickaxe/golden-pickaxe";
+import type { Change, RoomPlay } from "./roomPlay";
+import { layout } from "./roomFloor";
+import type { Route } from "./route";
+import type { bindMotion } from "./motion";
+
+type Room = Awaited<
+  ReturnType<
+    typeof import("../../../assets/environments/first-room/first-room.js").createFirstRoom<typeof T>
+  >
+>;
+type Picks = Awaited<
+  ReturnType<
+    typeof import("../../../assets/models/golden-pickaxe/golden-pickaxe.js").createPickaxes
+  >
+>;
+interface Actor {
+  readonly model?: T.Object3D;
+  readonly motion?: ReturnType<typeof bindMotion>;
+}
+const PILLARS = layout.pillars.length;
+const { heroes } = pickaxe.strike;
+const TURN = [heroes["player-1"].turn, heroes["player-2"].turn];
+/** The blow lands beside a hero who looks ahead. This turn brings it in front. */
+export function swingTurn(hero: number, age: number) {
+  if (age < 0) return 0;
+  const k = Math.min(1, (age + 1) / 8, (36 - age) / 10);
+  return TURN[hero] * k * k * (3 - 2 * k);
+}
+
+/** A PROPOSAL of the room kit: ore looks like dark rock with gold grains. */
+function dressOre(material: T.ShaderMaterial) {
+  const swap = (from: string, to: string) => {
+    if (!material.fragmentShader.includes(from))
+      throw new Error("The cube shader changed: the ore needs a new skin");
+    material.fragmentShader = material.fragmentShader.replace(from, to);
+  };
+  swap(
+    "vec3 base=opened",
+    `float lump=fract(sin(dot(floor(q/42.),vec3(41.3,17.9,29.7)))*917.3),bit=fract(sin(dot(floor(q/21.),vec3(9.1,33.7,21.3)))*571.9);
+ bool rich=lump>.74||bit>.95;rim=rune=false;vec3 base=opened`,
+  );
+  swap(
+    "mix(vec3(.035,.10,.16),vec3(.1,.24,.30),grain)",
+    "rich?mix(vec3(.82,.42,.04),vec3(1.,.78,.26),bit):mix(vec3(.20,.17,.19),vec3(.33,.29,.30),grain)",
+  );
+  swap("vec3(.55,.95,.86)", "vec3(1.,.74,.22)");
+}
+
+export function roomView(
+  renderer: T.WebGLRenderer,
+  heroScene: T.Scene,
+  play: RoomPlay,
+  route: Route,
+  actors: readonly Actor[],
+  options: { detail: "full" | "low"; reducedMotion: boolean },
+) {
+  const scene = new T.Scene();
+  const { room: at } = route.place;
+  let room: Room | null = null,
+    picks: Picks | null = null;
+  const hands: (Hand | null)[] = actors.map(() => null);
+  const cubes = play.cores.map((core) => surface(core));
+  cubes.forEach(({ mesh }, i) => {
+    mesh.name = play.props[i].propId;
+    if (i >= PILLARS) dressOre(mesh.material as T.ShaderMaterial);
+  });
+  const balls = play.shots.map(() => {
+    const ball = new T.Mesh(
+      new T.IcosahedronGeometry(0.09),
+      new T.MeshBasicMaterial({ color: 0xffed84 }),
+    );
+    ball.visible = false;
+    return ball;
+  });
+  const end = new T.Vector3();
+  /** World to the space of the entrance, where the lens is. */
+  const place = (v: T.Vector3) => {
+    const l = route.toLocal(v);
+    return v.set(l.x, v.y - route.place.position.y, l.z);
+  };
+
+  async function load(lens: T.PerspectiveCamera) {
+    const [{ createFirstRoom }, { createPickaxes }] = await Promise.all([
+      import("../../../assets/environments/first-room/first-room.js"),
+      import("../../../assets/models/golden-pickaxe/golden-pickaxe.js"),
+    ]);
+    const [made, tools] = await Promise.all([
+      createFirstRoom(T, GLTFLoader, { ...options, stairs: false }),
+      createPickaxes(T, GLTFLoader, { reducedMotion: options.reducedMotion }),
+    ]);
+    made.root.position.set(at.x, at.y, at.z);
+    cubes.forEach(({ mesh }, i) => {
+      const matrix =
+        i < PILLARS ? made.coreMatrix(i) : made.seamMatrix(i - PILLARS);
+      mesh.position.setFromMatrixPosition(matrix);
+      made.root.add(mesh);
+    });
+    scene.add(made.root, ...balls);
+    made.reveal(0); // the secret door stays plain wall
+    made.sample(0);
+    await renderer.compileAsync(scene, lens);
+    // Sparks and gold chips are drawn with the heroes, over the stone.
+    (tools.root as T.Object3D).traverse((n) => n.layers.set(1));
+    heroScene.add(tools.root as T.Object3D);
+    picks = tools;
+    room = made;
+    reset();
+  }
+
+  function reset() {
+    cubes.forEach(({ mesh, upload }) => {
+      mesh.visible = true;
+      upload(new Set());
+    });
+    balls.forEach((b) => (b.visible = false));
+    picks?.clear();
+    if (!room) return;
+    layout.pillars.forEach((_, i) => room!.pillar(i, "intact"));
+    room.door("hidden");
+    room.reveal(0);
+    room.glint(true);
+    room.clear();
+  }
+
+  /** One simulation tick. The changes are what the rules did on it. */
+  function step(tick: number, changes: readonly Change[]) {
+    actors.forEach((a, i) => {
+      if (hands[i] || !picks || !a.model || !a.motion) return;
+      const hand = picks.equip(a.model, i ? "player-2" : "player-1");
+      hands[i] = hand as Hand;
+      a.motion.addMining(hand.clips as Record<string, T.AnimationClip>);
+    });
+    play.state.swings.forEach((s, i) => {
+      if (s.phase === "idle") hands[i]?.swing(null);
+    });
+    for (const c of changes) {
+      if (c.type === "swing") hands[c.slot - 1]?.swing(tick);
+      else if (c.type === "broken") {
+        cubes[c.cube].mesh.visible = false;
+        if (c.cube < PILLARS) room?.pillar(c.cube, "collapsed", { tick });
+        else {
+          room?.burst(c.cube === PILLARS ? "ore-0" : "ore-1", { tick, seed: tick });
+          room?.glint(play.state.breakables.props.slice(PILLARS).some((p) => !p.broken));
+        }
+      } else {
+        cubes[c.cube].upload(c.rows);
+        const ore = c.cube >= PILLARS;
+        if (ore && c.swing)
+          picks?.strike({
+            tick,
+            point: play.worldOf(c.cube, c.cell),
+            floor: play.floor,
+            seed: tick,
+          });
+        else if (!ore) {
+          if (c.ratio > 0) room?.pillar(c.cube, "damaged");
+          room?.burst(c.cube, { tick, pointMm: c.cell, seed: tick });
+        }
+      }
+    }
+    play.shots.forEach(({ flight: f }, i) => {
+      balls[i].visible = !!f;
+      if (f)
+        place(balls[i].position.copy(f.start).lerp(end.copy(f.end), f.elapsed / f.ticks));
+    });
+  }
+
+  return {
+    load,
+    reset,
+    step,
+    get loaded() {
+      return room !== null;
+    },
+    get activeChips() {
+      return (room?.activeChips ?? 0) + (picks?.active ?? 0);
+    },
+    read: () => room?.read() ?? null,
+    /** The pickaxe in each hand is drawn now. */
+    held: () => hands.map((h) => !!h && (h.pickaxe as T.Object3D).visible),
+    /** The room itself. near: 0 at the top of the stairs, 1 on the floor of the room. */
+    draw(lens: T.PerspectiveCamera, heroes: T.Vector3[], tick: number, near: number) {
+      if (!room) return;
+      // A light at 0 leaves the scene and every shader is built again.
+      room.ambience({ lights: Math.max(0.2, near), cave: near });
+      room.sample(tick);
+      room.view(lens, heroes);
+      renderer.render(scene, lens);
+    },
+    /** The pickaxes, sparks and chips. They belong to the picture of the heroes. */
+    tools(camera: T.Camera, tick: number) {
+      picks?.view(camera);
+      picks?.sample(tick);
+    },
+    dispose() {
+      room?.dispose();
+      picks?.dispose();
+    },
+  };
+}

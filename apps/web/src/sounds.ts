@@ -3,8 +3,19 @@
  * It only listens: nothing in the game waits for a sound.
  * No AudioContext exists before a key press or a tap, or while muted.
  */
-import type { FirstSounds } from "../../../assets/audio/first-sounds/first-sounds.js";
-import type { Moment } from "./treeDuel";
+import type {
+  Act,
+  FirstSounds,
+} from "../../../assets/audio/first-sounds/first-sounds.js";
+import borrowed from "./roomSounds.json";
+
+const { note: _, ...roomActs } = borrowed;
+/** One thing that happened in the simulation. The id never repeats in a round. */
+type Moment = {
+  act: Act | keyof typeof roomActs;
+  id: string;
+  tick: number;
+};
 
 const KEY = "logans-world:muted";
 // Storage can be closed in a private window. The game then starts with sound.
@@ -19,8 +30,9 @@ function remembered() {
 export function sounds() {
   let kit: FirstSounds | null = null,
     loading = false,
-    muted = remembered(),
-    started = 0;
+    muted = remembered();
+  /** How many moments of each list have started. */
+  let started = new WeakMap<readonly Moment[], number>();
   const fired: { tick: number; sound: string }[] = [];
   function level() {
     for (const group of ["voice", "effect", "music"] as const)
@@ -40,6 +52,7 @@ export function sounds() {
       import("../../../assets/audio/first-sounds/first-sounds.js")
         .then((m) => m.createFirstSounds())
         .then((made) => {
+          Object.assign(made.facts.acts, roomActs);
           kit = made;
           level();
         })
@@ -59,18 +72,22 @@ export function sounds() {
         // Not remembered. The key still works.
       }
     },
-    /** One simulation tick. moments: all of this round, oldest first. */
-    step(tick: number, moments: readonly Moment[]) {
+    /** One simulation tick. lists: the moments of each part, oldest first. */
+    step(tick: number, ...lists: (readonly Moment[])[]) {
       if (!kit) return;
-      for (; started < moments.length; started++) {
-        const { act, id, tick: at } = moments[started];
-        kit.start(act, { id, tick: at });
+      for (const moments of lists) {
+        for (let i = started.get(moments) ?? 0; i < moments.length; i++) {
+          const { act, id, tick: at } = moments[i];
+          kit.start(act as Act, { id, tick: at });
+        }
+        started.set(moments, moments.length);
       }
       for (const sound of kit.sample(tick)) fired.push({ tick, sound });
     },
     clear() {
       kit?.clear();
-      started = fired.length = 0;
+      started = new WeakMap();
+      fired.length = 0;
     },
     debug: () => ({
       ready: !!kit,

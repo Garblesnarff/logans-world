@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "spawnXMetres": 0,
+  "spawnZMetres": -4,
+  "wakeRadiusMetres": 3.0,
+  "wakeTicks": 54,
+  "bodyRadiusMetres": 0.6562,
+  "bodyHeightMetres": 1.0312,
+  "redArcDegrees": 150,
+  "turnRateDegPerTick": 10,
+  "hopDistanceMetres": 1.5,
+  "hopHeightMetres": 0.62,
+  "hopWindupTicks": 13,
+  "hopAirTicks": 17,
+  "hopLandTicks": 12,
+  "hopCooldownTicks": 48,
+  "safeHitTicks": 28,
+  "redHitCueTicks": 30,
+  "dropGold": 50
+}

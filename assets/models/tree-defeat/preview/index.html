@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="data:,">
+<title>The tree loses, leaves and comes back</title>
+<style>
+  body { margin: 0; background: #0a0c1e; color: #f2f4ff; font: 16px system-ui, sans-serif; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; image-rendering: pixelated; }
+  nav { position: fixed; inset: auto 0 0 0; padding: 10px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: #0a0c1ecc; }
+  button { font: inherit; color: inherit; background: #2a3470; border: 1px solid #6f7fd6; border-radius: 6px; padding: 8px 12px; min-height: 40px; cursor: pointer; }
+  button[aria-pressed="true"] { background: #f2b63c; color: #1a1430; }
+  input { flex: 1 1 180px; accent-color: #f2b63c; } output { min-width: 9ch; }
+</style>
+<canvas></canvas>
+<nav>
+  <button data-act="defeat">Last hit</button><button data-act="pickup">Take the reward</button><button data-act="leave">Leave</button><button data-act="caster">Return as caster</button><button data-act="healer">Return as healer</button>
+  <button data-view="low">Low camera</button><button data-view="high">High camera</button><button data-view="near">Near</button><button data-side>From behind</button><button data-calm>Reduced motion</button><button data-run aria-pressed="true">Run</button>
+  <input type="range" min="0" max="260" value="0" aria-label="Tick of this part"><output>Tick 0</output>
+</nav>
+<script type="module" src="./main.js"></script>
+</html>

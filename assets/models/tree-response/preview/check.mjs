@@ -80,8 +80,25 @@ function logic() {
     for (const f of ["build_response.py", "cubes.py", "response_motion.py"]) cpSync(join(here, f), join(dir, "tree-response", f), { recursive: true });
     for (const f of ["tree.glb", "motion.py"]) cpSync(join(here, "../tree", f), join(dir, "tree", f));
     execFileSync(args[at + 1], ["-B", join(dir, "tree-response/build_response.py")], { stdio: "pipe" });
-    for (const f of [...files, "response.json"]) assert(readFileSync(join(dir, "tree-response", f)).equals(read(f)), f + " rebuilds identically");
-    console.log("rebuild: all files identical");
+    for (const f of files) {
+      const actual = readFileSync(join(dir, "tree-response", f)), expected = read(f);
+      const doc = glb(f).doc, base = 28 + expected.readUInt32LE(12);
+      // Platform math varies by a few float32 rounding steps. Normalize only
+      // dense animation output samples, never timestamps, geometry or headers.
+      for (const animation of doc.animations) for (const {output} of animation.samplers) {
+        const a = doc.accessors[output], v = doc.bufferViews[a.bufferView];
+        assert.equal(a.componentType, 5126);
+        assert(!v.byteStride && !a.byteOffset && !a.sparse);
+        assert.equal(v.byteLength, a.count * ({VEC3: 12, VEC4: 16})[a.type]);
+        for (let i = base + v.byteOffset; i < base + v.byteOffset + v.byteLength; i += 4) {
+          assert(Math.abs(actual.readFloatLE(i) - expected.readFloatLE(i)) <= 2e-7, f + " animation at " + i);
+          expected.copy(actual, i, i, i + 4);
+        }
+      }
+      assert(actual.equals(expected), f + " non-animation bytes differ");
+    }
+    assert(readFileSync(join(dir, "tree-response", "response.json")).equals(read("response.json")));
+    console.log("rebuild: animation values within 2e-7, all other bytes identical");
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 

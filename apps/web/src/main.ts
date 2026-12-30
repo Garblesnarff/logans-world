@@ -366,8 +366,9 @@ function draw(t: number) {
       eye: camera.position.toArray(),
       pillar: !pillar.userData.blocked,
       tree: !boss.userData.blocked,
-      heads: positions.map((v) =>
-        v
+      // From the drawn bodies, not from what the camera was told.
+      heads: actors.map((a) =>
+        a.g.position
           .clone()
           .add(new T.Vector3(0, 1.7, 0))
           .project(camera)

@@ -9,6 +9,7 @@ import {
 import {
   classifySlimeHit,
   createSlime,
+  getSlimeBodyRadius,
   getSlimeBoundsMm,
   replaySlime,
   resetSlime,
@@ -524,10 +525,10 @@ describe("createSlime, stepSlime, resetSlime, and replaySlime", () => {
     ];
     let state = wakeToIdle(ahead);
 
-    // Two distinct red-side strikes from +Z arriving on the exact same tick
+    // Two distinct red-side strikes from the unwatched hero (slot 2) arriving on the exact same tick
     const red1: PropStrikeSegment = {
       attackId: "red-a",
-      slot: 1,
+      slot: 2,
       startMm: { x: Math.round(state.x * 1000), y: 500, z: Math.round((state.z + 2) * 1000) },
       endMm: { x: Math.round(state.x * 1000), y: 500, z: Math.round(state.z * 1000) },
     };
@@ -545,7 +546,7 @@ describe("createSlime, stepSlime, resetSlime, and replaySlime", () => {
 
     expect(hitTick.events.filter((e) => e.type === "redHit")).toHaveLength(1);
     expect(hitTick.events).toContainEqual(
-      expect.objectContaining({ type: "redHit", hitId: "red-a", slot: 1 }),
+      expect.objectContaining({ type: "redHit", hitId: "red-a", slot: 2 }),
     );
 
     // Advance past redHitCueTicks + 5 extra ticks
@@ -887,48 +888,92 @@ describe("createSlime, stepSlime, resetSlime, and replaySlime", () => {
     expect(second.events.filter((e) => e.type === "safeHit")).toEqual([]);
   });
 
-  test("60-second solo run with real movement, dodges, and pickaxe swings never scores a redHit", () => {
-    const orbitRadius = 1.0;
+  test("60-second solo run crossing, dodging through, and standing on the slime never scores a redHit", () => {
     let world: WorldState = {
       tick: 0,
-      players: [{ slot: 1, x: slime.spawnXMetres, z: slime.spawnZMetres - orbitRadius, dodgeTicks: 0 }],
+      players: [{ slot: 1, x: slime.spawnXMetres, z: slime.spawnZMetres - 1.0, dodgeTicks: 0 }],
     };
     let state = createSlime();
     let miningState = createMining([]);
     let safeHits = 0;
+    let needsFriendHits = 0;
     let redHits = 0;
     let explosions = 0;
+    let minCenterDist = Number.POSITIVE_INFINITY;
     let swingIndex = 0;
 
     // 3,600 ticks = 60 seconds at 60 Hz
     for (let tick = 0; tick < 3600; tick++) {
       const p = world.players[0];
-      const dx = p.x - state.x;
-      const dz = p.z - state.z;
-      const dist = Math.hypot(dx, dz) || 1;
-      const rx = dx / dist;
-      const rz = dz / dist;
-      // Reverse orbit direction periodically and trigger dodges every 45 ticks
-      const dir = Math.floor(tick / 180) % 2 === 0 ? 1 : -1;
-      const tx = -rz * dir;
-      const tz = rx * dir;
-      const radialCorrection = (orbitRadius - dist) * 2;
+      const toSlimeX = state.x - p.x;
+      const toSlimeZ = state.z - p.z;
+      const dist = Math.hypot(toSlimeX, toSlimeZ);
+      if (dist < minCenterDist) {
+        minCenterDist = dist;
+      }
+
+      // Cycle through four aggressive solo behaviors every 120 ticks:
+      // 0: walk straight through the slime centre (no dodge)
+      // 1: dodge directly through the slime centre
+      // 2: walk onto and stand directly on the slime centre
+      // 3: tight orbit + dodge
+      const mode = Math.floor(tick / 120) % 4;
+      const phaseTick = tick % 120;
+      let moveX = 0;
+      let moveZ = 0;
+      let dodgePressed = false;
+
+      if (mode === 0) {
+        // Cross straight across the slime back and forth along Z
+        moveZ = phaseTick < 60 ? 1 : -1;
+        moveX = Math.max(-1, Math.min(1, toSlimeX * 2));
+      } else if (mode === 1) {
+        // Aim straight through the slime and dodge through its centre
+        if (dist > 0.05) {
+          moveX = toSlimeX / dist;
+          moveZ = toSlimeZ / dist;
+        } else {
+          moveZ = 1;
+        }
+        dodgePressed = phaseTick % 30 === 5;
+      } else if (mode === 2) {
+        // Move onto the slime centre and stand directly on it
+        if (dist > 0.08) {
+          moveX = toSlimeX / dist;
+          moveZ = toSlimeZ / dist;
+        }
+      } else {
+        // Tight orbit with dodge
+        const safeDist = dist || 1;
+        const rx = -toSlimeX / safeDist;
+        const rz = -toSlimeZ / safeDist;
+        const tx = -rz;
+        const tz = rx;
+        const radialCorrection = (1.0 - dist) * 2;
+        moveX = tx + rx * radialCorrection;
+        moveZ = tz + rz * radialCorrection;
+        dodgePressed = phaseTick % 40 === 10;
+      }
 
       world = stepMovement(world, [
         {
           slot: 1,
-          x: tx + rx * radialCorrection,
-          z: tz + rz * radialCorrection,
-          dodgePressed: tick % 45 === 10,
+          x: moveX,
+          z: moveZ,
+          dodgePressed,
         },
       ]);
 
       const moved = world.players[0];
       const aimX = state.x - moved.x;
       const aimZ = state.z - moved.z;
-      const aimLen = Math.hypot(aimX, aimZ) || 1;
+      const aimLen = Math.hypot(aimX, aimZ);
+      // When standing directly on the slime, aim along rotating directions so swings hit through the body
+      const sweepAngle = (tick * 17) * DEG_TO_RAD;
+      const facingX = aimLen > 0.05 ? aimX / aimLen : Math.sin(sweepAngle);
+      const facingZ = aimLen > 0.05 ? aimZ / aimLen : Math.cos(sweepAngle);
 
-      const shouldSwing = tick >= 60 && tick % 40 === 0;
+      const shouldSwing = tick >= 60 && tick % 30 === 0;
       const mStep = stepMining(
         miningState,
         [],
@@ -937,8 +982,8 @@ describe("createSlime, stepSlime, resetSlime, and replaySlime", () => {
             slot: 1,
             x: moved.x,
             z: moved.z,
-            facingX: aimX / aimLen,
-            facingZ: aimZ / aimLen,
+            facingX,
+            facingZ,
             hasPickaxe: true,
             swingPressed: shouldSwing,
             swingId: shouldSwing ? `solo-60s-${swingIndex++}` : undefined,
@@ -951,15 +996,182 @@ describe("createSlime, stepSlime, resetSlime, and replaySlime", () => {
       state = sStep.state;
       for (const ev of sStep.events) {
         if (ev.type === "safeHit") safeHits += 1;
+        if (ev.type === "needsFriend") needsFriendHits += 1;
         if (ev.type === "redHit") redHits += 1;
         if (ev.type === "exploded") explosions += 1;
       }
     }
 
+    expect(minCenterDist).toBeLessThan(0.25);
     expect(safeHits).toBeGreaterThan(5);
+    expect(needsFriendHits).toBeGreaterThan(0);
     expect(redHits).toBe(0);
     expect(explosions).toBe(0);
     expect(state.exploded).toBe(false);
+  });
+
+  test("walk-through exploit: solo player walking straight through the slime and swinging gets safeHit + needsFriend, never redHit", () => {
+    let world: WorldState = {
+      tick: 0,
+      players: [{ slot: 1, x: 0, z: -5, dodgeTicks: 0 }],
+    };
+    let state = wakeToIdle(world.players);
+    expect(state.x).toBe(0);
+    expect(state.z).toBe(-4);
+    expect(state.phase).toBe("idle");
+    expect(state.targetSlot).toBe(1);
+
+    let miningState = createMining([]);
+    const collected: SlimeEvent[] = [];
+
+    // Walk (0, +1) on every tick with no dodge; press pickaxe on tick 0 aimed at the slime -> strikes on tick 18
+    for (let tick = 0; tick <= mining.windupTicks + 2; tick++) {
+      world = stepMovement(world, [
+        {
+          slot: 1,
+          x: 0,
+          z: 1,
+          dodgePressed: false,
+        },
+      ]);
+
+      const moved = world.players[0];
+      const aimX = state.x - moved.x;
+      const aimZ = state.z - moved.z;
+      const aimLen = Math.hypot(aimX, aimZ) || 1;
+
+      const mStep = stepMining(
+        miningState,
+        [],
+        [
+          {
+            slot: 1,
+            x: moved.x,
+            z: moved.z,
+            facingX: aimX / aimLen,
+            facingZ: aimZ / aimLen,
+            hasPickaxe: true,
+            swingPressed: tick === 0,
+            swingId: "walk-through-1",
+          },
+        ],
+      );
+      miningState = mStep.state;
+
+      const sStep = stepSlime(state, world.players, mStep.events, ROOM_BOUNDS);
+      state = sStep.state;
+      collected.push(...sStep.events);
+    }
+
+    expect(collected).toContainEqual(
+      expect.objectContaining({ type: "safeHit", hitId: "walk-through-1", slot: 1 }),
+    );
+    expect(collected).toContainEqual(
+      expect.objectContaining({ type: "needsFriend", hitId: "walk-through-1", slot: 1 }),
+    );
+    expect(collected.filter((e) => e.type === "redHit")).toEqual([]);
+    expect(collected.filter((e) => e.type === "exploded")).toEqual([]);
+  });
+
+  test("corner-graze exploit: still lone player at (0.7, -2) grazing the box corner with real movement and swing gets safeHit + needsFriend, never redHit", () => {
+    let world: WorldState = {
+      tick: 0,
+      players: [{ slot: 1, x: 0.7, z: -2, dodgeTicks: 0 }],
+    };
+    let state = wakeToIdle(world.players);
+    expect(state.phase).toBe("idle");
+    expect(state.targetSlot).toBe(1);
+
+    // Exact grazing vector from the review: (700, 750, -2000) -> (654, 750, -4708) mm
+    const grazeDx = -0.046;
+    const grazeDz = -2.708;
+    const grazeReach = Math.hypot(grazeDx, grazeDz);
+    const grazeConfig = { ...mining, reachMetres: grazeReach };
+
+    let miningState = createMining([], grazeConfig);
+    const collected: SlimeEvent[] = [];
+
+    for (let tick = 0; tick <= mining.windupTicks; tick++) {
+      world = stepMovement(world, [{ slot: 1, x: 0, z: 0, dodgePressed: false }]);
+      const p = world.players[0];
+
+      const mStep = stepMining(
+        miningState,
+        [],
+        [
+          {
+            slot: 1,
+            x: p.x,
+            z: p.z,
+            facingX: grazeDx / grazeReach,
+            facingZ: grazeDz / grazeReach,
+            hasPickaxe: true,
+            swingPressed: tick === 0,
+            swingId: "corner-graze-1",
+          },
+        ],
+        [],
+        grazeConfig,
+      );
+      miningState = mStep.state;
+
+      const sStep = stepSlime(state, world.players, mStep.events, ROOM_BOUNDS);
+      state = sStep.state;
+      collected.push(...sStep.events);
+    }
+
+    const safeEvent = collected.find((e) => e.type === "safeHit");
+    expect(safeEvent).toEqual(
+      expect.objectContaining({ type: "safeHit", hitId: "corner-graze-1", slot: 1 }),
+    );
+    expect(safeEvent && "angleFromFaceDeg" in safeEvent ? safeEvent.angleFromFaceDeg : 0).toBeGreaterThan(105);
+    expect(collected).toContainEqual(
+      expect.objectContaining({ type: "needsFriend", hitId: "corner-graze-1", slot: 1 }),
+    );
+    expect(collected.filter((e) => e.type === "redHit")).toEqual([]);
+    expect(collected.filter((e) => e.type === "exploded")).toEqual([]);
+  });
+
+  test("publishes bodyRadius for the caller (0 once exploded) without moving players", () => {
+    const initial = createSlime();
+    expect(initial.bodyRadius).toBe(slime.bodyRadiusMetres);
+    expect(getSlimeBodyRadius(initial)).toBe(slime.bodyRadiusMetres);
+
+    const players: readonly Player[] = [
+      { slot: 1, x: slime.spawnXMetres, z: slime.spawnZMetres, dodgeTicks: 0 },
+      { slot: 2, x: slime.spawnXMetres, z: slime.spawnZMetres + 1.3, dodgeTicks: 0 },
+    ];
+    let state = wakeToIdle(players);
+    expect(state.bodyRadius).toBe(slime.bodyRadiusMetres);
+    // stepSlime never moves players even when overlapping the slime centre
+    expect(players[0].x).toBe(slime.spawnXMetres);
+    expect(players[0].z).toBe(slime.spawnZMetres);
+
+    // Explode the slime via slot 2 (non-watched hero) -> bodyRadius drops to 0
+    const rearStrike: PropStrikeSegment = {
+      attackId: "radius-pop",
+      slot: 2,
+      startMm: {
+        x: Math.round(state.x * 1000),
+        y: 500,
+        z: Math.round((state.z + 2) * 1000),
+      },
+      endMm: {
+        x: Math.round(state.x * 1000),
+        y: 500,
+        z: Math.round(state.z * 1000),
+      },
+    };
+    state = stepSlime(state, players, [rearStrike], ROOM_BOUNDS).state;
+    expect(state.phase).toBe("redHit");
+    expect(state.bodyRadius).toBe(slime.bodyRadiusMetres);
+
+    for (let t = 0; t < slime.redHitCueTicks; t++) {
+      state = stepSlime(state, players, [], ROOM_BOUNDS).state;
+    }
+    expect(state.phase).toBe("exploded");
+    expect(state.bodyRadius).toBe(0);
+    expect(getSlimeBodyRadius(state)).toBe(0);
   });
 
   test("target distance hysteresis prevents yaw jitter when two opposite players hover near equal distance", () => {

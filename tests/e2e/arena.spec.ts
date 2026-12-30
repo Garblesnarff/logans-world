@@ -769,7 +769,8 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     // x 3.4, z 0). Direct east at z 0 is blocked by pillar collision.
     await driveTo(page, 1, 1, -1.4, 0.45);
     let f = await driveTo(page, 1, 3.4, -1.4, 0.45);
-    expect(f.players[1].x).toBeGreaterThan(3);
+    // Same tolerance as the drive above: 3.4 - 0.45.
+    expect(f.players[1].x).toBeGreaterThanOrEqual(2.95);
     for (const mode of ["low", "high"] as const) {
       f = await pressCycleView(page);
       expect(f.mode).toBe(mode);

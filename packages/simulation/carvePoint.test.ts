@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Vec3Mm } from "./src/breakable";
 import {
+  MAX_CARVE_EXTENT_MM,
   maxCarveTraversalCells,
   resolveCarvePoint,
   type SolidPredicate,
@@ -435,4 +436,298 @@ describe("resolveCarvePoint and maxCarveTraversalCells", () => {
     ).toBeNull();
     expect(unitCalls).toBe(1);
   });
+
+  test("applies one X < Y < Z tie rule to integer and exact-multiple float directions ({1,3,0}, {0.5,1.5,0}, {1/sqrt(10),3/sqrt(10),0})", () => {
+    const size: Vec3Mm = { x: 8, y: 16, z: 8 };
+    const contact: Vec3Mm = { x: 0, y: 0, z: 0 };
+    const onlyCell110: SolidPredicate = (x, y, z) =>
+      x === 1 && y === 1 && z === 0;
+
+    const invSqrt10 = 1 / Math.sqrt(10);
+    const directions: readonly Vec3Direction[] = [
+      { x: 1, y: 3, z: 0 },
+      { x: 0.5, y: 1.5, z: 0 },
+      { x: invSqrt10, y: 3 * invSqrt10, z: 0 },
+      { x: 1 / Math.sqrt(10), y: 3 / Math.sqrt(10), z: 0 },
+      { x: 0.125, y: 0.375, z: 0 },
+    ];
+
+    for (const dir of directions) {
+      expect(resolveCarvePoint(contact, dir, size, onlyCell110)).toEqual({
+        x: 1,
+        y: 1,
+        z: 0,
+      });
+    }
+  });
+
+  test("preserves X < Y < Z tie-breaking for negative components and non-unit float ratios", () => {
+    const size: Vec3Mm = { x: 8, y: 16, z: 16 };
+    const invSqrt10 = 1 / Math.sqrt(10);
+
+    // Negative {-1, -3, 0} from (7, 15, 0): first steps Y to (7, 14, 0), then exact tie X vs Y -> X wins -> (6, 14, 0)
+    const onlyCell6140: SolidPredicate = (x, y, z) =>
+      x === 6 && y === 14 && z === 0;
+    for (const dir of [
+      { x: -1, y: -3, z: 0 },
+      { x: -0.5, y: -1.5, z: 0 },
+      { x: -invSqrt10, y: -3 * invSqrt10, z: 0 },
+    ]) {
+      expect(
+        resolveCarvePoint({ x: 7, y: 15, z: 0 }, dir, size, onlyCell6140),
+      ).toEqual({ x: 6, y: 14, z: 0 });
+    }
+
+    // Mixed signs {-1, 3, 0} from (7, 0, 0): steps Y to (7, 1, 0), then exact tie X vs Y -> X wins -> (6, 1, 0)
+    const onlyCell610: SolidPredicate = (x, y, z) =>
+      x === 6 && y === 1 && z === 0;
+    for (const dir of [
+      { x: -1, y: 3, z: 0 },
+      { x: -0.25, y: 0.75, z: 0 },
+      { x: -invSqrt10, y: 3 * invSqrt10, z: 0 },
+    ]) {
+      expect(
+        resolveCarvePoint({ x: 7, y: 0, z: 0 }, dir, size, onlyCell610),
+      ).toEqual({ x: 6, y: 1, z: 0 });
+    }
+
+    // Non-unit 3D float ratios: {1, 3, 5} vs {0.25, 0.75, 1.25} and {3, 5, 0} vs {1.5, 2.5, 0}
+    function recordPath(
+      contact: Vec3Mm,
+      dir: Vec3Direction,
+      bounds: Vec3Mm,
+    ): Vec3Mm[] {
+      const cells: Vec3Mm[] = [];
+      resolveCarvePoint(contact, dir, bounds, (x, y, z) => {
+        cells.push({ x, y, z });
+        return false;
+      });
+      return cells;
+    }
+
+    expect(recordPath({ x: 0, y: 0, z: 0 }, { x: 0.25, y: 0.75, z: 1.25 }, size)).toEqual(
+      recordPath({ x: 0, y: 0, z: 0 }, { x: 1, y: 3, z: 5 }, size),
+    );
+    expect(recordPath({ x: 0, y: 0, z: 0 }, { x: 1.5, y: 2.5, z: 0 }, size)).toEqual(
+      recordPath({ x: 0, y: 0, z: 0 }, { x: 3, y: 5, z: 0 }, size),
+    );
+    expect(
+      recordPath({ x: 7, y: 15, z: 15 }, { x: -1.5, y: -2.5, z: -3.5 }, size),
+    ).toEqual(
+      recordPath({ x: 7, y: 15, z: 15 }, { x: -3, y: -5, z: -7 }, size),
+    );
+  });
+
+  test("caps sizeMm at MAX_CARVE_EXTENT_MM (4096) on every axis", () => {
+    expect(MAX_CARVE_EXTENT_MM).toBe(4096);
+    expect(maxCarveTraversalCells({ x: 4096, y: 1, z: 1 })).toBe(4096);
+    expect(maxCarveTraversalCells({ x: 4096, y: 4096, z: 4096 })).toBe(12286);
+
+    // Exact cap 4096 succeeds
+    expect(
+      resolveCarvePoint(
+        { x: 0, y: 0, z: 0 },
+        { x: 1, y: 0, z: 0 },
+        { x: 4096, y: 1, z: 1 },
+        (x) => x === 4095,
+      ),
+    ).toEqual({ x: 4095, y: 0, z: 0 });
+
+    // Above 4096 on any axis returns null immediately without calling solid
+    let calls = 0;
+    const trap: SolidPredicate = () => {
+      calls += 1;
+      return false;
+    };
+    const oversized: readonly Vec3Mm[] = [
+      { x: 4097, y: 1, z: 1 },
+      { x: 1, y: 4097, z: 1 },
+      { x: 1, y: 1, z: 4097 },
+      { x: 2_000_000, y: 1, z: 1 },
+    ];
+    for (const size of oversized) {
+      expect(maxCarveTraversalCells(size)).toBe(0);
+      expect(
+        resolveCarvePoint({ x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }, size, trap),
+      ).toBeNull();
+    }
+    expect(calls).toBe(0);
+  });
+
+  test("does not mutate frozen input objects", () => {
+    const contact = Object.freeze({ x: 0, y: 0, z: 0 });
+    const dir = Object.freeze({ x: 0.5, y: 1.5, z: 0 });
+    const size = Object.freeze({ x: 8, y: 16, z: 8 });
+
+    const hit = resolveCarvePoint(
+      contact,
+      dir,
+      size,
+      (x, y, z) => x === 1 && y === 1 && z === 0,
+    );
+    expect(hit).toEqual({ x: 1, y: 1, z: 0 });
+    expect(contact).toEqual({ x: 0, y: 0, z: 0 });
+    expect(dir).toEqual({ x: 0.5, y: 1.5, z: 0 });
+    expect(size).toEqual({ x: 8, y: 16, z: 8 });
+  });
+
+  test("agrees with an independent slow exact-rational reference traversal across 5,000 seeded random rays", () => {
+    // Independent exact float64 -> BigInt (mantissa, exponent) converter for reference oracle
+    const buf = new ArrayBuffer(8);
+    const dv = new DataView(buf);
+    function exactFloatParts(v: number): { m: bigint; e: number } | null {
+      const a = Math.abs(v);
+      if (a === 0 || !Number.isFinite(a)) return null;
+      dv.setFloat64(0, a, false);
+      const bits = dv.getBigUint64(0, false);
+      const expBits = Number((bits >> 52n) & 0x7ffn);
+      const frac = bits & ((1n << 52n) - 1n);
+      if (expBits === 0) return { m: frac, e: -1074 };
+      return { m: (1n << 52n) | frac, e: expBits - 1075 };
+    }
+
+    /**
+     * Slow independent reference oracle: enumerates EVERY axis plane crossing inside the grid,
+     * sorts all crossing events by exact rational t = (2*k + 1) / (2*|d|) with X < Y < Z ties,
+     * and walks the grid cells in that exact sorted order.
+     */
+    function referenceResolve(
+      contact: Vec3Mm,
+      dir: Vec3Direction,
+      size: Vec3Mm,
+      solid: SolidPredicate,
+    ): Vec3Mm | null {
+      let x = contact.x;
+      let y = contact.y;
+      let z = contact.z;
+      if (solid(x, y, z)) return { x, y, z };
+
+      const parts = [
+        exactFloatParts(dir.x),
+        exactFloatParts(dir.y),
+        exactFloatParts(dir.z),
+      ] as const;
+      const signs = [
+        dir.x > 0 ? 1 : dir.x < 0 ? -1 : 0,
+        dir.y > 0 ? 1 : dir.y < 0 ? -1 : 0,
+        dir.z > 0 ? 1 : dir.z < 0 ? -1 : 0,
+      ] as const;
+
+      let minExp = Number.POSITIVE_INFINITY;
+      for (const p of parts) {
+        if (p !== null && p.e < minExp) minExp = p.e;
+      }
+      if (!Number.isFinite(minExp)) return null;
+
+      const denoms = parts.map((p) =>
+        p === null ? 0n : p.m << BigInt(p.e - minExp),
+      );
+      const extents = [size.x, size.y, size.z] as const;
+      const starts = [contact.x, contact.y, contact.z] as const;
+
+      const crossings: Array<{ axis: 0 | 1 | 2; num: bigint; den: bigint }> = [];
+      for (const axis of [0, 1, 2] as const) {
+        const s = signs[axis];
+        if (s === 0) continue;
+        const stepsToExit = s > 0 ? extents[axis] - starts[axis] : starts[axis] + 1;
+        const den = denoms[axis];
+        for (let k = 0; k < stepsToExit; k++) {
+          crossings.push({ axis, num: BigInt(2 * k + 1), den });
+        }
+      }
+
+      crossings.sort((a, b) => {
+        const lhs = a.num * b.den;
+        const rhs = b.num * a.den;
+        if (lhs < rhs) return -1;
+        if (lhs > rhs) return 1;
+        return a.axis - b.axis;
+      });
+
+      for (const ev of crossings) {
+        if (ev.axis === 0) x += signs[0];
+        else if (ev.axis === 1) y += signs[1];
+        else z += signs[2];
+
+        if (
+          x < 0 ||
+          x >= size.x ||
+          y < 0 ||
+          y >= size.y ||
+          z < 0 ||
+          z >= size.z
+        ) {
+          return null;
+        }
+        if (solid(x, y, z)) {
+          return { x, y, z };
+        }
+      }
+      return null;
+    }
+
+    // Deterministic Mulberry32 PRNG
+    let seed = 0x517cc1b7;
+    function rand(): number {
+      seed = (seed + 0x6d2b79f5) >>> 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    }
+    function randInt(min: number, max: number): number {
+      return min + Math.floor(rand() * (max - min + 1));
+    }
+
+    const RAY_COUNT = 5000;
+    const scales = [1, 0.5, 0.25, 1 / Math.sqrt(10), 1 / Math.sqrt(2), 1 / 3];
+
+    for (let i = 0; i < RAY_COUNT; i++) {
+      const size: Vec3Mm = {
+        x: randInt(2, 16),
+        y: randInt(2, 16),
+        z: randInt(2, 16),
+      };
+      const contact: Vec3Mm = {
+        x: randInt(0, size.x - 1),
+        y: randInt(0, size.y - 1),
+        z: randInt(0, size.z - 1),
+      };
+
+      // Mix exact small integer directions (many exact ties), scaled float directions, and arbitrary floats
+      const mode = i % 3;
+      let dir: Vec3Direction;
+      if (mode === 0) {
+        dir = { x: randInt(-5, 5), y: randInt(-5, 5), z: randInt(-5, 5) };
+      } else if (mode === 1) {
+        const s = scales[randInt(0, scales.length - 1)];
+        dir = {
+          x: randInt(-5, 5) * s,
+          y: randInt(-5, 5) * s,
+          z: randInt(-5, 5) * s,
+        };
+      } else {
+        dir = {
+          x: rand() * 2 - 1,
+          y: rand() * 2 - 1,
+          z: rand() * 2 - 1,
+        };
+      }
+
+      // Deterministic sparse solid predicate (~12% solid cells)
+      const salt = randInt(1, 1_000_000);
+      const solid: SolidPredicate = (x, y, z) => {
+        const h =
+          Math.imul(x + 1, 73856093) ^
+          Math.imul(y + 1, 19349663) ^
+          Math.imul(z + 1, 83492791) ^
+          salt;
+        return (h & 7) === 0;
+      };
+
+      const expected = referenceResolve(contact, dir, size, solid);
+      const actual = resolveCarvePoint(contact, dir, size, solid);
+      expect(actual).toEqual(expected);
+    }
+  });
 });
+

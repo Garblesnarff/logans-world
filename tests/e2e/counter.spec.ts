@@ -42,7 +42,7 @@ interface DebugFrame {
     finished: boolean;
   } | null;
   clips: [string | undefined, number | undefined][];
-  casting: {
+  casting?: {
     caster: {
       castId: number;
       phase: "windup" | "release" | "recovery";
@@ -420,7 +420,7 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     await page.keyboard.press("KeyB");
     return waitForFrame(
       page,
-      (f) => f.casting !== null && f.casting.counter !== undefined,
+      (f) => f.casting != null && f.casting.counter !== undefined,
       "tree drill with counterattack started",
     );
   }
@@ -611,7 +611,7 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     const after = await waitForFrame(
       page,
       (f) =>
-        f.casting !== null &&
+        f.casting != null &&
         f.casting.caster.age > 40 &&
         f.casting.counter !== undefined,
       "past cancelled release window",
@@ -650,7 +650,7 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
       await page.keyboard.press(shooter === 0 ? "KeyL" : "KeyF");
       const impact = await waitForFrame(
         page,
-        (f) => f.casting !== null && f.casting.impactAge >= 0,
+        (f) => f.casting != null && f.casting.impactAge >= 0,
         "tree spell impact after team hit",
         120_000,
       );
@@ -663,7 +663,7 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
       const next = await waitForFrame(
         page,
         (f) =>
-          f.casting !== null &&
+          f.casting != null &&
           f.casting.caster.castId >= 2 &&
           f.casting.caster.phase === "windup",
         "next cast windup",
@@ -694,7 +694,7 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     const reset = await waitForFrame(
       page,
       (f) =>
-        f.casting !== null &&
+        f.casting != null &&
         f.casting.caster.age < 30 &&
         Math.abs(f.players[0].x + 2) < 0.01,
       "Enter resets drill",

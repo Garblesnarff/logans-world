@@ -243,19 +243,14 @@ export function getSlimeBoundsMm(
 export function classifySlimeHit(
   slimePos: Vec2XZ,
   facing: Vec2XZ,
-  segment: PropStrikeSegment,
   contact: PropContact,
   config: SlimeConfig = slime,
 ): { readonly isRedSide: boolean; readonly angleFromFaceDeg: number } {
-  let dx = segment.startMm.x / 1000 - slimePos.x;
-  let dz = segment.startMm.z / 1000 - slimePos.z;
-  let len = Math.hypot(dx, dz);
-
-  if (len <= GEOMETRY_EPSILON) {
-    dx = contact.worldPointMm.x / 1000 - slimePos.x;
-    dz = contact.worldPointMm.z / 1000 - slimePos.z;
-    len = Math.hypot(dx, dz);
-  }
+  // Use the selected contact. A glancing strike can start behind the slime
+  // but touch its green flank, and duplicate IDs can have different origins.
+  const dx = contact.worldPointMm.x / 1000 - slimePos.x;
+  const dz = contact.worldPointMm.z / 1000 - slimePos.z;
+  const len = Math.hypot(dx, dz);
 
   if (len <= GEOMETRY_EPSILON) {
     return { isRedSide: false, angleFromFaceDeg: 0 };
@@ -559,13 +554,6 @@ export function stepSlime(
       const resolved = resolvePropContacts(segments, [slimeBounds]);
       contacts = resolved.contacts;
 
-      const segmentByAttackId = new Map<string, PropStrikeSegment>();
-      for (const seg of segments) {
-        if (!segmentByAttackId.has(seg.attackId)) {
-          segmentByAttackId.set(seg.attackId, seg);
-        }
-      }
-
       for (const contact of contacts) {
         if (seenHitSet.has(contact.attackId)) {
           continue;
@@ -578,13 +566,9 @@ export function stepSlime(
           continue;
         }
 
-        const seg = segmentByAttackId.get(contact.attackId);
-        if (!seg) continue;
-
         const classification = classifySlimeHit(
           { x, z },
           facing,
-          seg,
           contact,
           config,
         );

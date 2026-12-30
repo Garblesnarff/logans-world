@@ -361,7 +361,6 @@ describe("createSlime, stepSlime, resetSlime, and replaySlime", () => {
       classifySlimeHit(
         { x: idle.x, z: idle.z },
         idle.facing,
-        exactEdgeStrike,
         exactContacts.contacts[0],
       ).isRedSide,
     ).toBe(true);
@@ -675,4 +674,25 @@ describe("createSlime, stepSlime, resetSlime, and replaySlime", () => {
       position: { x: 2, z: -2 },
     });
   });
+});
+
+test("glancing strikes use the side touched, even if the throw starts on the other side", () => {
+  const players: Player[] = [{ slot: 1, x: 0, z: -5.5, dodgeTicks: 0 }];
+  const idle = wakeToIdle(players);
+  for (const [start, end, expected] of [
+    [-3400, -4220, "safeHit"],
+    [-4000, -3450, "redHit"],
+  ] as const) {
+    const strike: PropStrikeSegment = {
+      attackId: "glance",
+      slot: 2,
+      startMm: { x: 2000, y: 500, z: start },
+      endMm: { x: 0, y: 500, z: end },
+    };
+    const miss = { ...strike, startMm: { ...strike.startMm, y: 2000 }, endMm: { ...strike.endMm, y: 2000 } };
+    for (const hits of [[strike], [strike, miss], [miss, strike]]) {
+      const result = stepSlime(idle, players, hits, ROOM_BOUNDS);
+      expect(result.state.phase).toBe(expected);
+    }
+  }
 });

@@ -1,0 +1,21 @@
+{
+ "renderer": "SwiftShader",
+ "size": [
+  640,
+  360
+ ],
+ "ms": {
+  "without": {
+   "median": 119.4,
+   "p95": 160.9
+  },
+  "twoSlimesExplode": {
+   "median": 94.2,
+   "p95": 99.9
+  },
+  "sampleOnly": {
+   "median": 0.8,
+   "p95": 1.4
+  }
+ }
+}

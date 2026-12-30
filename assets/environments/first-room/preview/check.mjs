@@ -13,7 +13,7 @@ import { STEPS, WALK, foot } from "../../blue-entrance/gate.js";
 
 const here = fileURLToPath(new URL("..", import.meta.url)), arg = (n) => { const i = process.argv.indexOf(n); return i < 0 ? null : process.argv[i + 1] ?? true; };
 const pass = (t) => console.log("ok  " + t);
-const PARTS = ["numbers", ...(arg("--python") ? ["rebuild"] : []), "production", "visible", "room"], part = arg("--part");
+const PARTS = ["numbers", ...(arg("--python") ? ["rebuild"] : []), "production", "visible", "room", "join"], part = arg("--part");
 if (!part) {
   const run = (name) => new Promise((done) => {
     const p = spawn(process.execPath, ["--no-warnings", fileURLToPath(import.meta.url), ...process.argv.slice(2), "--part", name]); let text = "";
@@ -73,7 +73,13 @@ pass("floor and road are flat: nothing stands more than 2 cm above y 0");
   for (let t = 1; t <= R.doorTime.open; t++) { const d = R.doorAt("open", t); assert.ok(d.drop >= last.drop && d.sink >= last.sink && d.drop - last.drop < 0.06); last = d; }
   assert.equal(last.drop, L.door.height); assert.equal(last.sink, R.doorAt("open", 999).sink);
   for (let t = 0; t < 300; t++) { const d = R.doorAt("open", t, true); assert.ok(d.drop === 0 && d.sink === 0 && d.shake === 0); }
-  assert.equal(R.crownAt(5, true), null);
+  for (const n of ["foot-", "foot-cracked-"]) for (const k of "abc") assert.ok(facts.meshes[n + k].max[1] <= L.pillar.seat, n + k);
+  for (const k of "abc") { const h = facts.meshes["rubble-" + k].max[1]; assert.ok(h >= 0.6 && h <= 0.8, "rubble " + h); }
+  pass(`a pillar ends at ${L.pillar.seat} m, the underside of its cube: five faces are free. Rubble is ${L.pillar.coverHeight} m high`);
+  for (const age of [-1e9, -5, 0]) { const c = R.collapseAt(age); assert.equal(c.foot.tilt, 0); assert.equal(c.foot.drop, 0); }
+  assert.equal(R.collapseAt(5, true).foot, null); assert.equal(R.collapseAt(R.fall.land).foot, null); assert.equal(R.collapseAt(99).cover.drop, 0);
+  { const d = R.doorAt("hidden", 50); assert.ok(d.glow === 0 && d.ghost === 0 && d.sink === 0); }
+  for (let t = 0; t < 4; t++) assert.ok(new Set(Object.keys(facts.meshes).filter((n) => new RegExp(`^course-${t}`).test(n))).size === 3);
   pass("the door only goes back and down, ends level with the floor, and does not move at all with reduced motion");
 }
 assert.doesNotMatch(readFileSync(here + "first-room.js", "utf8") + readFileSync(here + "room.js", "utf8"), /Date\.now|performance\.now|Math\.random|requestAnimationFrame|setTimeout/);
@@ -111,7 +117,7 @@ createFirstRoom(T, GLTFLoader).then((r) => { const s = new T.Scene(); s.add(r.ro
   pass(`a Vite production build emits ${glb.join(", ")} and the built page draws the room (${done} triangles)`);
 }
 
-if (!["visible", "room", "bench"].includes(part)) process.exit(0);
+if (!["visible", "room", "join", "bench"].includes(part)) process.exit(0);
 // --- In the browser ----------------------------------------------------------------------------
 const b = await open();
 await b.page.evaluate(async () => { window.stage = await lib.createStage(renderer); });
@@ -192,6 +198,30 @@ if (part === "room") {
   assert.deepEqual(out.read.pillars.map((p) => p.state), ["intact", "damaged", "collapsed", "intact"]);
   pass(`states change in any order, ${out.chips} chips fly and clear, the same tick gives the same picture, and the room goes back to its first picture`);
 }
+{ // the door is wall until reveal() or a state shows it, and the ore is the brightest thing
+  const out = await b.page.evaluate(() => {
+    const { room } = stage, r = {}, frame = room.root.getObjectByName("DoorFrame"), gl = renderer.getContext(), { T } = lib;
+    room.door("hidden"); room.reveal(0); for (let i = 0; i < 4; i++) room.pillar(i, "intact"); stage.reset([{ x: -4, z: -4 }, { x: 4, z: -4 }]); stage.tick = 300;
+    const a = window.shot({ mode: "low" }); r.hidden = !frame.visible; stage.tick = 301; stage.draw({ mode: "low" }); r.still = !frame.visible;
+    room.reveal(0.5); stage.tick = 300; r.changed = window.shot({ mode: "low" }) !== a && frame.visible; room.reveal(0); r.back = window.shot({ mode: "low" }) === a;
+    const size = [1280, 720], px = new Uint8Array(size[0] * size[1] * 4), p = new T.Vector3(), L = lib.R.layout, lin = (v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+    renderer.setSize(...size, false);
+    for (const mode of ["low", "high"]) {
+      stage.reset([{ x: -0.6, z: -3 }, { x: 0.6, z: -3 }]); stage.actors.forEach((x) => (x.g.visible = false)); stage.draw({ mode }); gl.readPixels(0, 0, ...size, gl.RGBA, gl.UNSIGNED_BYTE, px); stage.actors.forEach((x) => (x.g.visible = true));
+      const top = (points, half) => { const list = []; for (const at of points) { p.set(...at).project(stage.camera); const cx = Math.round((p.x + 1) / 2 * size[0]), cy = Math.round((p.y + 1) / 2 * size[1]); for (let y = cy - half; y < cy + half; y++) for (let x = cx - half; x < cx + half; x++) if (x >= 0 && y >= 0 && x < size[0] && y < size[1]) { const i = (y * size[0] + x) * 4; list.push(0.2126 * lin(px[i]) + 0.7152 * lin(px[i + 1]) + 0.0722 * lin(px[i + 2])); } } list.sort((m, n) => n - m); const k = list.slice(0, 150); return +(k.reduce((m, n) => m + n, 0) / k.length).toFixed(2); };
+      r[mode] = { ore: top([[-1, 1.3, -9.8]], 50), lamps: top(L.lanterns.map(([x, y, z, , s]) => [x, y + 0.29 * s, z]), 16), door: top([[1.5, 1, -9.95], [2, 1.8, -9.95]], 26), moon: top([[-0.5, 0, -1]], 30), road: top([[1.3, 0, -5]], 30) };
+    }
+    return r;
+  });
+  assert.ok(out.hidden && out.still && out.changed && out.back, JSON.stringify(out));
+  pass("the hidden door has no light and no frame at any tick. reveal() shows it and takes it back");
+  for (const mode of ["low", "high"]) { console.log("    brightest 150 pixels, " + mode, JSON.stringify(out[mode])); for (const k of ["lamps", "door", "moon", "road"]) assert.ok(out[mode][k] > 0 && out[mode].ore > 1.3 * out[mode][k], mode + " " + k); }
+  pass("the ore is the brightest thing in both cameras: at least 1.3 times the lamps, the door, the moon and the road");
+}
+{ // switches
+  const out = await b.page.evaluate(() => { const { room } = stage, cave = room.root.getObjectByName("Cave"), r = {}; room.ambience({ lights: 0, cave: 0 }); r.off = room.lights.every((l) => !l.visible && l.intensity === 0) && !cave.visible; room.ambience({ cave: 0.5 }); r.half = cave.visible && cave.material.opacity === 0.5 && !room.lights[0].visible; room.ambience({ lights: 1, cave: 1 }); r.on = room.lights.every((l) => l.visible && l.intensity > 0); try { room.ambience({ lights: 2 }); r.bad = true; } catch (e) { r.bad = !(e instanceof RangeError); } return r; });
+  assert.ok(out.off && out.half && out.on && !out.bad, JSON.stringify(out)); pass("lights and cave switch off, blend and come back");
+}
 { // cost
   const cost = await b.page.evaluate(() => { const o = {}; renderer.setSize(640, 360, false); for (const mode of ["low", "high"]) { stage.tick = 10; stage.reset(); stage.draw({ mode }); o[mode] = stage.draw({ mode }); stage.room.door("open", { tick: -60 }); o[mode + ", shadow redraw"] = stage.draw({ mode }); stage.room.door("hidden"); stage.draw({ mode }); } return o; });
   for (const [k, c] of Object.entries(cost)) console.log("    " + k, JSON.stringify(c));
@@ -209,6 +239,21 @@ if (part === "room") {
   assert.equal(out[0][2], 0);
   pass("five builds and teardowns leave no geometry behind, and the texture count does not grow");
 }
+}
+if (part === "join") { // the entrance gives up its place, and nothing of it stands in the room
+  const out = await b.page.evaluate(async (path) => {
+    stage.dispose(); const { T, R } = lib, j = await (await import(path)).createJoin(renderer), at = R.layout.join.position, v = new T.Vector3(), m = new T.Matrix4(), k = new T.Matrix4(), r = {};
+    j.draw([0, 1, 1], [0, -3, -14], [{ x: 0, z: -11 }, { x: 0.5, z: -14 }]);
+    const inside = () => { const hit = {}; j.env.root.updateMatrixWorld(true); for (const n of j.env.root.children) {
+      if (!n.isMesh || !n.visible || /^(sky|mist|lamp-light|drift-flake)$/.test(n.name) || n.material.isShaderMaterial) continue;
+      const g = n.geometry, p = g.attributes.position, ix = g.index, count = ix ? ix.count : p.count;
+      for (let c = 0; c < (n.isInstancedMesh ? n.count : 1); c++) { m.copy(n.matrixWorld); if (n.isInstancedMesh) { n.getMatrixAt(c, k); m.multiply(k); }
+        for (let i = 0; i < count; i++) { v.fromBufferAttribute(p, ix ? ix.getX(i) : i).applyMatrix4(m); const x = v.x - at[0], y = v.y - at[1], z = v.z - at[2]; if (z < -0.05 && y > -0.03 && y < 6 && R.wallDistance(x, z) > 0.05) hit[n.name] = (hit[n.name] ?? 0) + 1; } } } return hit; };
+    r.cleared = inside(); j.restore(); r.before = inside(); return r;
+  }, "/@fs" + repo + "/assets/environments/first-room/preview/join.js");
+  console.log("    points of the entrance inside the room without clearEntrance", JSON.stringify(out.before));
+  assert.deepEqual(out.cleared, {}); assert.ok(Object.keys(out.before).length > 0);
+  pass("clearEntrance leaves 0 points of the blue entrance inside the room, apart from petals that drift in the air, and can be undone");
 }
 assert.deepEqual(b.problems, []);
 if (part === "room") pass("no console error, warning or failed request");

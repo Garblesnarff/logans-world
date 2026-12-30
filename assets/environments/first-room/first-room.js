@@ -4,14 +4,17 @@
 //   scene.add(room.root);                       // lights and dark are inside root
 //   room.coreMatrix(0, cube.matrix);            // your voxel cubes: pillar 0 to 3. seamMatrix(0 or 1) for the ore
 //   room.pillar(0, "collapsed", { tick });      // the caller decides when. The kit holds no damage state
+//   room.reveal(0.5);                           // how much of the door shows. 0 is plain wall
 //   room.door("open", { tick });
+//   room.ambience({ lights: 0.5, cave: 1 });     // blend from the light outside
 //   room.sample(tick); room.view(camera, heroes);   // once per drawn frame
 //   room.dispose();
 //
 // It never reads a clock. The same calls and the same tick give the same picture.
 import { chipAt, chips, planBurst } from "../../props/waystone/waystone.js";
-import { crownAt, doorAt, fall, layout, plan } from "./room.js";
+import { collapseAt, doorAt, fall, layout, plan } from "./room.js";
 export * from "./room.js";
+export { clearEntrance } from "./join.js";
 
 const STATES = layout.pillar.states, DOORS = layout.door.states, KINDS = "abc";
 const BAYER = `
@@ -26,7 +29,7 @@ vec4 frMoon(vec2 p){ float r = length(p);
   return vec4(1., .93, .68, 1.); }`;
 
 export async function createFirstRoom(T, GLTFLoader, options = {}) {
-  const { seed = 1, reducedMotion = false, detail = "full", stairs = true } = options, low = detail === "low";
+  const { seed = 1, reducedMotion = false, detail = "full", stairs = true, lights = 1, cave: shell = 1 } = options, low = detail === "low";
   // A literal address: a bundler only emits a file when it can read its name here.
   const file = await new GLTFLoader().loadAsync(new URL("./first-room.glb", import.meta.url).href);
   const source = {}, owned = new Set(), own = (x) => (owned.add(x), x);
@@ -39,7 +42,7 @@ export async function createFirstRoom(T, GLTFLoader, options = {}) {
   });
   const u = {
     uTime: { value: 0 }, uHero: { value: [new T.Vector3(0, -99, 0), new T.Vector3(0, -99, 0)] },
-    uGlint: { value: 1 }, uMove: { value: reducedMotion ? 0 : 1 }, uFound: { value: 0 }, uHint: { value: 0 }, uHome: { value: new T.Matrix4() }, uGhost: { value: 0 },
+    uGlint: { value: 1 }, uMove: { value: reducedMotion ? 0 : 1 }, uFound: { value: 0 }, uHint: { value: 0 }, uHome: { value: new T.Matrix4() }, uGhost: { value: 0 }, uCave: { value: 1 },
   };
 
   /** Lambert stone with four additions: a dithered window in front of a hero, gold that glints, the picture of the moon on the landing, and dark with distance. */
@@ -56,7 +59,7 @@ vAt = (modelMatrix * vec4(transformed, 1.)).xyz;
 #endif
 vIn = (uHome * vec4(vAt, 1.)).xyz;`);
       s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>
-uniform float uTime, uGlint, uMove, uFound, uHint, uGhost; uniform vec3 uHero[2]; varying vec3 vAt, vIn; varying float vGlow;${BAYER}${MOON}`)
+uniform float uTime, uGlint, uMove, uFound, uHint, uGhost, uCave; uniform vec3 uHero[2]; varying vec3 vAt, vIn; varying float vGlow;${BAYER}${MOON}`)
         .replace("#include <color_fragment>", `#include <color_fragment>
 ${door ? "if (uGhost > frBayer(gl_FragCoord.xy)) discard;" : ""}
 for (int i = 0; i < 2; i++) { // stone between the eye and a hero opens in a dithered window
@@ -66,17 +69,17 @@ for (int i = 0; i < 2; i++) { // stone between the eye and a hero opens in a dit
     if ((1. - smoothstep(.95, 1.35, r)) * 1.02 > frBayer(gl_FragCoord.xy)) discard; } }`)
         .replace("#include <opaque_fragment>", `
 { vec2 l = floor((vIn.xz - vec2(${layout.door.x.toFixed(2)}, ${(layout.door.z + 0.05).toFixed(2)})) * 16.) / 16.; float k = length(l * vec2(.8, 1.)); // light from the gap of the door lies on the floor
-  if (vIn.y < .06) outgoingLight += (diffuseColor.rgb + .05) * vec3(1., .56, .14) * uHint * 1.6 * floor(6. * max(0., 1. - k / 1.5) + frBayer(gl_FragCoord.xy)) / 6.; }
+  if (vIn.y < .06) outgoingLight += (diffuseColor.rgb + .05) * vec3(.40, .80, 1.) * uHint * 1.6 * floor(6. * max(0., 1. - k / 1.5) + frBayer(gl_FragCoord.xy)) / 6.; }
 { vec2 p = floor(vec2(vIn.x + .12, -(vIn.z + 1.2)) * 17.); vec4 moon = frMoon(p); // the moon shines down the stairs
-  if (vIn.y < .06 && vIn.y > -.05) outgoingLight = mix(outgoingLight * mix(.5, 1., smoothstep(16., 27., length(p))), moon.rgb * (.45 + .55 * diffuseColor.g), moon.a * .82); }
-${door ? "outgoingLight = mix(outgoingLight, vec3(1., .56, .10) * (.85 + .15 * sin(uTime * 3.) * uMove), step(.97, vGlow) * max(uFound, vGlow < .995 ? uHint : uHint * .3));"
+  if (vIn.y < .06 && vIn.y > -.05) outgoingLight = mix(outgoingLight * mix(.5, 1., smoothstep(16., 27., length(p))), moon.rgb * vec3(.62, .68, .86) * (.45 + .55 * diffuseColor.g), moon.a * .82); }
+${door ? "outgoingLight = mix(outgoingLight, vec3(.55, .88, 1.) * (.85 + .15 * sin(uTime * 3.) * uMove), step(.97, vGlow) * uFound);"
     : `if (vGlow > .9) { // each nugget flashes in its turn
   vec3 c = floor(vIn * 7.); float h = fract(sin(dot(c, vec3(12.7, 78.2, 37.7))) * 4375.5), w = pow(max(0., sin(uTime * 1.7 * uMove + h * 6.28)), 14.);
   outgoingLight = outgoingLight * mix(.75, 1.15, uGlint) + uGlint * (vec3(.42, .24, .03) + vec3(1., .85, .5) * w * 1.1); }`}
 #include <opaque_fragment>`)
         .replace("#include <fog_fragment>", `{ // blue dark that grows below, behind and above the light
   float k = 1. - exp(-pow(max(0., distance(vIn, vec3(0., 1., -5.)) - 5.) * .125, 1.7));
-  k = floor(k * 12. + frBayer(gl_FragCoord.xy)) / 12.; gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(.010, .022, .075), min(.94, k)); }`);
+  k = floor(k * 12. + frBayer(gl_FragCoord.xy)) / 12.; gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(.010, .022, .075), min(.94, k) * uCave); }`);
     };
     material.customProgramCacheKey = () => "first-room-" + door;
     return material;
@@ -106,22 +109,24 @@ ${door ? "outgoingLight = mix(outgoingLight, vec3(1., .56, .10) * (.85 + .15 * s
   }
   const items = plan(seed, stairs), kinds = layout.pillars.map((p, i) => KINDS[(i + (seed >>> 0)) % 3]), quarter = (i) => (((seed >>> 0) * 7 + i * 5) % 4) * Math.PI / 2;
   const feet = layout.pillars.map((p, i) => ({ mesh: "foot-" + kinds[i], x: p.x, y: 0, z: p.z, yaw: quarter(i), tone: 1.08 }));
-  const crowns = layout.pillars.map((p, i) => ({ mesh: "crown-" + kinds[i], x: p.x, y: layout.pillar.crownBase, z: p.z, yaw: 0, tone: 1 }));
+  const covers = layout.pillars.map((p, i) => ({ mesh: "rubble-" + kinds[i], x: p.x, y: 0, z: p.z, yaw: Math.sin(i * 2.7 + 1) * 0.35, tone: 1 })); // rubble lies across the way of the players
   const lit = items.filter((i) => /^tuft/.test(i.mesh)), solid = items.filter((i) => !lit.includes(i));
-  const body = batch([...solid, ...feet, ...crowns], [..."abc"].flatMap((k) => ["foot-cracked-" + k, "crown-cracked-" + k, "rubble-" + k]), kit, "RoomStone");
+  const body = batch([...solid, ...feet, ...covers], [..."abc"].map((k) => "foot-cracked-" + k), kit, "RoomStone");
   body.mesh.castShadow = body.mesh.receiveShadow = true;
   const snails = solid.filter((i) => i.mesh === "snail"), shells = snails.map((s) => ({ ...s, mesh: "shell" }));
   const glows = batch([...lit, ...shells], [], glow, "RoomGlow");
 
   const door = new T.Mesh(source.door, slab);
   door.name = "SecretDoor"; door.castShadow = door.receiveShadow = true;
+  const frame = new T.Mesh(source["door-frame"], own(new T.MeshBasicMaterial({ color: 0xc4eeff, transparent: true, opacity: 0 })));
+  frame.name = "DoorFrame"; frame.visible = false;
   const dark = new T.Mesh(own(new T.BoxGeometry(2.04, 2.6, 3).translate(0, 1.24, -2.12)), own(new T.MeshBasicMaterial({ color: 0x050a1c, side: T.BackSide, fog: false })));
   dark.position.set(layout.door.x, 0, layout.door.z);
   dark.name = "Dark";
   dark.visible = false;
-  const cave = new T.Mesh(own(new T.SphereGeometry(60, 16, 10)), own(new T.MeshBasicMaterial({ color: 0x050a1c, side: T.BackSide, depthWrite: false, fog: false })));
+  const cave = new T.Mesh(own(new T.SphereGeometry(60, 16, 10)), own(new T.MeshBasicMaterial({ color: 0x050a1c, side: T.BackSide, depthWrite: false, fog: false, transparent: true })));
   cave.name = "Cave"; cave.renderOrder = -1; cave.frustumCulled = false;
-  root.add(door, dark, cave);
+  root.add(door, frame, dark, cave);
 
   // The night at the top of the stairs. The game cameras look the other way: they see its light on the landing.
   if (stairs) {
@@ -142,7 +147,7 @@ void main(){ vec2 g = floor(vP * 11.); float r = length(vP * vec2(.8, 1.)); if (
     root.add(night);
   }
 
-  // The pool under the breaking wave, with a drop that falls from the lip.
+  // The pool under the wall, with a drop that falls from its edge.
   const P = layout.pool;
   const pool = new T.Mesh(own(new T.CircleGeometry(P.r, 28).rotateX(-Math.PI / 2)), own(new T.ShaderMaterial({
     uniforms: { ...u, uDrop: { value: 0 } }, vertexShader: "varying vec2 vP; void main(){ vP = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }",
@@ -195,12 +200,21 @@ void main(){ vec3 p = position; float t = uTime * uMove; p.y = mod(p.y + t * (.0
   moon.shadow.normalBias = 0.05;
   moon.shadow.autoUpdate = false;
   moon.shadow.needsUpdate = true;
-  const lamps = [[0, 2.2, -2.2, 3.5, 6], [3.9, 2.0, -7.7, 9, 6.5], [-1.9, 2.4, -8.6, 9, 6], [P.x + 0.3, 0.7, P.z, 5, 4.5, 0x35d6dc]].slice(0, low ? 3 : 4)
-    .map(([x, y, z, power, reach, tint = 0xffa347]) => { const l = new T.PointLight(tint, power, reach, 1.4); l.position.set(x, y, z); return l; });
+  const lamps = [[0, 2.2, -2.2, 3.5, 6], [3.9, 2.0, -7.7, 8, 6.5], [-1.0, 1.9, -8.7, 9, 6, 0xffc98a], [P.x + 0.3, 0.7, P.z, 5, 4.5, 0x35d6dc]].slice(0, low ? 3 : 4)
+    .map(([x, y, z, power, reach, tint = 0xff8a62]) => { const l = new T.PointLight(tint, power, reach, 1.4); l.position.set(x, y, z); return l; });
   for (const l of [moon, shade, ...lamps]) l.layers.enable(1); // the game draws the heroes on layer 1
   root.add(moon, moon.target, shade, ...lamps);
+  const full = [moon, shade, ...lamps].map((l) => [l, l.intensity]), mood = {};
+  /** 0 is off, 1 is the room as it was painted. A light at 0 leaves the scene, so three.js builds its shaders again when it comes back. */
+  function ambience({ lights = mood.lights, cave: c = mood.cave }) {
+    for (const [n, x] of [["lights", lights], ["cave", c]]) if (!(x >= 0 && x <= 1)) throw new RangeError(n + " must be 0 to 1");
+    Object.assign(mood, { lights: +lights, cave: +c });
+    for (const [l, power] of full) { l.intensity = power * lights; l.visible = lights > 0; }
+    cave.visible = c > 0; cave.material.opacity = u.uCave.value = +c;
+  }
+  ambience({ lights, cave: shell });
 
-  const state = { pillars: layout.pillars.map(() => ({ state: "intact", since: -1e9 })), door: { state: "hidden", since: -1e9 }, seam: true }, live = [];
+  const state = { pillars: layout.pillars.map(() => ({ state: "intact", since: -1e9 })), door: { state: "hidden", since: -1e9 }, seam: true, reveal: 0 }, live = [];
   const pale = [new T.Color(0x6d7590), new T.Color(0xe9e4da)], teal = [new T.Color(0x3f7f8f), new T.Color(0x8fe6d4)], gold = [new T.Color(0xc07a1e), new T.Color(0xffe08a)];
   let disposed = false, now = 0;
   const pillar = (i) => { if (!state.pillars[i]) throw new RangeError("Unknown pillar " + i); return state.pillars[i]; };
@@ -211,16 +225,17 @@ void main(){ vec3 p = position; float t = uTime * uMove; p.y = mod(p.y + t * (.0
   }
   /** Puts the pieces of one pillar where they belong at a tick. */
   function pose(i, tick) {
-    const p = state.pillars[i], k = kinds[i], spot = layout.pillars[i], down = p.state === "collapsed" ? crownAt(tick - p.since, reducedMotion) : null;
-    const fallen = p.state === "collapsed" && !down, foot = fallen ? "rubble-" : p.state === "intact" ? "foot-" : "foot-cracked-";
-    body.mesh.setGeometryIdAt(feet[i].id, body.ids[foot + k]);
-    body.mesh.setGeometryIdAt(crowns[i].id, body.ids[(p.state === "intact" ? "crown-" : "crown-cracked-") + k]);
-    body.mesh.setVisibleAt(crowns[i].id, !fallen);
-    body.mesh.setMatrixAt(feet[i].id, place(spot.x, 0, spot.z, fallen ? Math.sin(i * 2.7 + 1) * 0.35 : feet[i].yaw)); // rubble lies across the way of the players
-    body.mesh.setMatrixAt(crowns[i].id, place(spot.x, layout.pillar.crownBase - (down?.drop ?? 0), spot.z, 0, 1, down?.tilt ?? 0));
-    p.moving = !!down;
+    const p = state.pillars[i], k = kinds[i], spot = layout.pillars[i], down = p.state === "collapsed" ? collapseAt(tick - p.since, reducedMotion) : null, foot = down ? down.foot : { drop: 0, tilt: 0 };
+    body.mesh.setGeometryIdAt(feet[i].id, body.ids[(p.state === "intact" ? "foot-" : "foot-cracked-") + k]);
+    body.mesh.setVisibleAt(feet[i].id, !!foot);
+    body.mesh.setVisibleAt(covers[i].id, !!down);
+    if (foot) body.mesh.setMatrixAt(feet[i].id, place(spot.x, -foot.drop, spot.z, feet[i].yaw, 1, foot.tilt));
+    if (down) body.mesh.setMatrixAt(covers[i].id, place(spot.x, -down.cover.drop, spot.z, covers[i].yaw));
+    p.moving = !!down?.foot;
     moon.shadow.needsUpdate = true;
   }
+
+  state.pillars.forEach((p, i) => pose(i, 0));
 
   return {
     root, layout,
@@ -230,7 +245,7 @@ void main(){ vec3 p = position; float t = uTime * uMove; p.y = mod(p.y + t * (.0
     coreMatrix(i, target = new T.Matrix4()) { pillar(i); return target.makeTranslation(...layout.pillars[i].core); },
     /** The two cubes of the ore: 0 is left, 1 is right. */
     seamMatrix(i, target = new T.Matrix4()) { const c = layout.seam.cores[i]; if (!c) throw new RangeError("Unknown ore cube " + i); return target.makeTranslation(...c); },
-    /** "intact" | "damaged" | "collapsed". Any order, any number of times. With a tick the head of the pillar falls. Without it the change is at once. */
+    /** "intact" | "damaged" | "collapsed". Any order, any number of times. With a tick the foot sinks and the broken shaft rises as low cover. Without it the change is at once. */
     pillar(i, to, { tick } = {}) {
       const p = pillar(i);
       if (!STATES.includes(to)) throw new RangeError("Unknown pillar state " + to);
@@ -248,6 +263,12 @@ void main(){ vec3 p = position; float t = uTime * uMove; p.y = mod(p.y + t * (.0
       if (!DOORS.includes(to)) throw new RangeError("Unknown door state " + to);
       state.door = { state: to, since: tick ?? -1e9 };
     },
+    /** How much of the door shows: 0 is plain wall, 1 is a frame of pale light and a lit curl. It adds to the light of "found" and "open". */
+    reveal(amount) {
+      if (!(amount >= 0 && amount <= 1)) throw new RangeError("reveal must be 0 to 1");
+      state.reveal = +amount;
+    },
+    ambience,
     /** The ore glints until you say that it is empty. */
     glint(on) { state.seam = !!on; },
     /** Chips from a hit. on is a pillar 0 to 3, or "ore-0" or "ore-1". pointMm is the hit on the cube in its own 0 to 511 millimetres. */
@@ -257,7 +278,7 @@ void main(){ vec3 p = position; float t = uTime * uMove; p.y = mod(p.y + t * (.0
       const point = pointMm && { x: pointMm.x / 1000 - 0.256, y: pointMm.y / 1000 - 0.256 + at[1], z: pointMm.z / 1000 - 0.256 };
       throwChips(at[0], at[2], tick, seed, ore ? gold : point ? teal : pale, point ?? (ore ? { x: 0, y: at[1], z: 0.27 } : null));
     },
-    read() { return { seed, pillars: state.pillars.map((p, i) => ({ state: p.state, variant: kinds[i] })), door: state.door.state, glint: state.seam }; },
+    read() { return { seed, pillars: state.pillars.map((p, i) => ({ state: p.state, variant: kinds[i] })), door: state.door.state, reveal: state.reveal, glint: state.seam, ...mood }; },
     /** Shows the room at a simulation tick. A paused game sends the same tick again. */
     sample(tick) {
       now = tick;
@@ -267,14 +288,16 @@ void main(){ vec3 p = position; float t = uTime * uMove; p.y = mod(p.y + t * (.0
       u.uGlint.value = state.seam ? 1 : 0;
       state.pillars.forEach((p, i) => { if (p.moving || p.state === "collapsed" && tick - p.since <= fall.land) pose(i, tick); });
       const age = tick - state.door.since, d = doorAt(state.door.state, age, reducedMotion);
-      u.uFound.value = d.glow; u.uHint.value = state.door.state === "open" ? 0.25 : reducedMotion ? 0.6 : 0.3 + 0.55 * (0.5 - 0.5 * Math.cos(tick * Math.PI / 105)) ** 2; u.uGhost.value = d.ghost;
+      const glow = Math.max(d.glow, state.reveal);
+      u.uFound.value = glow; u.uHint.value = state.door.state === "open" ? 0.25 : glow * 0.5; u.uGhost.value = d.ghost;
+      frame.visible = glow > 0; frame.material.opacity = glow; frame.position.set(layout.door.x, 0, layout.door.z);
       if (door.position.y !== -d.drop) moon.shadow.needsUpdate = true;
       door.position.set(layout.door.x + d.shake, -d.drop, layout.door.z - d.sink);
       door.visible = d.ghost < 1;
       dark.visible = state.door.state === "open";
       const beat = 150, f = tick % beat; // one drop in 2.5 seconds
       drop.visible = !reducedMotion && f < 46;
-      drop.position.set(P.x, 5.1 - 4.9 * 1.75 * (f / 60) ** 2, P.z);
+      drop.position.set(P.x, 3.1 - 4.9 * 1.055 * (f / 60) ** 2, P.z);
       pool.material.uniforms.uDrop.value = f < 46 ? 9 : (f - 46) / 60;
       let n = 0;
       for (let i = live.length; i--;) if (tick - live[i].tick >= (reducedMotion ? chips.still : chips.end)) live.splice(i, 1);

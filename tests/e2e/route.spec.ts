@@ -28,12 +28,13 @@ interface DebugFrame {
     ready: boolean;
     gate: "dormant" | "awakening" | "opening" | "open" | "closing";
     night: number;
-    zone: "meadow" | "road" | "terrace" | "stairs" | "landing";
+    zone: "meadow" | "road" | "terrace" | "stairs" | "landing" | "room";
     depth: number;
     progress: number;
     heights: number[];
     stop: boolean;
   };
+  room: { ready: boolean };
 }
 /** What the page itself saw on every drawn frame. */
 interface Log {
@@ -137,7 +138,11 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     page.on("requestfailed", (r) => seen.push(`requestfailed: ${r.url()}`));
     await page.setViewportSize({ width: 1120, height: 630 });
     await page.goto(`${baseUrl}/?debug=1`);
-    return until(page, "the route to load", (f) => f.route.ready);
+    return until(
+      page,
+      "the route and the first room to load",
+      (f) => f.route.ready && f.room.ready,
+    );
   }
 
   async function until(
@@ -315,23 +320,23 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
         if (z === -34.3) await shot(page, info, `${mode}-stairs`);
       }
       await drive(page, both(-43.3));
-      // Keep walking: the landing ends in a safe stop.
+      // Keep walking: the floor of the room goes on, as low as the landing was.
       await page.keyboard.down("KeyW");
       await page.keyboard.down("ArrowUp");
-      const bottom = await ticks(page, 40);
+      const bottom = await ticks(page, 20);
       await page.keyboard.up("KeyW");
       await page.keyboard.up("ArrowUp");
-      expect(bottom.route.zone).toBe("landing");
-      expect(bottom.route.stop).toBe(true);
+      expect(bottom.route.zone).toBe("room");
+      expect(bottom.route.stop).toBe(false);
       expectFollowed(bottom);
-      await expect(page.locator("#below")).toBeVisible();
+      await expect(page.locator("#below")).toBeHidden();
       for (const [i, p] of bottom.players.entries()) {
-        expect(p.z).toBeCloseTo(-43.6, 6);
+        expect(p.z).toBeLessThan(-43.6);
         expect(bottom.route.heights[i]).toBeCloseTo(1.5 - 3.78, 6);
       }
       await shot(page, info, `${mode}-bottom`);
       const seen = await expectFramed(page);
-      expect(seen.zones).toEqual(["meadow", "road", "terrace", "stairs", "landing"]);
+      expect(seen.zones).toEqual(["meadow", "road", "terrace", "stairs", "room"]);
 
       await page.keyboard.press("Enter");
       const home = await until(page, "the reset", (f) => f.route.zone === "meadow");
@@ -366,7 +371,7 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
       (f) => f.players[0].z < MOUTH_Z + 0.01,
     );
     expect(waiting.route.gate).not.toBe("open");
-    await until(page, "player 1 on the landing", (f) => f.route.zone === "landing");
+    await until(page, "player 1 in the room", (f) => f.route.zone === "room");
     await page.keyboard.up("KeyW");
     // Player 2 never left the meadow. Both are still in the picture.
     const split = await ticks(page, 10);

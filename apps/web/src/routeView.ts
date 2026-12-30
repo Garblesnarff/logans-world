@@ -317,7 +317,6 @@ export function routeView(
       lens.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
       lens.matrixWorld.multiplyMatrices(inverse, camera.matrixWorld);
       lens.matrixWorld.decompose(lens.position, lens.quaternion, size);
-      setMood(dark, room.near);
       // The dark of the room hides everything of the entrance but the stairs.
       seen.setFromProjectionMatrix(
         clip.multiplyMatrices(
@@ -329,8 +328,10 @@ export function routeView(
       if (stairs) {
         kit.apply(gate.pose, seconds);
         kit.view(lens, heroes.map(local));
-        renderer.render(scene, lens);
-      } else renderer.clear();
+      }
+      setMood(dark, room.near); // over the light and the fog that view() sets
+      if (stairs) renderer.render(scene, lens);
+      else renderer.clear();
       seen.setFromProjectionMatrix(
         clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
       );

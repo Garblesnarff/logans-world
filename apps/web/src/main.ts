@@ -511,6 +511,7 @@ function draw(t: number) {
         holders: hasPickaxe() ? state.players.map((p) => p.slot) : [],
         takenBy: game?.duel.fight.reward?.takenBy ?? null,
         swings: room.state.swings,
+        looks,
         flights: room.shots.map((s) => !!s.flight),
         look: chamber?.read() ?? null,
         held: chamber?.held() ?? [],

@@ -187,14 +187,16 @@ export function roomView(
     get activeChips() {
       return (room?.activeChips ?? 0) + (picks?.active ?? 0);
     },
-    read: () => room?.read() ?? null,
+    /** What the picture shows now, to prove that a reset gives it back. */
+    read: () =>
+      room && { ...room.read(), cubes: cubes.map(({ mesh }) => mesh.visible) },
     /** The pickaxe in each hand is drawn now. */
     held: () => hands.map((h) => !!h && (h.pickaxe as T.Object3D).visible),
     /** The room itself. near: 0 at the top of the stairs, 1 on the floor of the room. */
     draw(lens: T.PerspectiveCamera, heroes: T.Vector3[], tick: number, near: number) {
       if (!room) return;
       // A light at 0 leaves the scene and every shader is built again.
-      room.ambience({ lights: Math.max(0.2, near), cave: near });
+      room.ambience({ lights: 0.5 + near / 2, cave: near });
       room.sample(tick);
       room.view(lens, heroes);
       renderer.render(scene, lens);

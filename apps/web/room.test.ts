@@ -252,6 +252,23 @@ describe("mining in the room", () => {
     }
     expect(s.room.state.covers.map((c) => c.propId)).toEqual(["pillar-1"]);
     expect(s.room.state.partyGold).toBe(0);
+    // A throw never aims at a cube that is already broken.
+    const brokenTarget = s.room.shots[0].target;
+    s.step({ shoot: true });
+    expect(s.room.shots[0].target).not.toBe(brokenTarget);
+  });
+
+  test("a hero who slides along the side of the ore wall does not jump to its front", () => {
+    const seam = layout.seam,
+      west = seam.x - seam.size[0] / 2,
+      south = seam.z + seam.stop;
+    // Float drift can leave the hero a hair inside the side of the wall.
+    for (const drift of [5e-15, 1e-12, -5e-15, 0]) {
+      const from = { x: west + drift, z: south - 0.3 },
+        to = walk(from, { x: from.x + 0.09, z: from.z - 0.02 });
+      expect(Math.abs(to.z - (from.z - 0.02))).toBeLessThan(0.05);
+      expect(to.x).toBeLessThanOrEqual(west + 1e-6);
+    }
   });
 
   test("one body does one thing: no throw in a swing and no swing in a throw", () => {

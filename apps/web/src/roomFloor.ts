@@ -35,8 +35,9 @@ export function walk(from: Point, to: Point): Point {
     let moved = 0;
     if (inOre()) {
       const wasZ = z;
-      if (from.z < ore.south && from.x <= ore.west) x = ore.west;
-      else if (from.z < ore.south && from.x >= ore.east) x = ore.east;
+      // A hair of float drift past a side still counts as beside the wall.
+      if (from.z < ore.south && from.x <= ore.west + 1e-6) x = ore.west;
+      else if (from.z < ore.south && from.x >= ore.east - 1e-6) x = ore.east;
       else z = ore.south;
       moved += z - wasZ;
     }

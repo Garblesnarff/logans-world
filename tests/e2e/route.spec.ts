@@ -276,6 +276,12 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
         stop: false,
       });
       await view(page, mode);
+      // The camera goes down with them: heads keep their place on the screen.
+      const place = (await frame(page)).heads[0][1];
+      const expectFollowed = (f: DebugFrame) => {
+        for (const head of f.heads)
+          expect(Math.abs(head[1] - place)).toBeLessThan(0.15);
+      };
       await record(page);
       await shot(page, info, `${mode}-meadow`);
       const upper = await toRoad(page);
@@ -291,7 +297,9 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
 
       let last = threshold.route.heights;
       for (const z of [-31, -34.3, -38]) {
-        const { route } = await drive(page, both(z));
+        const stairs = await drive(page, both(z));
+        const { route } = stairs;
+        expectFollowed(stairs);
         expect(route.zone).toBe("stairs");
         route.heights.forEach((h, i) => expect(h).toBeLessThan(last[i] - 0.5));
         last = route.heights;
@@ -306,6 +314,7 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
       await page.keyboard.up("ArrowUp");
       expect(bottom.route.zone).toBe("landing");
       expect(bottom.route.stop).toBe(true);
+      expectFollowed(bottom);
       await expect(page.locator("#below")).toBeVisible();
       for (const [i, p] of bottom.players.entries()) {
         expect(p.z).toBeCloseTo(-43.6, 6);

@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "rearConeDegrees": 120,
+  "minPartnerRangeMetres": 1.25,
+  "maxPartnerRangeMetres": 7,
+  "maxShooterRangeMetres": 12,
+  "shotReleaseTicks": 12,
+  "shotCooldownTicks": 30,
+  "windowTicks": 90
+}

@@ -4,7 +4,7 @@ What the returning tree does when a player's shot misses it, glances off it, or 
 
 ![Partner hit, low lock](previews/hit.webp)
 
-**[Video of every case](previews/reaction.mp4)** (15 s, real speed): the game today, miss, glance, partner hit in low, high and rear views, and the same with swapped roles.
+**[Moving preview of every case](previews/reaction.webp)** (15 s, real speed): the game today, miss, glance, partner hit in low, high and rear views, and the same with swapped roles.
 
 ![Miss, glancing shot and partner hit in low, high and rear views](previews/compare.webp)
 

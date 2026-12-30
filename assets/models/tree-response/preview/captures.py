@@ -1,4 +1,4 @@
-"""Builds the evidence in previews/.   python preview/captures.py FRAMES_DIR [--reuse]     (needs pillow, node and ffmpeg)"""
+"""Builds the evidence in previews/.   python preview/captures.py FRAMES_DIR [--reuse]     (needs pillow and node)"""
 import subprocess
 import sys
 from pathlib import Path
@@ -50,13 +50,8 @@ sheet([[label(im(f"fade-true-{i}", 480), "Tree fades, as today") for i in range(
 sheet([[label(im(f"reduced-{i}", 480), "Reduced motion") for i in range(4)]], "reduced-motion.webp", quality=78)
 sheet([[im(f"portrait-{i}", 390) for i in range(2)]], "portrait.webp", quality=78)
 names = ["No reaction (the game today)", "Miss", "Glancing shot", "Partner hit", "Partner hit, high camera", "Partner hit, from the rear", "Shot from behind the tree, roles swapped"]
-film = raw / "seq"
-film.mkdir(exist_ok=True)
-for f in film.glob("*.png"):
-    f.unlink()
-for i, f in enumerate(sorted(raw.glob("film-*.png"))):
-    label(Image.open(f).convert("RGB").resize((1280, 720), Image.NEAREST), names[int(f.name[5])]).save(film / f"{i:04d}.png", compress_level=1)
-subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", "30", "-i", str(film / "%04d.png"), "-vf", "format=yuv420p", "-c:v", "libx264", "-preset", "medium", "-crf", "29", "-movflags", "+faststart", OUT / "reaction.mp4"], check=True)
+film = [label(Image.open(f).convert("RGB"), names[int(f.name[5])]) for f in sorted(raw.glob("film-*.png"))[::3]]  # 10 frames a second. The repository ignores mp4
+film[0].save(OUT / "reaction.webp", save_all=True, append_images=film[1:], duration=100, loop=0, quality=40, method=4)
 loop = [Image.open(f).convert("RGB").resize((480, 270), Image.BOX) for f in sorted(raw.glob("film-3-*.png"))[22:78:2]]
 loop[0].save(OUT / "hit.webp", save_all=True, append_images=loop[1:], duration=67, loop=0, quality=55, method=4)
 for p in sorted(OUT.iterdir()):

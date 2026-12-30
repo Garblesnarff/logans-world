@@ -47,7 +47,7 @@ export class Stone {
         if (dx < 0) continue;
         const width = Math.floor(Math.sqrt(dx)),
           end = Math.min(511, x + width);
-        for (let i = Math.max(0, x - width); i <= end; i++) {
+        for (let i = Math.max(0, x - width); i <= end; i = (i | 31) + 1) {
           const key = this.page(i, j, k);
           if (!this.pages[key]) {
             const p = this.used++;
@@ -56,10 +56,18 @@ export class Stone {
           }
           const row = this.pages[key] - 1,
             index = row * 1024 + (j & 31) + 32 * (k & 31),
-            bit = 1 << (i & 31);
-          if (this.words[index] & bit) continue;
-          this.words[index] |= bit;
-          this.removed++;
+            // Cut the entire x span within this 32-cell word in one operation.
+            mask =
+              (-1 << (i & 31)) &
+              (0xffffffff >>> (31 - (Math.min(end, i | 31) & 31)));
+          let fresh = mask & ~this.words[index];
+          if (!fresh) continue;
+          this.words[index] |= mask;
+          // Parallel population count of newly removed cells.
+          fresh -= (fresh >>> 1) & 0x55555555;
+          fresh = (fresh & 0x33333333) + ((fresh >>> 2) & 0x33333333);
+          this.removed +=
+            Math.imul((fresh + (fresh >>> 4)) & 0x0f0f0f0f, 0x01010101) >>> 24;
           dirty.add(row);
         }
       }

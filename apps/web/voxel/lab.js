@@ -2,7 +2,7 @@ import * as T from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { createWindfall } from "../../../assets/environments/windfall/windfall.js";
 import { meadow } from "../src/meadow.ts";
-import { Stone } from "./field.js";
+import { group } from "./group.js";
 import { surface } from "./surface.js";
 
 const $ = (id) => document.getElementById(id);
@@ -16,17 +16,25 @@ const env = await createWindfall(T, GLTFLoader);
 const { actors } = meadow(scene, env);
 camera.layers.enable(1);
 actors.forEach((a, i) => a.g.position.set(i ? 1.45 : -1.45, 0, -0.5));
-const stone = new Stone(),
-  { mesh, upload } = surface(stone);
+const params = new URLSearchParams(location.search);
+const width = [1, 2, 3, 4].find((n) => String(n) === params.get("grid")) ?? 0;
+const grid = group(width || 1, surface);
+const meshes = grid.props.map((p) => p.mesh);
+const ids = meshes.map((_, i) => i);
+$("count").textContent = meshes.length + " stone" + (width > 1 ? "s" : "");
+$("count").onclick = () =>
+  (location.search = width === 4 ? "" : "?grid=" + (width ? width + 1 : 2));
 const plinth = new T.Mesh(
   new T.CylinderGeometry(0.43, 0.55, 0.75, 8),
   new T.MeshStandardMaterial({ color: 0x586677, flatShading: true }),
 );
 plinth.position.set(0, 0.375, 1);
 plinth.castShadow = true;
-mesh.position.set(0, 1.006, 1);
-mesh.rotation.y = 0.28;
-scene.add(mesh, plinth);
+for (const mesh of meshes) {
+  mesh.rotation.y = 0.28;
+  scene.add(mesh);
+}
+if (!width) scene.add(plinth);
 let zoom = 0,
   radius = 24,
   running = false,
@@ -40,6 +48,15 @@ function view() {
     zoom === 2 ? 1.43 : zoom ? 2.56 : 6.2,
   );
   camera.lookAt(0, 1.006, 1);
+  if (width && zoom) {
+    const target = meshes[0].position;
+    camera.position.x = target.x;
+    camera.lookAt(target);
+  }
+  if (width && !zoom) {
+    camera.position.set(0, 1.94, 1 + 4.95 / Math.min(1, camera.aspect));
+    camera.lookAt(0, 1.94, 1);
+  }
   camera.updateProjectionMatrix();
   $("zoom").textContent = ["Inspect", "Magnify", "Meadow"][zoom];
 }
@@ -47,22 +64,20 @@ addEventListener("resize", view);
 view();
 function stats() {
   $("stats").textContent =
-    stone.removed.toLocaleString() +
+    grid.total("removed").toLocaleString() +
     " mm³ removed · " +
-    stone.used +
-    " / 512 blocks";
+    grid.total("used") +
+    " / " +
+    512 * meshes.length +
+    " blocks";
 }
 function reset() {
-  stone.reset();
-  upload(new Set());
+  grid.reset();
   stats();
   $("results").textContent = "";
 }
-function carve(x, y, z, r) {
-  const rows = stone.cut(x, y, z, r);
-  upload(rows);
-  stats();
-  return rows.size;
+function carve(...args) {
+  grid.impact(ids, ...args);
 }
 $("zoom").onclick = () => {
   zoom = (zoom + 1) % 3;
@@ -78,11 +93,12 @@ let down;
 canvas.onpointerdown = (e) => {
   if (running) return;
   canvas.setPointerCapture(e.pointerId);
-  down = [e.clientX, e.clientY, mesh.rotation.y];
+  down = [e.clientX, e.clientY, meshes[0].rotation.y];
 };
 canvas.onpointermove = (e) => {
   if (down && !running)
-    mesh.rotation.y = down[2] + (e.clientX - down[0]) * 0.009;
+    for (const mesh of meshes)
+      mesh.rotation.y = down[2] + (e.clientX - down[0]) * 0.009;
 };
 canvas.onpointercancel = () => (down = null);
 canvas.onpointerup = (e) => {
@@ -97,23 +113,27 @@ canvas.onpointerup = (e) => {
     },
     camera,
   );
-  const hit = ray.intersectObject(mesh)[0];
-  if (!hit) return;
-  const a = mesh.worldToLocal(hit.point).multiplyScalar(1000).addScalar(256);
-  const d = ray.ray.direction
-    .clone()
-    .transformDirection(mesh.matrixWorld.clone().invert())
-    .multiplyScalar(0.25);
-  for (let k = 0; k < 3600; k++, a.add(d)) {
-    const p = a.clone().add(d).floor();
-    if (p.toArray().some((v) => v < 0 || v >= 512)) break;
-    if (stone.solid(p.x, p.y, p.z)) {
-      try {
-        carve(p.x, p.y, p.z, radius);
-      } catch (err) {
-        $("results").textContent = err.message;
+  for (const hit of ray.intersectObjects(meshes)) {
+    const mesh = hit.object,
+      id = meshes.indexOf(mesh),
+      stone = grid.props[id].stone;
+    const a = mesh.worldToLocal(hit.point).multiplyScalar(1000).addScalar(256);
+    const d = ray.ray.direction
+      .clone()
+      .transformDirection(mesh.matrixWorld.clone().invert())
+      .multiplyScalar(0.25);
+    for (let k = 0; k < 3600; k++, a.add(d)) {
+      const p = a.clone().add(d).floor();
+      if (p.toArray().some((v) => v < 0 || v >= 512)) break;
+      if (stone.solid(p.x, p.y, p.z)) {
+        try {
+          grid.impact([id], p.x, p.y, p.z, radius);
+          stats();
+        } catch (err) {
+          $("results").textContent = err.message;
+        }
+        return;
       }
-      break;
     }
   }
 };
@@ -142,13 +162,13 @@ $("bench").onclick = async () => {
   down = null;
   document.querySelectorAll("button").forEach((b) => (b.disabled = true));
   reset();
-  zoom = 1;
+  zoom = width ? 0 : 1;
   view();
-  mesh.rotation.y = 0.28;
+  for (const mesh of meshes) mesh.rotation.y = 0.28;
   const result = {};
   try {
     for (const phase of ["baseline", "intact", "cutting", "bore", "carved"]) {
-      mesh.visible = phase !== "baseline";
+      for (const mesh of meshes) mesh.visible = phase !== "baseline";
       $("results").textContent = "Measuring " + phase + "…";
       for (let i = 0; i < 20; i++) await next();
       let last = await next();
@@ -181,8 +201,8 @@ $("bench").onclick = async () => {
       }
       result[phase] = {
         frames: summary(intervals),
-        pages: stone.used,
-        removed: stone.removed,
+        pages: grid.total("used"),
+        removed: grid.total("removed"),
         calls: renderer.info.render.calls,
         triangles: renderer.info.render.triangles,
       };
@@ -192,8 +212,9 @@ $("bench").onclick = async () => {
           after: summary(impacts),
         });
     }
-    result.pages = stone.used;
-    result.removed = stone.removed;
+    stats();
+    result.pages = grid.total("used");
+    result.removed = grid.total("removed");
     $("results").textContent =
       "Median / p95 frame time (ms)\n" +
       ["baseline", "intact", "cutting", "bore", "carved"]
@@ -202,7 +223,7 @@ $("bench").onclick = async () => {
     console.log("STONE", JSON.stringify(result));
   } finally {
     running = false;
-    mesh.visible = true;
+    for (const mesh of meshes) mesh.visible = true;
     document.querySelectorAll("button").forEach((b) => (b.disabled = false));
   }
 };

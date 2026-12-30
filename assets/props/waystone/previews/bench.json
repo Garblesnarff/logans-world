@@ -1,0 +1,155 @@
+{
+ "size": "640x360",
+ "frames": 24,
+ "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+ "rows": [
+  {
+   "count": 1,
+   "mode": "low",
+   "phase": "none",
+   "median": 127.1,
+   "p95": 174.4,
+   "calls": 140,
+   "triangles": 152830
+  },
+  {
+   "count": 1,
+   "mode": "low",
+   "phase": "plinth",
+   "median": 124.3,
+   "p95": 163.4,
+   "calls": 143,
+   "triangles": 152906
+  },
+  {
+   "count": 1,
+   "mode": "low",
+   "phase": "kit",
+   "median": 128.8,
+   "p95": 194.5,
+   "calls": 144,
+   "triangles": 157446
+  },
+  {
+   "count": 1,
+   "mode": "low",
+   "phase": "kit + 16 bursts",
+   "median": 134.5,
+   "p95": 161.1,
+   "calls": 145,
+   "triangles": 175750,
+   "sampleMs": 0.155
+  },
+  {
+   "count": 1,
+   "mode": "high",
+   "phase": "none",
+   "median": 109.4,
+   "p95": 128.2,
+   "calls": 132,
+   "triangles": 150824
+  },
+  {
+   "count": 1,
+   "mode": "high",
+   "phase": "plinth",
+   "median": 108.1,
+   "p95": 164.3,
+   "calls": 135,
+   "triangles": 150900
+  },
+  {
+   "count": 1,
+   "mode": "high",
+   "phase": "kit",
+   "median": 111.2,
+   "p95": 161.7,
+   "calls": 136,
+   "triangles": 155440
+  },
+  {
+   "count": 1,
+   "mode": "high",
+   "phase": "kit + 16 bursts",
+   "median": 114.6,
+   "p95": 176,
+   "calls": 137,
+   "triangles": 173744,
+   "sampleMs": 0.15
+  },
+  {
+   "count": 16,
+   "mode": "low",
+   "phase": "none",
+   "median": 117.3,
+   "p95": 124.6,
+   "calls": 140,
+   "triangles": 152830
+  },
+  {
+   "count": 16,
+   "mode": "low",
+   "phase": "plinth",
+   "median": 124,
+   "p95": 131.5,
+   "calls": 188,
+   "triangles": 154046
+  },
+  {
+   "count": 16,
+   "mode": "low",
+   "phase": "kit",
+   "median": 147,
+   "p95": 154.9,
+   "calls": 159,
+   "triangles": 209397
+  },
+  {
+   "count": 16,
+   "mode": "low",
+   "phase": "kit + 16 bursts",
+   "median": 154,
+   "p95": 174.9,
+   "calls": 160,
+   "triangles": 227701,
+   "sampleMs": 0.16
+  },
+  {
+   "count": 16,
+   "mode": "high",
+   "phase": "none",
+   "median": 101.8,
+   "p95": 107.2,
+   "calls": 132,
+   "triangles": 151260
+  },
+  {
+   "count": 16,
+   "mode": "high",
+   "phase": "plinth",
+   "median": 103.8,
+   "p95": 107.4,
+   "calls": 180,
+   "triangles": 152476
+  },
+  {
+   "count": 16,
+   "mode": "high",
+   "phase": "kit",
+   "median": 125,
+   "p95": 137,
+   "calls": 151,
+   "triangles": 207827
+  },
+  {
+   "count": 16,
+   "mode": "high",
+   "phase": "kit + 16 bursts",
+   "median": 130.4,
+   "p95": 137.3,
+   "calls": 152,
+   "triangles": 226131,
+   "sampleMs": 0.14
+  }
+ ]
+}

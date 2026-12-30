@@ -1,0 +1,1 @@
+{"version": 1, "units": "metres, Y up. The origin is the grip, the shaft runs up +Y, the striking point looks along -Z", "size": {"min": [-0.12, -0.27, -0.495], "max": [0.12, 0.72, 0.495]}, "tip": [0.0, 0.39, -0.485], "triangles": {"Pickaxe": 428, "Chip": 10, "Spark": 28}}

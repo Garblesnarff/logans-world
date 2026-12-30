@@ -1,0 +1,18 @@
+{
+ "renderer": "SwiftShader",
+ "size": [
+  640,
+  360
+ ],
+ "frames": 108,
+ "ms": {
+  "without": {
+   "median": 8.4,
+   "p95": 11.3
+  },
+  "with": {
+   "median": 9.4,
+   "p95": 12.7
+  }
+ }
+}

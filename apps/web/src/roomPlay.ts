@@ -52,6 +52,9 @@ export type Change =
     }
   | { type: "broken"; cube: number };
 
+/** Gold that a cube gave on this tick, and the middle of that cube. */
+export type Gain = { amount: number; at: { x: number; y: number; z: number } };
+
 /** The most that rubble moves a hero in one tick, in metres: walking speed. */
 const PUSH = WALK_SPEED_MPS / TICKS_PER_SECOND;
 const PILLARS = layout.pillars.length;
@@ -91,6 +94,7 @@ export function roomPlay(route: Route) {
   const throws = throwing(centres, () => floor);
   let state = createMining(props);
   const moments: RoomMoment[] = [];
+  let gains: Gain[] = [];
 
   /** Broken pillars block with the low cover that the rules publish. */
   function solid(): { centre: Point; radius: number }[] {
@@ -108,6 +112,9 @@ export function roomPlay(route: Route) {
     get state() {
       return state;
     },
+    get gains(): readonly Gain[] {
+      return gains;
+    },
     /** Ticks since the press of this swing, or -1. */
     swingAge: (i: number) => state.swings[i].age,
     reset() {
@@ -115,6 +122,7 @@ export function roomPlay(route: Route) {
       cores.forEach((c) => c.reset());
       throws.reset();
       moments.length = 0;
+      gains = [];
     },
     /** Keeps a hero out of the pillars. Fresh rubble pushes out at walking speed. */
     keepOut(from: Point, to: Point): Point {
@@ -164,6 +172,7 @@ export function roomPlay(route: Route) {
       state = result.state;
       const changes: Change[] = [],
         paths = new Map(landed.map((s) => [s.attackId, { strike: s, swing: null as Slot | null }]));
+      gains = [];
       const say = (act: RoomMoment["act"], id: string) =>
         moments.push({ act, id: `${act}-${id}`, tick });
       for (const e of result.events) {
@@ -172,8 +181,14 @@ export function roomPlay(route: Route) {
           say("swing", e.swingId);
         } else if (e.type === "swingStruck")
           paths.set(e.swingId, { strike: e.segment, swing: e.slot });
-        else if (e.type === "goldGained")
+        else if (e.type === "goldGained") {
           say(e.reason === "ore_cut" ? "gold" : "bonus", e.hitId);
+          // A cut that breaks the cube pays twice. That is one gain.
+          const at = centres[indexOf.get(e.propId)!],
+            same = gains.find((g) => g.at === at);
+          if (same) same.amount += e.amount;
+          else gains.push({ amount: e.amount, at });
+        }
         else if (e.type === "collapsed") say("collapse", e.propId);
         else if (e.type === "broken")
           changes.push({ type: "broken", cube: indexOf.get(e.propId)! });

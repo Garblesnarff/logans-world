@@ -10,6 +10,9 @@ import {
   type PropStrikeSegment,
 } from "../../../packages/simulation/src/propContacts";
 import { type WorldState, TICKS_PER_SECOND } from "@logans-world/simulation";
+import { resolveCarvePoint } from "../../../packages/simulation/src/carvePoint";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { createWaystones } from "../../../assets/props/waystone/waystone.js";
 import { timing } from "./shot";
 import { height } from "./arena";
 import shot from "./shot.json";
@@ -56,8 +59,37 @@ export function stones(scene: T.Scene, reduced: boolean) {
       return chip;
     });
     root.add(base, mesh, ring);
-    return { stone, mesh, ring, gems, shards, upload, flash: 0 };
+    return { stone, mesh, base, ring, gems, shards, upload, flash: 0 };
   });
+  // The art kit replaces the temporary base, ring and chips once its models load.
+  // Unit tests have no document, so they keep the temporary pieces.
+  type Kit = Awaited<ReturnType<typeof createWaystones>>;
+  let kit: Kit | null = null,
+    tick = 0;
+  const ids: number[] = [];
+  if (typeof document !== "undefined")
+    createWaystones(T, GLTFLoader, { capacity: targets.length, reducedMotion: reduced })
+      .then((made) => {
+        kit = made;
+        root.add(made.root);
+        targets.forEach((t, i) =>
+          ids.push(
+            made.add({
+              x: t.x,
+              y: 0,
+              z: t.z,
+              seed: i + 1,
+              dressing: state.props[i].broken ? "broken" : "intact",
+            }),
+          ),
+        );
+        for (const p of props) {
+          p.base.visible = p.ring.visible = false;
+          p.shards.forEach((c) => (c.visible = false));
+        }
+      })
+      .catch((error) => console.error("Waystone kit did not load", error));
+  const travel = new Map<string, { x: number; y: number; z: number }>();
   const shots = timing.map(() => {
     const ball = new T.Mesh(
       new T.IcosahedronGeometry(0.09),
@@ -84,12 +116,16 @@ export function stones(scene: T.Scene, reduced: boolean) {
     for (const p of props) {
       p.gems.forEach((g) => (g.visible = true));
       p.shards.forEach((c) => (c.visible = false));
-      p.mesh.visible = p.ring.visible = true;
+      p.mesh.visible = true;
+      p.ring.visible = !kit;
       p.stone.reset();
       p.upload(new Set());
       p.flash = 0;
       p.ring.scale.setScalar(1);
     }
+    travel.clear();
+    kit?.clear();
+    ids.forEach((id) => kit!.dress(id, "intact"));
     for (const s of shots) {
       s.flight = null;
       s.age = 0;
@@ -99,12 +135,14 @@ export function stones(scene: T.Scene, reduced: boolean) {
   }
   function step(world: WorldState, pressed: boolean[], dodging: boolean[]) {
     if (!root.visible) return;
+    tick = world.tick;
+    kit?.sample(tick);
     const hits: PropStrikeSegment[] = [];
     for (const p of props)
       if (p.flash > 0) {
         p.flash--;
         p.shards.forEach((c, i) => {
-          c.visible = !reduced && p.flash > 0;
+          c.visible = !kit && !reduced && p.flash > 0;
           const u = 1 - p.flash / 18,
             a = (i * Math.PI) / 4;
           c.position
@@ -119,7 +157,7 @@ export function stones(scene: T.Scene, reduced: boolean) {
           c.scale.setScalar(1 - u);
         });
         p.ring.scale.setScalar(reduced ? 1 : 1 + p.flash * 0.045);
-        if (!p.flash && !p.mesh.visible) p.ring.visible = false;
+        if (kit || (!p.flash && !p.mesh.visible)) p.ring.visible = false;
       }
     shots.forEach((s, i) => {
       const player = world.players[i];
@@ -128,6 +166,11 @@ export function stones(scene: T.Scene, reduced: boolean) {
         s.ball.position.lerpVectors(f.start, f.end, ++f.elapsed / f.ticks);
         if (f.elapsed >= f.ticks) {
           hits.push(f.strike);
+          travel.set(f.strike.attackId, {
+            x: f.strike.endMm.x - f.strike.startMm.x,
+            y: f.strike.endMm.y - f.strike.startMm.y,
+            z: f.strike.endMm.z - f.strike.startMm.z,
+          });
           s.ball.visible = false;
           s.flight = null;
         }
@@ -181,25 +224,30 @@ export function stones(scene: T.Scene, reduced: boolean) {
     const result = stepPropContacts(state, hits, targets);
     state = result.state;
     for (const e of result.events) {
-      const p = props[targets.findIndex((t) => t.propId === e.propId)];
+      const index = targets.findIndex((t) => t.propId === e.propId),
+        p = props[index];
       p.flash = 18;
       if (e.type === "broken") {
         p.mesh.visible = false;
+        if (kit) {
+          kit.dress(ids[index], "broken");
+          kit.burst(ids[index], { tick });
+        }
         continue;
       }
       p.gems.forEach((g, i) => (g.visible = i < 4 * e.integrityRatio));
-      // Advance through an existing hole to the first remaining cell.
-      const point = new T.Vector3(e.pointMm.x, e.pointMm.y, e.pointMm.z);
-      const dir = new T.Vector3(256, 256, 256).sub(point).normalize();
-      for (let k = 0; k < 512; k++, point.add(dir)) {
-        const { x, y, z } = point.clone().floor();
-        if (x < 0 || y < 0 || z < 0 || x >= 512 || y >= 512 || z >= 512) break;
-        if (p.stone.solid(x, y, z)) {
-          p.upload(p.stone.cut(x, y, z, e.cutRadiusMm));
-          break;
-        }
-      }
+      // Follow the throw's real path through earlier holes to the first cell that is left.
+      const cell = resolveCarvePoint(
+        e.pointMm,
+        travel.get(e.hitId) ?? { x: 0, y: 0, z: -1 },
+        sizeMm,
+        (x, y, z) => p.stone.solid(x, y, z),
+      );
+      if (!cell) continue;
+      p.upload(p.stone.cut(cell.x, cell.y, cell.z, e.cutRadiusMm));
+      kit?.burst(ids[index], { tick, pointMm: cell });
     }
+    travel.clear();
   }
   function constrainBase(player: { x: number; z: number }) {
     if (!root.visible) return;
@@ -225,6 +273,8 @@ export function stones(scene: T.Scene, reduced: boolean) {
         ? state.props.map((p, i) => ({
             hp: p.integrity,
             removed: props[i].stone.removed,
+            dressing: kit ? kit.read(ids[i]).dressing : null,
+            chips: kit ? kit.activeChips : 0,
           }))
         : null,
   };

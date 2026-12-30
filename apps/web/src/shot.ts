@@ -149,6 +149,7 @@ export function shooting() {
           Math.hypot(p.x - tree.x, p.z - tree.z) <= cfg.maxShooterRangeMetres,
       );
       return {
+        events: result.events,
         age,
         flights,
         feedback,

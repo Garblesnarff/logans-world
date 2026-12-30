@@ -11,8 +11,14 @@ import {
 } from "@logans-world/simulation";
 import { tree, height } from "./arena";
 import type { Player } from "@logans-world/simulation";
-import { escapeCue, type treeRound } from "./treeRound";
-export function treeView(scene: T.Scene, boss: T.Group) {
+import { escapeCue, type TreeRound } from "./treeRound";
+import { defeatView } from "./defeatView";
+export function treeView(
+  scene: T.Scene,
+  boss: T.Group,
+  reducedMotion: boolean,
+) {
+  const defeat = defeatView(scene, boss, reducedMotion);
   const react = reactionView(scene, boss);
   const drawShots = shotView(scene);
   const hud = document.querySelector<HTMLElement>("#casting")!;
@@ -82,12 +88,16 @@ export function treeView(scene: T.Scene, boss: T.Group) {
     action.time = Math.min(time, action.getClip().duration);
     mixer.update(0);
   }
-  return (
-    game: ReturnType<typeof treeRound> | null,
+  function draw(
+    game: TreeRound | null,
     players: readonly Player[],
     pads: readonly (number | null)[] = [null, null],
-  ) => {
-    const shot = game?.frame.counter;
+  ) {
+    const over = game?.duel.over ?? false,
+      { now = 0, defeatTick = null } = game?.duel.story ?? {},
+      beaten = defeatTick !== null && now >= defeatTick;
+    // The last hit has its own picture, so the normal hit does not play.
+    const shot = beaten ? undefined : game?.frame.counter;
     const reacting = react(shot, game?.frame.caster.aim.direction);
     boss.userData.reacting = reacting;
     drawShots(
@@ -95,7 +105,7 @@ export function treeView(scene: T.Scene, boss: T.Group) {
       game?.frame.caster.aim.lost ?? false,
       game?.frame.caster.aim.direction,
     );
-    hud.hidden = !game;
+    hud.hidden = !game || game.duel.quiet;
     border.visible = ring.visible = bolt.visible = burst.visible = false;
     const pivot = boss.getObjectByName("Aim");
     if (!game) {
@@ -120,7 +130,14 @@ export function treeView(scene: T.Scene, boss: T.Group) {
       );
       loaded = true;
     }
-    const { caster: c, bolt: b, impactAge, lostAge, outcomes } = game.frame;
+    const {
+      caster: c,
+      bolt: b,
+      impactAge,
+      sinceImpact,
+      lostAge,
+      outcomes,
+    } = game.frame;
     const { point: p, direction: d, lost } = c.aim;
     if (pivot) pivot.rotation.y = Math.atan2(d.x, d.z);
     const age = Math.max(0, c.age),
@@ -137,9 +154,19 @@ export function treeView(scene: T.Scene, boss: T.Group) {
         );
       else pose(boss, "CastRelease", release + lead);
     }
+    if (over) {
+      const { phase } = game.duel.fight;
+      hud.textContent =
+        phase === "defeated"
+          ? "You did it!\nThe tree gives up."
+          : phase === "rewardReady"
+            ? "A golden pickaxe!\nWalk into the light."
+            : "You have the golden pickaxe!\nBye-bye, tree!";
+      return;
+    }
     const impact = impactAge >= 0;
     ring.visible = border.visible =
-      !impact || age - impactAge < Math.round(0.18 * hz);
+      !impact || sinceImpact < Math.round(0.18 * hz);
     ring.material.color.setHex(impact ? 0xfff6cc : lost ? 0x60ffed : 0xffb038);
     if (ring.visible) positionTarget(p.x, p.z);
     if (b) {
@@ -164,8 +191,8 @@ export function treeView(scene: T.Scene, boss: T.Group) {
       );
       pose(bolt, "Fly", (b.age / hz) % 0.4);
     }
-    if (impactAge >= 0) {
-      const t = (age - impactAge) / hz;
+    if (impact) {
+      const t = sinceImpact / hz;
       burst.visible = t < 0.5;
       burst.position.set(p.x, height(p.z), p.z);
       pose(burst, "Burst", t);
@@ -211,5 +238,13 @@ export function treeView(scene: T.Scene, boss: T.Group) {
       (line[1] ?? "0%") +
       "\n" +
       (ready && !shot?.won ? ready : shot?.feedback || prompt);
+  }
+  return {
+    draw,
+    /** After draw(). True: the tree is beaten and the defeat kit owns it. */
+    drawDefeat: (game: TreeRound | null, camera: T.Camera) =>
+      defeat.draw(game?.duel ?? null, camera),
+    reset: defeat.clear,
+    act: defeat.read,
   };
 }

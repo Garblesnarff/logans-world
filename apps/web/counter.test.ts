@@ -2,6 +2,7 @@ import { test, expect } from "bun:test";
 import { treeRound } from "./src/treeRound";
 import { tree, constrain } from "./src/arena";
 import { createSession, stepMovement } from "@logans-world/simulation";
+import { treeFight } from "../../packages/content/src/index";
 import { Controls } from "./src/input";
 import { timing } from "./src/shot";
 
@@ -57,7 +58,8 @@ for (const shooter of [0, 1])
       });
       let ready = -1,
         hit = -1;
-      for (let n = 0; n < 180; n++) {
+      // The team hit stops the cast for the stagger. The spell comes after it.
+      for (let n = 0; n < 180 + treeFight.staggerTicks; n++) {
         const lost = game.frame.caster.aim.lost;
         const old = world;
         world = stepMovement(

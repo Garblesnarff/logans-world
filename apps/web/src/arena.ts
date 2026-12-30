@@ -6,7 +6,13 @@ export function relative(x: number, z: number, yaw: number) {
     s = Math.sin(yaw);
   return { x: x * c + z * s, z: z * c - x * s };
 }
-export function constrain(oldX: number, oldZ: number, x: number, z: number) {
+export function constrain(
+  oldX: number,
+  oldZ: number,
+  x: number,
+  z: number,
+  solid = [obstacle, tree],
+) {
   x = Math.max(-8.7, Math.min(8.7, x));
   z = Math.max(-9.7, Math.min(5.7, z));
   if (z < -2 && z > -5 && Math.abs(x) > 1.25) {
@@ -14,7 +20,7 @@ export function constrain(oldX: number, oldZ: number, x: number, z: number) {
     else if (oldZ <= -5) z = -5;
     else x = Math.sign(oldX) * 1.25;
   }
-  for (const o of [obstacle, tree]) {
+  for (const o of solid) {
     const d = Math.hypot(x - o.x, z - o.z);
     if (d < o.r + 0.3) {
       const a = Math.atan2(z - o.z, x - o.x);

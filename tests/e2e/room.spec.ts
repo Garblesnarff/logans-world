@@ -387,6 +387,9 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     const start = await open(page, { size: { width: 390, height: 844 } });
     await view(page, "low");
     await arrive(page, info, "portrait", start);
+    await expect(page.locator("header h1")).toHaveText("First Room");
+    await page.keyboard.press("Enter");
+    await expect(page.locator("header h1")).toHaveText("Windfall Meadow");
     expect(errors.get(page)).toEqual([]);
   });
 

@@ -39,6 +39,7 @@ scene.traverse((node) => {
 const scenery = stones(scene, reducedMotion);
 const route = createRoute();
 const gate = createGate({ reduced: reducedMotion });
+const locationHeading = document.querySelector<HTMLElement>("header h1")!;
 const below = document.querySelector<HTMLElement>("#below")!;
 // The practice field has no sky or water to turn into night, so it has no route.
 const passage = env
@@ -440,6 +441,13 @@ function draw(t: number) {
   drawGold(room.state.partyGold);
   const sky = scene.background;
   const zones = state.players.map((p) => route.zone(p));
+  const area = active && zones.includes("room") ? "First Room"
+    : active && zones.some((z) => z === "stairs" || z === "landing") ? "Blue Stairs"
+    : "Windfall Meadow";
+  if (locationHeading.textContent !== area) {
+    locationHeading.textContent = area;
+    document.title = `Logan’s World · ${area}`;
+  }
   // The room wakes with the way down. Nobody can see it from the meadow.
   const near = roomReady
     ? Math.max(...positions.map((p) => route.depth(p))) / -route.place.room.y

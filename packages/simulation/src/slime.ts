@@ -12,6 +12,7 @@ import type { Player, Slot } from "./world";
 const GEOMETRY_EPSILON = 1e-9;
 const DEG_TO_RAD = Math.PI / 180;
 const RAD_TO_DEG = 180 / Math.PI;
+const TARGET_HYSTERESIS_METRES = 0.25;
 
 export const SLIME_PROP_ID = "secret-slime";
 
@@ -37,6 +38,11 @@ export interface WalkableBounds {
 
 export type SlimeStrikeInput = PropStrikeSegment | MiningEvent;
 
+export interface SlimeRedHitSource {
+  readonly slot: Slot;
+  readonly hitId: string;
+}
+
 export interface SlimeState {
   readonly phase: SlimePhase;
   readonly x: number;
@@ -46,6 +52,8 @@ export interface SlimeState {
   readonly yaw: number;
   /** Unit XZ facing vector (green face). The red side is centered at `-facing`. */
   readonly facing: Vec2XZ;
+  /** Currently tracked player slot (with distance hysteresis to prevent yaw jitter), or null. */
+  readonly targetSlot: Slot | null;
   /** Remaining ticks in the current timed phase, or 0. */
   readonly phaseTicksRemaining: number;
   /** 0-based elapsed ticks in the current phase. */
@@ -58,6 +66,8 @@ export interface SlimeState {
   readonly hopTarget: Vec2XZ | null;
   /** Consumed hit IDs for deduplication. */
   readonly seenHitIds: readonly string[];
+  /** Slot and hitId of the redHit that triggered explosion, or null. */
+  readonly redHitBy: SlimeRedHitSource | null;
   /** True once the slime has exploded (guards once-only explosion and drop). */
   readonly exploded: boolean;
 }
@@ -102,6 +112,8 @@ export interface SlimeExplodedEvent {
 
 export interface SlimeGoldDroppedEvent {
   readonly type: "goldGained";
+  readonly slot: Slot;
+  readonly hitId: string;
   readonly amount: number;
   readonly reason: "slime_drop";
   readonly position: Vec2XZ;
@@ -149,6 +161,39 @@ function clamp(value: number, min: number, max: number): number {
   return value;
 }
 
+function validateAndInsetBounds(
+  bounds: WalkableBounds,
+  radius: number,
+): WalkableBounds {
+  if (
+    !Number.isFinite(bounds.minX) ||
+    !Number.isFinite(bounds.maxX) ||
+    !Number.isFinite(bounds.minZ) ||
+    !Number.isFinite(bounds.maxZ) ||
+    bounds.minX > bounds.maxX ||
+    bounds.minZ > bounds.maxZ
+  ) {
+    throw new RangeError(
+      "Walkable bounds must be finite and satisfy minX <= maxX and minZ <= maxZ",
+    );
+  }
+
+  const insetMinX = bounds.minX + radius;
+  const insetMaxX = bounds.maxX - radius;
+  const insetMinZ = bounds.minZ + radius;
+  const insetMaxZ = bounds.maxZ - radius;
+
+  const midX = (bounds.minX + bounds.maxX) * 0.5;
+  const midZ = (bounds.minZ + bounds.maxZ) * 0.5;
+
+  return {
+    minX: insetMinX <= insetMaxX ? insetMinX : midX,
+    maxX: insetMinX <= insetMaxX ? insetMaxX : midX,
+    minZ: insetMinZ <= insetMaxZ ? insetMinZ : midZ,
+    maxZ: insetMinZ <= insetMaxZ ? insetMaxZ : midZ,
+  };
+}
+
 function isValidPlayer(player: Player): boolean {
   return (
     (player.slot === 1 || player.slot === 2) &&
@@ -180,7 +225,37 @@ function findNearestPlayer(
     }
   }
 
-  return best === null ? null : { player: best, distance: Math.sqrt(bestDistSq) };
+  return best === null
+    ? null
+    : { player: best, distance: Math.sqrt(bestDistSq) };
+}
+
+/**
+ * Selects the player to track using distance hysteresis so two players at nearly
+ * equal distances on opposite sides do not make the slime flip yaw every tick.
+ */
+function selectTrackedPlayer(
+  x: number,
+  z: number,
+  players: readonly Player[],
+  currentTargetSlot: Slot | null,
+): { player: Player; distance: number } | null {
+  const nearest = findNearestPlayer(x, z, players);
+  if (nearest === null) return null;
+
+  if (currentTargetSlot !== null && nearest.player.slot !== currentTargetSlot) {
+    for (const player of players) {
+      if (player.slot === currentTargetSlot && isValidPlayer(player)) {
+        const currentDist = Math.hypot(player.x - x, player.z - z);
+        if (currentDist <= nearest.distance + TARGET_HYSTERESIS_METRES) {
+          return { player, distance: currentDist };
+        }
+        break;
+      }
+    }
+  }
+
+  return nearest;
 }
 
 function isStrikeSegment(input: SlimeStrikeInput): input is PropStrikeSegment {
@@ -282,12 +357,14 @@ export function createSlime(config: SlimeConfig = slime): SlimeState {
     z: config.spawnZMetres,
     yaw,
     facing: facingFromYaw(yaw),
+    targetSlot: null,
     phaseTicksRemaining: 0,
     phaseAge: 0,
     hopCooldown: config.hopCooldownTicks,
     hopStart: null,
     hopTarget: null,
     seenHitIds: [],
+    redHitBy: null,
     exploded: false,
   };
 }
@@ -302,9 +379,10 @@ export function resetSlime(config: SlimeConfig = slime): SlimeState {
 /**
  * Advances the secret slime state machine by one 60 Hz tick without mutating any inputs.
  * - Starts hidden; wakes when a valid player enters `wakeRadiusMetres` (emits `woke` once).
- * - Turns at `turnRateDegPerTick` to keep its red side away from the nearest valid player.
+ * - Turns at `turnRateDegPerTick` in every phase except `hidden`, `redHit`, and `exploded`
+ *   (with target distance hysteresis) so one player can never out-turn the slime alone.
  * - Hops away from the nearest valid player across `hopWindup` -> `hopAir` -> `hopLand`,
- *   clamped inside optional `bounds`.
+ *   inset by `bodyRadiusMetres` inside optional `bounds` (rejecting inverted bounds).
  * - Resolves strike segments (raw PropStrikeSegments or raw MiningEvents) via `resolvePropContacts`.
  */
 export function stepSlime(
@@ -314,11 +392,17 @@ export function stepSlime(
   bounds?: WalkableBounds,
   config: SlimeConfig = slime,
 ): SlimeStepResult {
+  const insetBounds =
+    bounds !== undefined
+      ? validateAndInsetBounds(bounds, config.bodyRadiusMetres)
+      : undefined;
+
   let phase: SlimePhase = state.phase;
   let x = state.x;
   let y = state.y;
   let z = state.z;
   let yaw = state.yaw;
+  let targetSlot: Slot | null = state.targetSlot;
   let phaseTicksRemaining = state.phaseTicksRemaining;
   let phaseAge = state.phaseAge;
   let hopCooldown = state.hopCooldown;
@@ -330,6 +414,9 @@ export function stepSlime(
     : null;
   const seenHitIds: string[] = [...state.seenHitIds];
   const seenHitSet = new Set<string>(seenHitIds);
+  let redHitBy: SlimeRedHitSource | null = state.redHitBy
+    ? { slot: state.redHitBy.slot, hitId: state.redHitBy.hitId }
+    : null;
   let exploded = state.exploded;
 
   const events: SlimeEvent[] = [];
@@ -345,6 +432,7 @@ export function stepSlime(
       phase = "waking";
       phaseTicksRemaining = config.wakeTicks;
       phaseAge = 0;
+      targetSlot = nearest.player.slot;
       events.push({
         type: "woke",
         triggeredBy: nearest.player.slot,
@@ -400,9 +488,11 @@ export function stepSlime(
         position: { x, z },
         yaw,
       });
-      if (config.dropGold > 0) {
+      if (config.dropGold > 0 && redHitBy !== null) {
         events.push({
           type: "goldGained",
+          slot: redHitBy.slot,
+          hitId: redHitBy.hitId,
           amount: config.dropGold,
           reason: "slime_drop",
           position: { x, z },
@@ -482,28 +572,40 @@ export function stepSlime(
     }
   }
 
-  // 2. Turn toward nearest valid player to keep the red side away (while idle or hopWindup).
-  if ((phase === "idle" || phase === "hopWindup") && nearest !== null) {
-    const dx = nearest.player.x - x;
-    const dz = nearest.player.z - z;
-    if (Math.hypot(dx, dz) > GEOMETRY_EPSILON) {
-      const targetYaw = Math.atan2(-dx, -dz);
-      const delta = wrapAngleRadians(targetYaw - yaw);
-      const maxTurnRad = config.turnRateDegPerTick * DEG_TO_RAD;
-      const stepYaw = clamp(delta, -maxTurnRad, maxTurnRad);
-      yaw = wrapAngleRadians(yaw + stepYaw);
+  // 2. Turn toward tracked player in every phase except hidden, redHit, and exploded
+  //    so one player can never out-turn the slime alone.
+  const canTurn =
+    phase !== "hidden" && phase !== "redHit" && phase !== "exploded";
+  const tracked = canTurn
+    ? selectTrackedPlayer(x, z, players, targetSlot)
+    : null;
+
+  if (canTurn) {
+    targetSlot = tracked ? tracked.player.slot : null;
+    if (tracked !== null) {
+      const dx = tracked.player.x - x;
+      const dz = tracked.player.z - z;
+      if (Math.hypot(dx, dz) > GEOMETRY_EPSILON) {
+        const targetYaw = Math.atan2(-dx, -dz);
+        const delta = wrapAngleRadians(targetYaw - yaw);
+        const maxTurnRad = config.turnRateDegPerTick * DEG_TO_RAD;
+        const stepYaw = clamp(delta, -maxTurnRad, maxTurnRad);
+        yaw = wrapAngleRadians(yaw + stepYaw);
+      }
     }
+  } else if (phase === "hidden") {
+    targetSlot = null;
   }
 
-  // 3. Initiate a hop away from the nearest valid player when idle cooldown reaches 0.
+  // 3. Initiate a hop away from the tracked player when idle cooldown reaches 0.
   if (
     phase === "idle" &&
     hopCooldown === 0 &&
-    nearest !== null &&
+    tracked !== null &&
     config.hopDistanceMetres > 0
   ) {
-    const awayX = x - nearest.player.x;
-    const awayZ = z - nearest.player.z;
+    const awayX = x - tracked.player.x;
+    const awayZ = z - tracked.player.z;
     const awayLen = Math.hypot(awayX, awayZ);
     const currentFacing = facingFromYaw(yaw);
     const dirX = awayLen > GEOMETRY_EPSILON ? awayX / awayLen : -currentFacing.x;
@@ -511,15 +613,9 @@ export function stepSlime(
 
     let targetX = x + dirX * config.hopDistanceMetres;
     let targetZ = z + dirZ * config.hopDistanceMetres;
-    if (
-      bounds &&
-      Number.isFinite(bounds.minX) &&
-      Number.isFinite(bounds.maxX) &&
-      Number.isFinite(bounds.minZ) &&
-      Number.isFinite(bounds.maxZ)
-    ) {
-      targetX = clamp(targetX, bounds.minX, bounds.maxX);
-      targetZ = clamp(targetZ, bounds.minZ, bounds.maxZ);
+    if (insetBounds !== undefined) {
+      targetX = clamp(targetX, insetBounds.minX, insetBounds.maxX);
+      targetZ = clamp(targetZ, insetBounds.minZ, insetBounds.maxZ);
     }
 
     hopStart = { x, z };
@@ -579,6 +675,7 @@ export function stepSlime(
           phaseAge = 0;
           hopStart = null;
           hopTarget = null;
+          redHitBy = { slot: contact.slot, hitId: contact.attackId };
           events.push({
             type: "redHit",
             hitId: contact.attackId,
@@ -629,12 +726,14 @@ export function stepSlime(
       z,
       yaw,
       facing,
+      targetSlot,
       phaseTicksRemaining,
       phaseAge,
       hopCooldown,
       hopStart,
       hopTarget,
       seenHitIds,
+      redHitBy,
       exploded,
     },
     events,

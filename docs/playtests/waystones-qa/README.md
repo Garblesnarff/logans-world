@@ -5,17 +5,14 @@ through the debug frame `stones` array
 `{ hp, removed, dressing, chips }`, against main
 `e5413ec42964888f20c21f3fcf63958a41eb8f73` (rebased after director review). Spec:
 `tests/e2e/waystones.spec.ts`, owning only that file and this
-directory. Production build; no production hooks beyond the
-debug frame; no timing thresholds (chip waits by simulation
-ticks).
+directory. The production build exposes the existing debug frame. The chip tests use simulation ticks.
 
 ## Commands
 
 ```sh
 bun install --frozen-lockfile
 bun run check
-bun run build
-CHROME_PATH=<chrome> ARENA_SWIFTSHADER=1 \
+CHROME_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
   bun run test:e2e tests/e2e/waystones.spec.ts
 ```
 
@@ -36,10 +33,15 @@ a press during it is dropped.
 
 ## Results
 
-**8 passed in each of 5 full runs** (~3.4 minutes each under
-SwiftShader). Captures attached to Playwright output and
-inspected: intact/hit/broken in free, low and high views,
-reset, reduced-motion broken, after-drills, portrait broken.
+The contributor reported five 8/8 SwiftShader passes at `61e0bc7`.
+A separate Chrome review on macOS also passed 8/8 in 32.4 seconds
+at that revision. The Mac command above uses the installed Chrome.
+Set `ARENA_SWIFTSHADER=1` to select software rendering.
+
+After tightening both drill entry checks and adding aligned hero
+and portrait damage captures, all eight tests passed in 32.8 seconds
+on installed Chrome. The committed captures come from that run.
+The chip counts below come from the contributor's SwiftShader run.
 
 | Check | Result |
 |---|---|
@@ -54,9 +56,7 @@ reset, reduced-motion broken, after-drills, portrait broken.
 
 ## Mutation checks (each tried, each fails its test)
 
-Per the PR #74 standard, every test was run against an app
-change that removes its feature. All 8 mutations failed the
-named test (1 failed each); sources restored after each.
+The original author reported that all eight feature removals failed the indicated tests, restoring the sources after each.
 
 | Test | App change that makes it fail |
 |---|---|
@@ -71,44 +71,35 @@ named test (1 failed each); sources restored after each.
 
 ## Camera readability report
 
-Captures are committed in `captures/` (intact/hit/broken from
-each lock, hero-south, portrait low/high), taken on the
-rebased build. Corrected after director review: the earlier
-text overstated occlusion.
+The left player throws once, then three more times. Enter restores both
+stones between camera locks. The right stone stays intact for comparison.
 
-- **Low lock, 1120×630, spawn:** Both stones are fully visible
-  beside the heroes (`waystones-low-intact.png`), gold markers
-  readable. Occlusion at spawn is little to none: heroes stand
-  at x ±1, stones at x ±2.25, so each stone clears its hero.
-- **Hero south of each stone, low lock**
-  (`waystones-low-hero-south.png`): heroes walked north to
-  z < −0.4, south of the stones and between camera and stone.
-  Both stones remain visible beside the heroes; a hero hides a
-  stone only if they also move sideways to the stone's x.
-- **High lock, 1120×630:** No occlusion at spawn; intact,
-  hit and broken are distinguishable
-  (`waystones-high-*.png`), though each stone is smaller and
-  marker count is harder to read than in low lock.
-- **Damage:** In both locks the pit after one hit is a few
-  dark pixels; the gold marker count (4 → 3 → 2 → 1) is the
-  clear damage signal. Broken rubble reads as a grey pile
-  where the blue cube was.
-- **Portrait 390×844:** High lock shows both stones fully.
-  Low lock with heroes south of the stones puts both stones
-  at the frame edges, partly cropped
-  (`waystones-portrait-low.png`) — that is the one framing
-  where a stone can be missed, and it needs the heroes
-  advanced toward the bridge.
+| View | Intact | One hit | Broken |
+|---|---|---|---|
+| Low, 1120×630 | [intact](captures/waystones-low-intact.png) | [hit](captures/waystones-low-hit.png) | [broken](captures/waystones-low-broken.png) |
+| High, 1120×630 | [intact](captures/waystones-high-intact.png) | [hit](captures/waystones-high-hit.png) | [broken](captures/waystones-high-broken.png) |
+| Low, 390×844 | [intact](captures/waystones-portrait-low-intact.png) | [hit](captures/waystones-portrait-low-hit.png) | [broken](captures/waystones-portrait-low-broken.png) |
+| High, 390×844 | [intact](captures/waystones-portrait-high-intact.png) | [hit](captures/waystones-portrait-high-hit.png) | [broken](captures/waystones-portrait-high-broken.png) |
 
-My read, matching the captures: stones are findable and
-intact-vs-broken is clear in both locks at 1120×630; damage
-is marker-only. There is no spawn occlusion case for moving
-them. Portrait low lock at the bridge is the weak framing.
+Both stones are visible at desktop spawn. The pits are small. Count
+the gold markers to judge damage. The rubble clearly replaces the
+blue cube after the fourth hit.
+
+At portrait spawn the low camera clips the outer edges of both
+stones and makes the markers unreliable. The rubble remains visible.
+Both stones fit in the high view. Walking toward the bridge increases
+the cropping in [portrait low](captures/waystones-portrait-low.png).
+Compare [portrait high](captures/waystones-portrait-high.png) and
+[desktop low](captures/waystones-low-bridge.png).
+
+The players also walked sideways to within 0.2 m of their own
+stone's x coordinate while standing at z = 0. In the
+[aligned low view](captures/waystones-low-hero-south.png) each hero
+hides most of their stone. The [aligned high view](captures/waystones-high-hero-south.png)
+reveals both blue cores. Check the low camera framing and marker visibility
+before moving the stones.
 
 ## Limitations
 
-- One headless Chromium, software WebGL; no physical
-  controllers, touch, Safari/Firefox or mobile hardware.
-- Captures inspected by the test author (AI), not Rob/Logan;
-  child readability is unproven.
-- SwiftShader pacing is environment only.
+These are desktop browser captures with simulated keyboard input.
+No physical phone, gamepad, Safari, Firefox or child playtest was used.

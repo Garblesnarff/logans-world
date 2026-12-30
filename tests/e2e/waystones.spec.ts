@@ -33,7 +33,7 @@ interface DebugFrame {
     finished: boolean;
   } | null;
   clips: [string | undefined, number | undefined][];
-  casting: {
+  casting?: {
     caster: {
       castId: number;
       phase: "windup" | "release" | "recovery";
@@ -204,43 +204,6 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     return last;
   }
 
-  /** Hold keys until the simulation advances `ticks` ticks. */
-  async function holdTicks(
-    page: Page,
-    keys: string[],
-    ticks: number,
-  ): Promise<DebugFrame> {
-    const start = (await frame(page)).tick;
-    for (const key of keys) await page.keyboard.down(key);
-    try {
-      await page.waitForFunction(
-        (target) =>
-          JSON.parse(document.querySelector("canvas")!.dataset.frame!).tick >=
-          target,
-        start + ticks,
-        { timeout: 90_000 },
-      );
-    } finally {
-      for (const key of keys) await page.keyboard.up(key);
-    }
-    await page.waitForTimeout(30);
-    return frame(page);
-  }
-
-  const SLOT_KEYS = [
-    { left: "KeyA", right: "KeyD", up: "KeyW", down: "KeyS" },
-    {
-      left: "ArrowLeft",
-      right: "ArrowRight",
-      up: "ArrowUp",
-      down: "ArrowDown",
-    },
-  ] as const;
-
-  /**
-   * Closed-loop drive one player to (x, z) with keyboard input.
-   * Assumes yaw 0 / locked heading, where W/Up is -Z and D/Right +X.
-   */
   async function pressCycleView(page: Page): Promise<DebugFrame> {
     const before = (await frame(page)).mode;
     await page.keyboard.press("KeyC");
@@ -255,12 +218,6 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     const path = testInfo.outputPath(`${name}.png`);
     await page.screenshot({ path });
     await testInfo.attach(name, { path, contentType: "image/png" });
-  }
-
-  interface PadState {
-    axes?: [number, number, number, number];
-    pressed?: number[];
-    connected?: boolean;
   }
 
   async function waitStones(
@@ -479,7 +436,7 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     await page.keyboard.press("KeyB");
     await waitForFrame(
       page,
-      (f) => f.casting !== null,
+      (f) => f.casting != null && f.stones === null,
       "tree drill started",
       60_000,
     );
@@ -499,7 +456,7 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     await page.keyboard.press("KeyT");
     await waitForFrame(
       page,
-      (f) => f.training !== null,
+      (f) => f.training != null && f.stones === null,
       "sweep drill started",
       60_000,
     );
@@ -610,8 +567,14 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
         await pressCycleView(page);
       expect((await frame(page)).mode).toBe(mode);
       await shot(page, testInfo, `waystones-${mode}-intact`);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await shot(page, testInfo, `waystones-portrait-${mode}-intact`);
+      await page.setViewportSize({ width: 1120, height: 630 });
       await throwAt(page, "KeyF", 0, 75);
       await shot(page, testInfo, `waystones-${mode}-hit`);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await shot(page, testInfo, `waystones-portrait-${mode}-hit`);
+      await page.setViewportSize({ width: 1120, height: 630 });
       await throwAt(page, "KeyF", 0, 50);
       await throwAt(page, "KeyF", 0, 25);
       await throwAt(page, "KeyF", 0, 0);
@@ -621,6 +584,9 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
         `broken for ${mode} capture`,
       );
       await shot(page, testInfo, `waystones-${mode}-broken`);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await shot(page, testInfo, `waystones-portrait-${mode}-broken`);
+      await page.setViewportSize({ width: 1120, height: 630 });
       await page.keyboard.press("Enter");
       await waitStones(page, intact, `reset after ${mode} captures`);
     }
@@ -637,12 +603,49 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     );
     await page.keyboard.up("KeyW");
     await page.keyboard.up("ArrowUp");
-    await shot(page, testInfo, "waystones-low-hero-south");
+    await shot(page, testInfo, "waystones-low-bridge");
     await page.setViewportSize({ width: 390, height: 844 });
     await shot(page, testInfo, "waystones-portrait-low");
     await pressCycleView(page);
     expect((await frame(page)).mode).toBe("high");
     await shot(page, testInfo, "waystones-portrait-high");
+
+    // Align both heroes with their own stone, directly south at z = 0.
+    // Observe rendered ticks inside the page so slow renderers can't overshoot
+    // by a full Playwright polling interval. Five ticks cover at most 0.34 m.
+    await page.setViewportSize({ width: 1120, height: 630 });
+    await page.keyboard.press("Enter");
+    await waitForFrame(page, (f) => f.mode === "free" && intact(f), "spawn reset");
+    await pressCycleView(page);
+    await page.evaluate(() => {
+      const keys = ["KeyA", "ArrowRight"];
+      const send = (type: string) => {
+        for (const code of keys)
+          window.dispatchEvent(new KeyboardEvent(type, { code, bubbles: true }));
+      };
+      const canvas = document.querySelector("canvas")!;
+      const observer = new MutationObserver(() => {
+        const f: DebugFrame = JSON.parse(canvas.dataset.frame!);
+        if (f.players[0].x <= -2.1 && f.players[1].x >= 2.1) {
+          observer.disconnect();
+          send("keyup");
+        }
+      });
+      observer.observe(canvas, { attributes: true, attributeFilter: ["data-frame"] });
+      send("keydown");
+    });
+    const aligned = await waitForFrame(
+      page,
+      (f) => f.players.every((p, i) =>
+        Math.abs(p.x - (i ? 2.25 : -2.25)) < 0.2 && p.z === 0 && f.clips[i][0] === "Idle",
+      ),
+      "heroes directly south of both stones",
+    );
+    expect(aligned.mode).toBe("low");
+    await shot(page, testInfo, "waystones-low-hero-south");
+    await pressCycleView(page);
+    expect((await frame(page)).mode).toBe("high");
+    await shot(page, testInfo, "waystones-high-hero-south");
     expectNoErrors(page);
   });
 }

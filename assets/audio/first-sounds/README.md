@@ -51,7 +51,7 @@ Results in headless Chromium:
 - A blind listener, the YAMNet sound classifier, heard only the files. It said: `tree-choo` sneeze 0.96, `tree-flower` plop 0.92, `slime-land` plop 0.80, `slime-laugh` laughter 0.67, `reward-take` glockenspiel 0.59, `slime-pop` plop 0.50, `tree-ahh` gasp 0.50. It rejected the first sneeze (cow), the first pop (gunshot) and the first stone rattle (glass), so these were made again.
 - It gave no clear name to `slime-bounce`, `slime-turn`, `slime-swell`, `tree-drill`, `tree-flag` and `tree-bonk`.
 
-The films with sound: [the tree](captures/tree-with-sound.mp4), [the slime](captures/slime-with-sound.mp4). Their pictures come from the kits of #92 and #93, their sound from this kit.
+To hear a full story, press a green button on the page above. It plays the sounds with the times of the animations. The films with sound are not in the repository, because it does not keep MP4 files.
 
 ## Not tested
 

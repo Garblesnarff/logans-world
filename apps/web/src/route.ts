@@ -11,7 +11,12 @@ import {
   foot as kitFoot,
   height as kitHeight,
 } from "../../../assets/environments/blue-entrance/gate.js";
-import { constrain as meadowConstrain, height as meadowHeight } from "./arena";
+import {
+  constrain as arenaConstrain,
+  height as meadowHeight,
+  obstacle,
+  tree,
+} from "./arena";
 
 /**
  * PROVISIONAL. Logan has not decided the world layout. Everything about where
@@ -49,6 +54,10 @@ const turn = (p: Point, yaw: number) => {
 
 export function createRoute(place: Place = PLACE) {
   const { position: at, yaw, join } = place;
+  /** The tree goes below the ground after its defeat. Then heroes walk there. */
+  let solid = [obstacle, tree];
+  const meadowConstrain = (ox: number, oz: number, x: number, z: number) =>
+    arenaConstrain(ox, oz, x, z, solid);
   const toLocal = (p: Point) => turn({ x: p.x - at.x, z: p.z - at.z }, -yaw);
   const toWorld = (p: Point) => {
     const t = turn(p, yaw);
@@ -136,6 +145,9 @@ export function createRoute(place: Place = PLACE) {
   }
   return {
     place,
+    setTree(stands: boolean) {
+      solid = stands ? [obstacle, tree] : [obstacle];
+    },
     length,
     start,
     end,

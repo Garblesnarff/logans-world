@@ -181,6 +181,49 @@
         color: #ffe196;
         line-height: 1.55;
       }
+      #hearts {
+        position: fixed;
+        display: flex;
+        gap: 4px;
+        transform: translateX(-50%);
+        pointer-events: none;
+      }
+      #hearts[hidden] {
+        display: none;
+      }
+      #hearts svg {
+        width: 44px;
+        height: 44px;
+        stroke: #201733;
+        stroke-width: 2.5;
+        stroke-linejoin: round;
+        filter: drop-shadow(0 2px 0 #0a1e2b88);
+      }
+      #hearts .full {
+        fill: #ff4d5e;
+      }
+      #hearts .lost {
+        fill: #4b4660;
+        transform: scale(0.8);
+      }
+      #hearts .crack {
+        fill: none;
+        stroke: none;
+      }
+      #hearts .lost .crack {
+        stroke: #d9d3ec;
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        #hearts .new {
+          animation: lost 0.5s ease-out;
+        }
+        @keyframes lost {
+          0% {
+            transform: scale(1.7) rotate(-12deg);
+            fill: #fff;
+          }
+        }
+      }
       @media (max-width: 560px) {
         footer {
           flex-wrap: wrap;
@@ -215,6 +258,7 @@
     </div>
     <pre hidden class="panel" id="stats"></pre>
     <div hidden id="casting" class="panel"></div>
+    <div hidden id="hearts" role="img"></div>
     <div hidden id="below" class="panel" role="status">
       The stairs go on down.<br />More below soon!
     </div>
@@ -223,6 +267,7 @@
     <footer>
       <div class="panel" id="players"></div>
       <button id="tree-drill">Tree · B</button>
+      <button id="sound">Sound · M</button>
       <button id="start">Sweep drill · T</button>
       <button id="help">Controls · H</button>
     </footer>
@@ -250,7 +295,12 @@
         circle a quarter turn before the cast, then leave the target ring. One
         player moves behind the tree toward the green arc. The other shoots with
         F (P1), L (P2) or the left face button (X) on a pad. Dodge cancels a
-        windup.
+        windup. Three team hits beat the tree. Then walk into the light to take
+        the golden pickaxe.
+      </p>
+      <p>
+        In free play, throw at the tree from near to start the same fight.
+        Walk far away together to stop it. M turns the sound off and on.
       </p>
       <p>
         Press A to join with a standard gamepad. The first pad replaces Player

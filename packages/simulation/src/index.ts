@@ -16,3 +16,10 @@ export {
   projectileConfig,
 } from "./projectile";
 export {createCounter,stepCounter,counterConfig,type CounterMissReason} from "./counter";
+
+export {
+  createTreeFight,
+  stepTreeFight,
+  type TreeFightState,
+} from "./treeFight";
+export type { CounterEvent } from "./counter";

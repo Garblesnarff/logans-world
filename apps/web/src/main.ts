@@ -6,7 +6,9 @@ import {
   type Training,
 } from "@logans-world/simulation";
 import { treeView } from "./treeView";
-import { treeRound } from "./treeRound";
+import { leftTree, treeRound, wakesTree, type TreeRound } from "./treeRound";
+import { treeHearts } from "./treeHearts";
+import { sounds } from "./sounds";
 import { tree } from "./arena";
 import { trainer } from "./trainer";
 import * as T from "three";
@@ -56,12 +58,18 @@ function loadRoute() {
 }
 const drawTrainer = trainer(scene);
 const tags = document.querySelectorAll<HTMLElement>(".runner");
-const drawTree = treeView(scene, boss);
-let game: ReturnType<typeof treeRound> | null = null;
+const treePicture = treeView(scene, boss, reducedMotion);
+const drawHearts = treeHearts();
+const audio = sounds();
+let game: TreeRound | null = null;
+// B starts the fight at two marks and keeps the old meadow edge. In free play
+// the same fight starts where the heroes stand, when one throws at the tree.
+let drill = false;
+let treeIsBeaten = false;
 const treeButton = document.querySelector<HTMLButtonElement>("#tree-drill")!;
 function toggleTree() {
   round = null;
-  game = game ? null : treeRound();
+  drill = !drill;
   reset();
 }
 treeButton.onclick = toggleTree;
@@ -91,18 +99,21 @@ function resize() {
 resize();
 window.addEventListener("resize", resize);
 function reset() {
-  scenery.reset(!game && !round);
+  scenery.reset(!drill && !round);
   gate.reset();
+  route.setTree(true);
+  treePicture.reset();
+  audio.clear();
   round = round ? createTraining() : null;
   state = round?.world ?? createSession();
-  if (game) {
-    game = treeRound();
+  game = drill ? wake(state.tick) : null;
+  if (drill) {
     state.players.forEach((p, i) => {
       p.x = i ? 2 : -2;
       p.z = tree.z + 1.6;
     });
   }
-  treeButton.textContent = game ? "Exit · B" : "Tree · B";
+  treeButton.textContent = drill ? "Exit · B" : "Tree · B";
   prev = state;
   controls.reset();
   controls.clear();
@@ -111,17 +122,41 @@ function reset() {
     a.motion?.reset();
   });
 }
+/** A new fight. Its pictures and sounds load with the first one. */
+function wake(tick: number) {
+  audio.load();
+  return treeRound(tick);
+}
 function toggleDrill() {
-  game = null;
+  drill = false;
   round = round ? null : createTraining();
   reset();
   canvas.focus();
 }
 document.querySelector("#start")!.addEventListener("click", toggleDrill);
+const soundButton = document.querySelector<HTMLButtonElement>("#sound")!;
+function showSound() {
+  soundButton.textContent = audio.muted ? "Muted · M" : "Sound · M";
+  soundButton.setAttribute("aria-pressed", String(!audio.muted));
+}
+function toggleSound() {
+  audio.toggle();
+  audio.unlock();
+  showSound();
+}
+showSound();
+soundButton.addEventListener("click", () => {
+  toggleSound();
+  canvas.focus();
+});
+// Browsers allow sound only after a key press or a tap.
+for (const gesture of ["keydown", "pointerdown"])
+  window.addEventListener(gesture, () => audio.unlock());
 window.addEventListener("keydown", (e) => {
   if (modal.open || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.code === "KeyB") toggleTree();
   if (e.code === "KeyT") toggleDrill();
+  if (e.code === "KeyM") toggleSound();
   if (e.code === "F3") {
     e.preventDefault();
     inspect = !inspect;
@@ -157,7 +192,7 @@ function step(pads: readonly (Gamepad | null)[]) {
   if (round?.finished) return;
   prev = state;
   state = stepMovement(state, inputs);
-  const open = routeReady && !game && !round;
+  const open = routeReady && !drill && !round;
   state.players.forEach((p, i) => {
     const old = prev.players[i];
     Object.assign(p, route.constrain(old, p, open, gate.passable));
@@ -178,22 +213,32 @@ function step(pads: readonly (Gamepad | null)[]) {
   // The first step onto the road wakes the gate. It then stays open.
   if (open && state.players.some((p) => route.progress(p) > 0.5)) gate.wake();
   gate.step(1 / TICKS_PER_SECOND, state.players);
-  scenery.step(
-    state,
-    inputs.map((x) => x.shootPressed),
-    state.players.map((p, i) => !!(p.dodgeTicks || prev.players[i].dodgeTicks)),
-  );
-  game?.step(
-    state.players,
-    inputs.map((x) => x.shootPressed),
-    state.players.map((p, i) => !!(p.dodgeTicks || prev.players[i].dodgeTicks)),
-  );
+  const pressed = inputs.map((x) => x.shootPressed),
+    dodging = state.players.map(
+      (p, i) => !!(p.dodgeTicks || prev.players[i].dodgeTicks),
+    );
+  // During the fight every throw is for the tree.
+  const fighting = !!game && !game.duel.over;
+  scenery.step(state, fighting ? [false, false] : pressed, dodging);
+  // In free play, a throw near the tree wakes it when no stone is in reach.
+  const wakes = (p: (typeof state.players)[number], i: number) =>
+    pressed[i] && !dodging[i] && !scenery.shots[i].age && wakesTree(p);
+  if (!game && !round && state.players.some(wakes))
+    game = wake(state.tick - 1); // this tick is the first of the fight
+  // Both walked away: the tree calms down and has all its hearts again.
+  if (game && !drill && !game.duel.over && leftTree(state.players)) game = null;
+  if (game) {
+    game.step(state.players, pressed, dodging);
+    route.setTree(!game.duel.gone);
+    audio.step(state.tick, game.duel.moments);
+  }
   state.players.forEach((p, i) => {
     const old = prev.players[i],
       thrower = scenery.shots[i],
-      age = game?.frame.counter?.age[i] ?? thrower.age;
+      atTree = game?.frame.counter?.age[i] ?? 0,
+      age = atTree || thrower.age;
     if (age) {
-      const target = game ? tree : scenery.targets[thrower.target];
+      const target = atTree ? tree : scenery.targets[thrower.target];
       actors[i].body.rotation.y = Math.atan2(target.x - p.x, target.z - p.z);
     }
     actors[i].motion?.step(
@@ -209,7 +254,8 @@ function step(pads: readonly (Gamepad | null)[]) {
 const ray = new T.Raycaster();
 const aim = new T.Vector3();
 function draw(t: number) {
-  drawTree(game, state.players, controls.pads);
+  treePicture.draw(game, state.players, controls.pads);
+  treeIsBeaten = treePicture.drawDefeat(game, camera);
   drawTrainer(round, inspect);
   if (round?.finished) t = 1;
   const positions = state.players.map((p, i) => {
@@ -247,15 +293,20 @@ function draw(t: number) {
   // Keep the camera on the solved orbit. Draw players in a separate depth pass
   // so terrain cannot hide either one at grazing angles.
   camera.lookAt(target.x, target.y, target.z);
-  env?.sample({ tick: state.tick, casting: game?.frame });
+  env?.sample({
+    tick: state.tick,
+    casting: game?.duel.over ? undefined : game?.frame,
+  });
   env?.view(camera, positions);
   // Night follows the player who is farthest along the route.
   const dark = Math.max(...positions.map((p) => route.night(p)));
-  const active = routeReady && !game && !round;
+  const active = routeReady && !drill && !round;
   scene.updateMatrixWorld();
   for (const obj of [pillar, boss]) {
-    obj.visible = true;
-    const blocked = positions.some((p) =>
+    // The defeat kit hides the tree itself, and it must stay solid.
+    const kept = obj === boss && treeIsBeaten;
+    if (!kept) obj.visible = true;
+    const blocked = !kept && positions.some((p) =>
       [0.15, 0.9, 1.65].some((y) => {
         aim.set(p.x, p.y + y, p.z).sub(camera.position);
         ray.far = aim.length();
@@ -288,7 +339,7 @@ function draw(t: number) {
     "</span>";
   if (playerLabel.innerHTML !== label) playerLabel.innerHTML = label;
 
-  if (game) {
+  if (game && !game.duel.over) {
     const heads = positions.map((v) =>
       v
         .clone()
@@ -308,6 +359,7 @@ function draw(t: number) {
         Math.max(28, ((1 - heads[i].y) * innerHeight) / 2 - 6) + "px";
     });
   } else tags.forEach((tag) => (tag.hidden = true));
+  drawHearts(game?.duel ?? null, camera);
   below.hidden = !(active && state.players.some((p) => route.atStop(p)));
   const sky = scene.background;
   const under = passage?.draw(
@@ -338,6 +390,21 @@ function draw(t: number) {
       stones: scenery.debug(),
       reacting: boss.userData.reacting,
       casting: game?.frame,
+      fight: game && {
+        place: drill ? "drill" : "meadow",
+        health: game.duel.fight.health,
+        hearts: game.duel.hearts.full,
+        phase: game.duel.fight.phase,
+        ticksLeft: game.duel.fight.phaseTicksRemaining,
+        reward: game.duel.fight.reward,
+        takenBy: game.duel.fight.reward?.takenBy ?? null,
+        rematchAvailable: game.duel.fight.rematchAvailable,
+        gone: game.duel.gone,
+        act: treePicture.act()?.act ?? null,
+      },
+      party: { pickaxe: game?.duel.pickaxe ?? false },
+      sound: audio.debug(),
+      treeLook: look(),
       tick: state.tick,
       training: round && {
         health: round.health,
@@ -376,6 +443,19 @@ function draw(t: number) {
       ),
     });
   }
+}
+/** The drawn tree, to prove that a reset gives back the same picture. */
+function look() {
+  const joints: Record<string, number[]> = {};
+  boss.traverse((n) => {
+    if (n.name && !(n instanceof T.Mesh))
+      joints[n.name] = [
+        ...n.position.toArray(),
+        ...n.quaternion.toArray(),
+        ...n.scale.toArray(),
+      ];
+  });
+  return { visible: boss.visible, joints };
 }
 const debug = new URLSearchParams(location.search).has("debug");
 let last = performance.now();

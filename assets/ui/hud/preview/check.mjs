@@ -28,7 +28,7 @@ const boxes = (p) => p.evaluate(() => [...stage.querySelectorAll(".lw-hud i")].f
 const shared = (a, c) => Math.max(0, Math.min(a[2], c[2]) - Math.max(a[0], c[0])) * Math.max(0, Math.min(a[3], c[3]) - Math.max(a[1], c[1]));
 
 async function cover() { // no hero and no tree face under a picture, in both locks, wide and tall
-  let views = 0, most = 0, closest = 1;
+  let views = 0, most = 0, closest = 1, low = 0;
   await Promise.all([["wide", 1280, 720], ["wide", 1920, 1080], ["tall", 390, 844]].map(async ([shape, w, h]) => {
     const p = await b.page(w, h, shape === "tall" ? 2 : 1);
     for (const [place, two] of Object.entries(VIEW_STATE)) for (const state of two) for (const mode of ["low", "high"]) {
@@ -39,10 +39,11 @@ async function cover() { // no hero and no tree face under a picture, in both lo
         for (const n of list) { assert.equal(shared(real, n.box), 0, `${n.name} covers ${i < 2 ? "player " + (i + 1) : "the tree"} in ${place} ${mode} ${w}x${h}`); closest = Math.min(closest, Math.max(real[0] - n.box[2], n.box[0] - real[2], real[1] - n.box[3], n.box[1] - real[3]) / h); }
       }
       const area = list.reduce((s, n) => s + shared(n.box, [0, 0, w, h]), 0) / (w * h); most = Math.max(most, area); views++;
+      if (shape === 'tall') low = Math.max(low, list.reduce((s, n) => s + shared(n.box, [0, h * 0.6, w, h]), 0) / (w * h * 0.4));
     }
     await p.close();
   }));
-  report.cover = `0 pictures over a hero or the tree in ${views} views; nearest gap ${(closest * 100).toFixed(1)}% of the height; the HUD takes at most ${(most * 100).toFixed(1)}% of the screen`;
+  report.cover = `0 pictures over a hero or the tree in ${views} views; nearest gap ${(closest * 100).toFixed(1)}% of the height; the HUD takes at most ${(most * 100).toFixed(1)}% of the screen; in portrait at most ${(low * 100).toFixed(1)}% of the near ground (the lowest 40%)`;
 }
 
 async function fit() { // everything inside the screen, no group over another
@@ -91,7 +92,7 @@ async function contrast() { // for each picture: on every ground one of its two 
     const r = (a, z) => { const [p, q] = [mid(a), mid(z)].sort((m, n) => n - m); return (p + 0.05) / (q + 0.05); };
     return { heart: r("heart-full", "heart-empty"), leaf: r("leaf-full", "leaf-gone") };
   });
-  assert(report.states.heart > 2 && report.states.leaf > 3, JSON.stringify(report.states));
+  assert(report.states.heart > 4 && report.states.leaf > 3, JSON.stringify(report.states));
   await p.close();
 }
 
@@ -101,7 +102,9 @@ async function behave(still) {
     hud.set(STATES.rich); const start = nodes(), before = stage.innerHTML; hud.set(STATES.rich); out.same = stage.innerHTML === before;
     for (const [x, y] of [[0, 0], [1280, 0], [0, 720], [1280, 720], [640, 360]]) hud.pulse("gold", { x, y, amount: 25 });
     for (let k = 0; k < 60; k++) hud.pulse("gold", { x: 300 + k, y: 300, amount: 10 });
-    hud.set({ tree: { health: 2, phase: "stagger" } }); hud.pulse("tree"); hud.pulse("hero-1"); hud.pulse("hero-2"); hud.pulse("pickaxe-1");
+    const leaves = () => [...stage.querySelectorAll('.lw-twig .leaf:not(.lw-fall)')].map((n) => n.dataset.sprite).join(), falls = () => stage.querySelectorAll('.lw-fall').length;
+    hud.set({ tree: { health: 2 } }); hud.set({ tree: null }); hud.set({ tree: { health: 2 } }); const same = leaves(); hud.pulse('tree'); hud.pulse('tree'); out.noLeaf = falls() === 0 && leaves() === same; hud.set({ tree: { health: 3 } });
+    hud.set({ tree: { health: 2, phase: "stagger" } }); hud.set({ gold: 9999 }); hud.pulse("tree"); hud.pulse("tree"); out.oneLeaf = falls() === 1; hud.pulse("hero-1"); hud.pulse("hero-2"); hud.pulse("pickaxe-1");
     out.gains = stage.querySelectorAll(".lw-gain").length; out.leaf = !!stage.querySelector(".lw-fall");
     out.moves = document.getAnimations().map((a) => a.animationName); await wait(150);
     out.outside = [...stage.querySelectorAll(".lw-gain")].slice(0, 5).filter((n) => { const q = n.getBoundingClientRect(); return q.left < -8 || q.top < -8 || q.right > 1288 || q.bottom > 728; }).length;
@@ -111,7 +114,7 @@ async function behave(still) {
     out.text = stage.querySelector(".lw-hud").innerText.trim(); hud.dispose(); hud.dispose(); hud.set({ gold: 5 }); hud.pulse("gold"); out.after = stage.querySelectorAll(".lw-hud").length;
     return out;
   });
-  assert(r.same && r.leaf && r.gains === 65 && r.outside === 0 && r.left === 0 && r.running === 0 && r.throws === 6 && r.after === 0 && r.text === "", JSON.stringify(r));
+  assert(r.same && r.leaf && r.noLeaf && r.oneLeaf && r.gains === 65 && r.outside === 0 && r.left === 0 && r.running === 0 && r.throws === 6 && r.after === 0 && r.text === "", JSON.stringify(r));
   assert.equal(r.keeps, "Gold: 12|Tree: 0 of 3, fight|Player 1: full, has the golden pickaxe");
   if (still) assert(r.moves.length && r.moves.every((n) => ["lw-flash", "lw-hold"].includes(n)), r.moves.join()); else assert(r.moves.includes("lw-hit") && r.moves.includes("lw-rise") && r.moves.includes("lw-fall"));
   report[still ? "reduced" : "motion"] = `65 "+n" at one time, 0 nodes and 0 animations left; movements: ${[...new Set(r.moves)].join(", ")}`;

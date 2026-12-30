@@ -50,6 +50,6 @@ def encode(q):  # all qualities at the same time, then the best one that fits
 
 
 with ThreadPoolExecutor(4) as pool:
-    q, data = max((x for x in pool.map(encode, (70, 60, 50, 42, 35, 28)) if len(x[1]) < 590 * 1024), key=lambda x: x[0])
+    q, data = max((x for x in pool.map(encode, (60, 50, 42, 35, 28, 22, 16)) if len(x[1]) < 590 * 1024), key=lambda x: x[0])
 (out / "moving.webp").write_bytes(data)
 print("moving", len(film), "frames, quality", q, round(len(data) / 1024), "KB")

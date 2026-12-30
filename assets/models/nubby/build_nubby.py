@@ -83,10 +83,12 @@ def main():
             n = under.get(n, "Body") if n != "Figure" else "Nubby"
         return p
     fist = reach("Punch", 16, "ArmR", cell(0, .4, -11))
+    far = {t: max(reach("Punch", t, "ArmR", p).y for quad, _ in made["ArmR"].quads for p in quad) for t in range(13, 24)}
+    longest = max(far, key=far.get)
     coin = reach("Drop", 24, "TailCoin", (0, 0, 0))
     pts = []
     for n in parts:
-        if n not in ("EyesHappy", "EyesScared", "EyesFierce", "MouthOh", "MouthGrit"):
+        if n not in ("EyesHappy", "EyesScared", "EyesFierce", "MouthOh", "MouthGrit", "MouthWobble"):
             pts += [reach("Idle", 0, n, p) for quad, _ in made[n].quads for p in quad]
     out3 = lambda v: [round(c, 4) for c in cubes.point(v)]
     lo, hi = [min(p[k] for p in pts) for k in range(3)], [max(p[k] for p in pts) for k in range(3)]
@@ -94,7 +96,7 @@ def main():
     facts = {
         "version": 1, "ticksPerSecond": 60, "units": "metres, Y up. The origin is on the floor, between the feet. The face looks along -Z",
         "bounds": {"min": out3(V((lo[0], hi[1], lo[2]))), "max": out3(V((hi[0], lo[1], hi[2]))), "height": round(hi[2], 4), "radius": .34, "note": "min and max: standing, with ears and tail. radius: a proposal for the collision"},
-        "punch": {"reach": round(fist.y, 4), "point": out3(fist), "hit": 16, "recovered": 38, "note": "the front of the fist on the tick of the hit. Drawing only: the game decides what a punch does"},
+        "punch": {"reach": round(fist.y, 4), "point": out3(fist), "hit": 16, "recovered": 38, "mesh": {"atHit": round(far[16], 4), "farthest": round(far[longest], 4), "tick": longest}, "note": "point and reach: the middle of the front of the glove on the tick of the hit. Use them. mesh: the outermost corner of the glove, which is round and tilted, so it goes a little farther. Drawing only: the game decides what a punch does"},
         "clips": {n: {"ticks": last(n), "loop": n in act.LOOPS, "next": None if n in act.LOOPS else "Idle", "reduced": n + "Calm"} for n in act.CLIPS},
         "stride": {"Walk": 1.2, "Run": 1.6, "note": "metres in one loop at rate 1: walk 3 m/s, run 6 m/s. rate = speed / that speed"},
         "cues": {"Walk": {"stepL": 0, "stepR": 12}, "Run": {"stepL": 0, "stepR": 8}, "Punch": {"windup": 0, "ready": 13, "hit": 16, "recover": 21}, "Drop": {"windup": 0, "jump": 9, "coin": 24, "land": 29, "newCoin": 38}, "Cheer": {"jump": 0, "land": 22, "jump2": 23, "land2": 45}},

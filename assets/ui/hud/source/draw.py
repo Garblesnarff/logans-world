@@ -55,15 +55,11 @@ def cross(im, x, y, r, colour=INK):
 
 
 def squeeze(im, x, y, r, way):
-    return lines(im, INK, [(x - r * way, y - r), (x + r * way, y), (x - r * way, y + r)], width=2)
+    return lines(im, INK, [(x - r * way, y - r), (x + r * way, y), (x - r * way, y + r)], width=3)
 
 
-def drop(im, x, y):
-    return put(im, rim(chars(["  b  ", " bb  ", " bbb ", "bwbbb", "bbbbb", " bbb "], {"b": (72, 170, 255), "w": WHITE}), INK, 1, False), x, y)
-
-
-def plaster(im, x, y):
-    return put(im, chars([" iiiiiiiii ", "icccciccccci"[:11] + "i", "iccciwiwccci", "icccciicccci", " iiiiiiiiii "], {"i": INK, "c": (255, 214, 164), "w": WHITE}), x, y)
+def tear(im, x, y):
+    return put(im, rim(chars(["   b   ", "   bb  ", "  bbb  ", " bbbbb ", "bwbbbbb", "bwbbbbb", "bwwbbbb", " bbbbb ", "  bbb  "], {"b": (72, 170, 255), "w": WHITE}), INK, 1, False), x, y)
 
 
 def face(n, state):
@@ -87,14 +83,13 @@ def face(n, state):
         d.rectangle((5, 16, 30, 21), fill=(*skin, 255))
     d.rectangle(mouth, fill=(*skin, 255))
     x0, y0, x1, y1 = mouth
-    if state == "hurt":
-        squeeze(im, *eyes[0], 3, 1)
-        squeeze(im, *eyes[1], 3, -1)
-        m = (y0 + y1) // 2
-        zig = [(x0 + 3 + k * 4, m + (2 if k % 2 else -1)) for k in range((x1 - x0 - 4) // 4 + 1)]
-        lines(im, INK, zig, width=2)
-        plaster(im, 13 if n == 1 else 15, 13 if n == 1 else 22)
-        drop(im, 29 if n == 1 else 27, 17 if n == 1 else 23)
+    if state == "hurt":  # three big signs, so that they stay at 45 pixels: shut eyes, a wide mouth, two tears
+        y = eyes[0][1] - 1
+        squeeze(im, eyes[0][0] - 1, y, 5, 1)
+        squeeze(im, eyes[1][0] + 1, y, 5, -1)
+        c = (eyes[0][0] + eyes[1][0]) // 2
+        d.ellipse((c - 7, y1 - 11, c + 7, y1 + 1), fill=(*INK, 255))
+        d.ellipse((c - 4, y1 - 5, c + 4, y1), fill=(255, 108, 128, 255))
     else:
         for x, y in eyes:
             cross(im, x, y, 3)
@@ -113,12 +108,19 @@ def medal(n, state):
     for k in range(12):
         a = k * math.pi / 6 + .26
         lines(im, DARK, [(c + 25.5 * math.cos(a), c + 25.5 * math.sin(a)), (c + 28.5 * math.cos(a), c + 28.5 * math.sin(a))])
+    if state == "hurt":  # "ouch": a pale burst that breaks the ring, so that the outline changes too
+        burst = lambda r0, r1: [(c + (r0, r1)[k % 2] * math.sin(k * math.pi / 10), c + (r0, r1)[k % 2] * math.cos(k * math.pi / 10)) for k in range(20)]
+        ImageDraw.Draw(im).polygon(burst(33, 23), fill=(*INK, 255))
+        ImageDraw.Draw(im).polygon(burst(30, 21), fill=(255, 244, 190, 255))
     if state == "out":
         lines(im, INK, [(46, 4), (43, 9), (47, 13)], [(3, 40), (9, 38), (12, 42)], width=2)
     big = new(66, 72)
     put(big, im, 2, 8)
     f = rim(face(n, state), INK, 1)
     put(big, f, 33 - f.width // 2, 39 - f.height // 2 - (2 if n == 1 else 3))
+    if state == "hurt":
+        tear(big, 6, 38)
+        tear(big, 51, 38)
     if state == "out":
         for x, y in ((8, 4), (27, 0), (47, 4)):
             put(big, rim(star(13), INK, 1), x, y)
@@ -143,14 +145,15 @@ def tree_face(state):
         lines(im, INK, [(10, 5), (22, 10)], [(40, 5), (28, 10)], width=3)
         d.rectangle((14, 18, 36, 26), fill=(*bark, 255))
         d.polygon([(15, 25), (18, 20), (32, 20), (35, 25), (31, 23), (19, 23)], fill=(*INK, 255))
-    elif state == "stagger":
-        d.rectangle((10, 4, 40, 17), fill=(*bark, 255))
-        for x in (17, 33):
-            d.ellipse((x - 6, 4, x + 5, 15), fill=(*lit, 255))
-            pts = [(x + (r := .55 * k) * math.cos(k * .9), 9.5 + r * math.sin(k * .9)) for k in range(10)]
-            lines(im, INK, pts)
-        d.ellipse((20, 19, 30, 26), fill=(*INK, 255))
-        d.rectangle((23, 24, 27, 27), fill=(255, 108, 128, 255))
+    elif state == "stagger":  # huge eyes that turn, and the tongue out
+        d.rectangle((6, 2, 44, 17), fill=(*bark, 255))
+        for x in (13, 36):
+            d.ellipse((x - 10, 0, x + 10, 20), fill=(*INK, 255))
+            d.ellipse((x - 8, 2, x + 8, 18), fill=(*WHITE, 255))
+            lines(im, INK, [(x + (r := .45 * k) * math.cos(k * .62), 10 + r * math.sin(k * .62)) for k in range(18)], width=2)
+        d.rectangle((13, 21, 37, 27), fill=(*bark, 255))
+        d.ellipse((15, 20, 35, 27), fill=(*INK, 255))
+        d.rectangle((22, 23, 31, 29), fill=(255, 108, 128, 255))
     else:
         d.rectangle((10, 4, 40, 17), fill=(*bark, 255))
         for x in (17, 33):
@@ -176,9 +179,12 @@ def tree_face(state):
         ImageDraw.Draw(out).polygon([(64, 5), (75, 8), (72, 13), (75, 18), (64, 17)], fill=(*WHITE, 255))
         put(out, leaf().resize((11, 12), Image.NEAREST), 28, 14)
     put(out, im, 13, 24)
-    if state == "stagger":
-        for x, y in ((6, 14), (30, 2), (56, 12)):
-            put(out, rim(star(13), INK, 1), x, y)
+    if state == "stagger":  # the whole tree leans over, and three big stars go round it
+        big = new(76, 62)
+        put(big, out.resize((68, 55), Image.NEAREST).rotate(-9, Image.NEAREST, expand=True), 0, 2)
+        out = big.crop((0, 0, 76, 62))
+        for x, y in ((1, 12), (24, 0), (53, 5)):
+            put(out, rim(star(19, (255, 224, 70)), INK, 1), x, y)
     return sticker(out)
 
 
@@ -341,23 +347,14 @@ def picture(kind, n):
         put(im, body, 37, 38, True)
         for x, y in ((66, 30), (74, 38), (58, 24)):
             put(im, rim(star(9, WHITE), INK, 1), x, y, True)
-    elif kind == "behind":
-        d = ImageDraw.Draw(im)
-        d.ellipse((50, 13, 74, 23), fill=(*INK, 255))  # the place behind the tree
-        d.ellipse((51, 14, 73, 22), fill=(110, 240, 120, 255))
-        d.ellipse((55, 16, 69, 20), fill=(210, 255, 190, 255))
-        for width, colour in ((8, INK), (5, col)):
-            pts = [(20, 50), (12, 40), (12, 28), (22, 18), (36, 14), (47, 15)]
-            d.line(pts, fill=(*colour, 255), width=width, joint="curve")
-        put(im, rim(arrow(13, col, 270), INK, 1), 51, 16, True)
-        put(im, rim(plate("tree", tall=44, colours=18), INK, 1), 46, 38, True)
-        put(im, rim(plate(f"stand{n}", tall=26, colours=14), INK, 1), 21, 49, True)
-    elif kind == "friend":
-        # the friend shoots from the front, and the owner of the card stands safe behind the tree
-        put(im, rim(plate(f"stand{n}", tall=32, colours=16, flip=True), INK, 1), 71, 27, True)
-        put(im, rim(plate("tree", tall=44, colours=18), INK, 1).crop((9, 0, 45, 46)), 40, 13)
-        put(im, man("shoot", m, 40), 17, 37, True)
-        put(im, ball(15), 38, 40, True)
+    elif kind == "behind":  # one idea: stand here, behind the tree
+        put(im, rim(plate(f"stand{n}", tall=44, colours=18, flip=n == 2), INK, 1), 48, 32, True)
+        put(im, rim(plate("tree", tall=52, colours=18), INK, 1).crop((9, 0, 50, 54)), 7, 7)
+        put(im, rim(arrow(17, col, 90), INK, 1), 69, 36, True)
+    elif kind == "friend":  # one idea: your friend shoots the tree. The big arrow of light goes from the friend to the tree
+        put(im, man("shoot", m, 50), 21, 34, True)
+        put(im, rim(plate("tree", tall=66, colours=18), INK, 1).crop((12, 0, 40, 56)), 52, 5)
+        put(im, ball(17), 45, 32, True)
     elif kind == "walk":
         d = ImageDraw.Draw(im)
         d.ellipse((47, 44, 77, 58), fill=(*INK, 255))
@@ -367,10 +364,26 @@ def picture(kind, n):
         put(im, man("walk", n, 42), 25, 35, True)
         for x in (40, 45):
             d.rectangle((x, 53, x + 2, 54), fill=(120, 160, 84, 255))
+    elif kind == "join":  # a gamepad, and the one button that lets you in
+        im = card(col)
+        shape = [(20, 18), (64, 18), (71, 23), (76, 46), (72, 54), (64, 53), (56, 42), (28, 42), (20, 53), (12, 54), (8, 46), (13, 23)]
+        body = new(W, H)
+        ImageDraw.Draw(body).polygon(shape, fill=(92, 84, 128, 255))
+        ImageDraw.Draw(body).line([(20, 19), (64, 19)], fill=(150, 142, 184, 255), width=2)
+        put(im, rim(body, INK, 2).crop((2, 2, W + 2, H + 2)), 0, 0)
+        d = ImageDraw.Draw(im)
+        for box in ((18, 28, 30, 32), (22, 24, 26, 36)):
+            d.rectangle(box, fill=(*INK, 255))
+        for x, y in ((47, 28), (69, 32)):
+            d.ellipse((x - 2, y - 2, x + 2, y + 2), fill=(*INK, 255))
+        d.ellipse((50, 30, 66, 46), fill=(*INK, 255))
+        d.ellipse((52, 32, 64, 44), fill=(*GOLD, 255))
+        d.ellipse((54, 34, 58, 37), fill=(*SHINE, 255))
+        put(im, rim(arrow(17, col, 180), INK, 1), 58, 19, True)
     return rim(im, WHITE, 1)
 
 
-KINDS = ("move", "dodge", "throw", "swing", "behind", "friend", "walk")
+KINDS = ("move", "dodge", "throw", "swing", "behind", "friend", "walk", "join")
 for n in (1, 2):
     for kind in KINDS:
         add(f"hint-{kind}-{n}", picture(kind, n))

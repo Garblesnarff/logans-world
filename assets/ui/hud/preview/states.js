@@ -10,4 +10,5 @@ export const STATES = {
   mine: { heroes: two({ pickaxe: true, hint: "swing" }, { hint: "move", input: "pad" }), tree: null, gold: 135, card: null },
   rich: { heroes: two({ pickaxe: true, hint: "swing" }, { pickaxe: true, hint: "swing", input: "pad" }), tree: { health: 3, phase: "fight" }, gold: 9999, card: null },
 };
+STATES.join = { heroes: two({}, { hint: "join", input: "pad" }), tree: { health: 3, phase: "fight" }, gold: 0, card: null };
 export const VIEW_STATE = { meadow: ["fight", "stagger"], stairs: ["stairs", "below"], room: ["mine", "rich"] };

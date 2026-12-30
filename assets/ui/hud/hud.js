@@ -3,11 +3,11 @@ import map from "./hud.json";
 
 export const atlasUrl = new URL("./hud.png", import.meta.url).href;
 export const sprites = map.sprites;
-export const HINTS = ["move", "dodge", "throw", "swing", "behind", "friend", "walk"];
+export const HINTS = ["move", "dodge", "throw", "swing", "behind", "friend", "walk", "join"];
 /** Which key or button goes with a hint. "friend" has none: the other hero acts. */
 const KEYS = {
   move: ["keys-move-1", "keys-move-2", "pad-move"], walk: ["keys-move-1", "keys-move-2", "pad-move"], behind: ["keys-move-1", "keys-move-2", "pad-move"],
-  dodge: ["key-space", "key-shift", "pad-dodge"], throw: ["key-f", "key-l", "pad-throw"], swing: ["key-e", "key-k", "pad-swing"],
+  dodge: ["key-space", "key-shift", "pad-dodge"], throw: ["key-f", "key-l", "pad-throw"], swing: ["key-e", "key-k", "pad-swing"], join: ["pad-dodge", "pad-dodge", "pad-dodge"], // only a gamepad joins, with its bottom button
 };
 const HEARTS = { full: 2, hurt: 1, out: 0 }, PHASES = ["fight", "stagger", "beaten"];
 const HERO = { health: "full", pickaxe: false, input: "keys", hint: null }, MOST_GOLD = 9999;
@@ -36,7 +36,8 @@ const CSS = `
 .lw-card{left:50%;translate:-50% 0}
 .lw-tall .lw-hero{flex-direction:column;align-items:center}
 .lw-tall .lw-slot{padding-top:0}
-.lw-tall .lw-tree{bottom:calc(var(--bottom) + var(--s)*134)}
+.lw-tall .lw-tree{flex-direction:column}
+.lw-tall .lw-twig{margin:calc(var(--s)*-6) 0 0;width:calc(var(--s)*108);flex-wrap:wrap;justify-content:center;z-index:1}
 @keyframes lw-hit{0%{transform:scale(1)}15%{transform:scale(1.22) rotate(-7deg);filter:brightness(1.9)}40%{transform:scale(.94) rotate(6deg)}70%{transform:scale(1.05) rotate(-2deg)}100%{transform:scale(1)}}
 @keyframes lw-pop{0%{transform:scale(1)}30%{transform:scale(1.3)}100%{transform:scale(1)}}
 @keyframes lw-fall{0%{transform:none;opacity:1}30%{transform:translate(calc(var(--s)*10),calc(var(--s)*10)) rotate(35deg)}60%{transform:translate(calc(var(--s)*-8),calc(var(--s)*24)) rotate(-40deg);opacity:1}100%{transform:translate(calc(var(--s)*6),calc(var(--s)*44)) rotate(50deg);opacity:0}}
@@ -58,9 +59,10 @@ export function createHud(root, { reducedMotion, inset = {} } = {}) {
   const hud = el("div", "lw-hud"), style = el("style", "", hud);
   style.textContent = CSS;
   hud.style.zIndex = "2"; hud.style.setProperty("--atlas", `url("${atlasUrl}")`);
-  let s = 1, disposed = false;
+  let s = 1, small = 1, lost = null, disposed = false; // lost: the leaf that the last hit took away
   let state = { heroes: [{ ...HERO }, { ...HERO }], tree: null, gold: 0, card: null };
 
+  const scaleOf = (n) => (n.closest(".lw-hint,.lw-tree") ? small : s);
   /** scale is in screen pixels for one pixel of the picture. */
   function size(n, scale) {
     const [x, y, w, h] = sprites[n.dataset.sprite], px = (v) => `${v * scale}px`;
@@ -70,7 +72,7 @@ export function createHud(root, { reducedMotion, inset = {} } = {}) {
     n.hidden = !name;
     if (!name || n.dataset.sprite === name) return n;
     if (!sprites[name]) throw new Error(`The HUD has no picture "${name}"`);
-    n.dataset.sprite = name; size(n, s);
+    n.dataset.sprite = name; size(n, scaleOf(n));
     return n;
   }
   const label = (n, text) => { n.setAttribute("role", "img"); n.setAttribute("aria-label", text); }; // for screen readers only
@@ -134,7 +136,9 @@ export function createHud(root, { reducedMotion, inset = {} } = {}) {
     const edge = (v) => `${(v ?? 0) + Math.round(5 * s)}px`;
     for (const [k, v] of Object.entries({ "--s": `${s}px`, "--g": `${2 * s}px`, "--top": edge(inset.top), "--right": edge(inset.right), "--bottom": edge(inset.bottom), "--left": edge(inset.left) })) hud.style.setProperty(k, v);
     hud.classList.toggle("lw-tall", width < height);
-    for (const n of hud.querySelectorAll("i[data-sprite]")) size(n, s);
+    small = width < height ? Math.max(1, Math.round(s * dpr * 0.75)) / dpr : s; // on a tall screen the ground is narrow: cards and tree are a step smaller
+    for (const n of [tree, ...heroes.map((h) => h.hint)]) n.style.setProperty("--s", `${small}px`);
+    for (const n of hud.querySelectorAll("i[data-sprite]")) size(n, scaleOf(n));
     placeCard();
   }
   const motion = () => hud.classList.toggle("lw-still", reducedMotion ?? media.matches);
@@ -165,6 +169,9 @@ export function createHud(root, { reducedMotion, inset = {} } = {}) {
     if (![null, "reward", "below"].includes(to.card)) throw new Error(`Unknown card "${to.card}"`);
     if (!Number.isFinite(to.gold)) throw new Error("gold must be a number");
     to.gold = Math.max(0, Math.floor(to.gold));
+    const was = state.tree, is = to.tree;
+    if (was && is && was.maxHealth === is.maxHealth && is.health < was.health) lost = is.health; // stays until pulse shows it
+    else if (!is || !was || is.maxHealth !== was.maxHealth || is.health > was.health) lost = null;
     state = to; draw();
   }
 
@@ -179,7 +186,7 @@ export function createHud(root, { reducedMotion, inset = {} } = {}) {
     else if (what === "pickaxe" && hero) play(hero.pick, "lw-pop");
     else if (what === "tree" && !slot) {
       play(treeFace, "lw-hit");
-      const cell = state.tree && twig.children[state.tree.health]; // the leaf that set() has just taken away
+      const cell = lost !== null && twig.children[lost]; lost = null; // only a leaf that set() took away falls, and only once
       if (cell) { const n = show(el("i", "leaf lw-fall", cell), "leaf-full"); n.dataset.once = "1"; }
     } else if (what === "gold" && !slot) {
       play(coin, "lw-pop");

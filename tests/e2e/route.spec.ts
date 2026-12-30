@@ -329,7 +329,7 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
       expect(bottom.route.zone).toBe("room");
       expect(bottom.route.stop).toBe(false);
       expectFollowed(bottom);
-      await expect(page.locator("#below")).toBeHidden();
+      await expect(page.locator("#hud .lw-card")).toBeHidden();
       for (const [i, p] of bottom.players.entries()) {
         expect(p.z).toBeLessThan(-43.6);
         expect(bottom.route.heights[i]).toBeCloseTo(1.5 - 3.78, 6);
@@ -351,7 +351,7 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
         heights: [0, 0],
         stop: false,
       });
-      await expect(page.locator("#below")).toBeHidden();
+      await expect(page.locator("#hud .lw-card")).toBeHidden();
       expect(errors.get(page)).toEqual([]);
     });
 

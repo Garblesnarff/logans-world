@@ -1,0 +1,131 @@
+{
+ "version": 1,
+ "ticksPerSecond": 60,
+ "units": "metres, Y up. The origin is on the floor, in the middle of the slime. The face looks along -Z",
+ "bounds": {
+  "body": {
+   "min": [
+    -0.6562,
+    0.0,
+    -0.5938
+   ],
+   "max": [
+    0.6562,
+    0.9375,
+    0.9062
+   ]
+  },
+  "height": 1.0312,
+  "radius": 0.6562,
+  "stone": {
+   "size": 1.3125,
+   "above": 0.025
+  }
+ },
+ "redSide": {
+  "centre": 180,
+  "arc": 150,
+  "from": 105,
+  "to": 255,
+  "note": "degrees round +Y from the way that the face looks. Drawing only: the game decides what a hit does"
+ },
+ "clips": {
+  "Hidden": {
+   "ticks": 240,
+   "loop": true,
+   "next": null,
+   "reduced": "HiddenCalm"
+  },
+  "Wake": {
+   "ticks": 54,
+   "loop": false,
+   "next": "Idle",
+   "reduced": "WakeCalm"
+  },
+  "Idle": {
+   "ticks": 96,
+   "loop": true,
+   "next": null,
+   "reduced": "IdleCalm"
+  },
+  "Hop": {
+   "ticks": 42,
+   "loop": false,
+   "next": "Idle",
+   "reduced": "HopCalm"
+  },
+  "Turn": {
+   "ticks": 24,
+   "loop": false,
+   "next": "Idle",
+   "reduced": "TurnCalm"
+  },
+  "SafeHit": {
+   "ticks": 28,
+   "loop": false,
+   "next": "Idle",
+   "reduced": "SafeHitCalm"
+  },
+  "RedHit": {
+   "ticks": 30,
+   "loop": false,
+   "next": "Explode",
+   "reduced": "RedHitCalm"
+  },
+  "Explode": {
+   "ticks": 2,
+   "loop": false,
+   "next": null,
+   "reduced": "ExplodeCalm"
+  }
+ },
+ "hop": {
+  "distance": 1.5,
+  "ticks": 42,
+  "leave": 13,
+  "land": 30,
+  "height": 0.62
+ },
+ "turn": {
+  "ticks": 24,
+  "from": 5,
+  "to": 17,
+  "most": 120
+ },
+ "cues": {
+  "Hidden": {
+   "peek": 144,
+   "shut": 206
+  },
+  "Wake": {
+   "rattle": 0,
+   "jump": 12,
+   "land": 34,
+   "stoneBreaks": 42,
+   "awake": 54
+  },
+  "Hop": {
+   "windup": 0,
+   "leave": 13,
+   "land": 30
+  },
+  "Turn": {
+   "turn": 5
+  },
+  "SafeHit": {
+   "bounce": 0,
+   "laugh": 8
+  },
+  "RedHit": {
+   "redHit": 0,
+   "pop": 30
+  }
+ },
+ "burst": {
+  "ticks": 300,
+  "stars": 26,
+  "paper": 80,
+  "dropsLand": 45,
+  "dropsFade": 240
+ }
+}

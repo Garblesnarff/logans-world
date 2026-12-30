@@ -90,21 +90,23 @@ def wall(name, wide):
     """The lower 1.5 m of a wall. The foot stands out and is dark, so the floor ends clearly."""
     m = Mesh(name)
     r = m.rng
-    rows = [(.3, "abyss", .06)]
-    while sum(h for h, *_ in rows) < 1.28:
-        rows.append((r.choice((.2, .26, .34)), r.choice(("cobalt", "azure", "cobalt", "abyss")), r.uniform(-.05, .03)))
-    left = 1.5 - sum(h for h, *_ in rows)
-    rows[-1] = (rows[-1][0] + left, *rows[-1][1:])
-    strata(m, wide, 0, rows)
-    if name.endswith("b"):  # one in three carries an old curl, so a curl alone does not give the door away
-        relief(m, .3, .82, .02)
+    strata(m, wide, 0, wall_rows(r))
+    if name.endswith("b"):  # every curl of the room turns the same way. Only the curl of the door turns the other way
+        relief(m, CURL_SIZE, CURL_UP, .055)
     return m
 
 
-def relief(m, size, y, z, tile="sky", tint=1.0, turns=1.6, x=0, flex=None):
-    """A flat curl, carved to stand 3 cm out of the wall."""
+CURL_SIZE, CURL_UP = .5, .95
+
+
+def relief(m, size, y, z, tile="sky", tint=1.0, turns=1.6, x=0, flex=None, wrong=False):
+    """A flat curl, carved to stand 3 cm out of the wall. wrong: mirrored."""
     start = len(m.faces)
     P.coil(m, (x - size * .62, y - size * .5), (-.2, 1), size * .78, turns, -1, size * .3, .07, tile, size * .33, .1, at=T((0, 0, z)), bevel=.012)
+    if wrong:
+        for i in range(start, len(m.faces)):
+            p, u, *rest = m.faces[i]
+            m.faces[i] = (type(p)(V((-v.x, v.y, v.z)) for v in reversed(p)), list(reversed(u)), rest[0], rest[1], list(reversed(rest[2])), list(reversed(rest[3])))
     if flex is not None:
         for f in m.faces[start:]:
             f[4][:] = [flex] * len(f[0])
@@ -199,28 +201,6 @@ def mass(name, high):
     return m
 
 
-def breaker():
-    """The end of the wave, seen from the front: the road itself stands up, folds over and curls in. x is across the room, the face looks at +Z. x 0 is its right rim."""
-    m = Mesh("breaker")
-    big, stem = 2.2, 2.1
-    at = T((-3.95, 0, 0))
-    for k in range(4):
-        m.block((.68 - .02 * k, stem / 4 + .02, .92), at @ T((0, stem / 4 * (k + .5), 0)), "azure" if k else "cobalt", P.cool(.95), .07, .02)
-        m.block((.26, stem / 4, 1.04), at @ T((.42, stem / 4 * (k + .5), 0)), "pale", P.warm(.92), .04, .01)
-    P.coil(m, (0, stem), (0, 1), big, 2.25, -1, .7, .92, "azure", .56, .058, at=at, bevel=.07, layers=1)
-    P.coil(m, (.42, stem), (0, 1), big - .42, 2.15, -1, .27, 1.04, "pale", .44, .058, at=at, bevel=.03)
-    line = Mesh("breaker-line")
-    P.coil(line, (.42, stem), (0, 1), big - .42, 2.15, -1, .1, 1.08, "line", .44, .058, at=at, bevel=0)
-    for i in range(0, len(line.faces), 6):
-        if (i // 6) % 3 < 2:
-            m.faces += line.faces[i:i + 6]
-    m.block((1.6, .6, 1.3), T((-4.1, .1, -.1)), "cobalt", 1.0, .1, .05)
-    m.block((.9, .5, 1.1), T((-4.7, .5, -.1)) @ RY(.2), "azure", .9, .1, .05)
-    for x, y, s in ((-3.7, 5.0, .3), (-2.7, 5.05, .2), (-4.6, 4.2, .24), (-1.3, 4.6, .16)):  # foam that flies off the back
-        m.block((s, s, s), T((x, y, .1)) @ turn(x, y), "foam", 1.0, s * .2)
-    return m
-
-
 # --- Pillars: a dressing round an exposed 512 mm cube ----------------------------------
 SEAT = .55
 
@@ -232,12 +212,18 @@ def drum(m, y, h, wide, tile, tint=1.0, at=None, spin=0):
 
 
 def foot(name, cracked=False):
+    """The pillar broke long ago, and its head carries the cube. Nothing is above the underside of the cube, so five faces are free."""
     m = Mesh(name)
     r = m.rng
     k = "abc".index(name[-1])
-    drum(m, 0, .16, 1.04, "azure", .92)
-    drum(m, .16, .13, .9, "kerb", .92)
-    drum(m, .29, .17, (.74, .8, .7)[k], ("pale", "sky", "worn")[k], .9)
+    drum(m, 0, .13, 1.04, "azure", .92)
+    drum(m, .13, .1, .84, "kerb", .92)
+    drum(m, .23, .17, (.6, .66, .56)[k], ("pale", "worn", "pale")[k], .9)
+    if not cracked:
+        m.block((.86, .06, .5), T((0, .43, 0)), "azure", 1.0, .02, 0)
+    head = Mesh("head")  # the two curls of the head, left and right under the cube
+    volutes(head, 0, 0, sides=(1,) if cracked else (-1, 1))
+    m.add(head, T((0, .235, 0)) @ Matrix.Diagonal((.92, .62, 1.12, 1)) @ T((0, 0, 0)))
     # The seat holds only the outer 4 cm of the cube, so the cube can be cut and lifted out.
     for i in range(4):
         a = i * TAU / 4
@@ -254,7 +240,7 @@ def foot(name, cracked=False):
             m.block((.035, h, .06), RY(a) @ T((0, y + h / 2, .5)) @ Matrix.Rotation(.35, 4, "Z"), "under", .22, 0)
         part = Mesh("fallen curl")  # it lies in front of the foot
         volutes(part, 0, 0, sides=(1,))
-        m.add(part, T((.3, .16, .62)) @ RY(.5) @ Matrix.Rotation(1.35, 4, "X") @ T((-.1, -.1, 0)))
+        m.add(part, T((-.42, .13, .42)) @ RY(.5) @ Matrix.Rotation(1.35, 4, "X") @ Matrix.Diagonal((.8, .8, .8, 1)) @ T((-.1, -.1, 0)))
     return m
 
 
@@ -272,58 +258,27 @@ def volutes(m, y, wide, tiles=("kerb", "pale"), sides=(-1, 1)):
             m.faces.append((pts, *f[1:]))
 
 
-def crown(name, cracked=False):
-    """Stands on the cube. y 0 is the top of the cube."""
-    m = Mesh(name)
-    k = "abc".index(name[-1])
-    r = m.rng
-    high = (.5, .38, .62)[k]
-    m.block((.5, .05, .5), T((0, .03, 0)), "kerb", .95, .012)
-    drum(m, .055, .1, .62, "azure", .95)
-    y, i = .155, 0
-    lean = Matrix()
-    while y < .155 + high - .01:
-        h = high / 3
-        if cracked and i == 1:
-            lean = T((.1, .02, .05)) @ Matrix.Rotation(-.24, 4, "Z") @ Matrix.Rotation(.1, 4, "X")
-        drum(m, y, h, .54, ("pale", "worn", "pale")[k], .93 - .05 * (i % 2), lean, .15 * i)
-        y, i = y + h, i + 1
-    if cracked:
-        part = Mesh("top")
-        volutes(part, y + .02, .16, sides=(-1,))  # one curl and half of the top broke off
-        part.block((.36, .12, .5), T((-.2, y + .29, 0)), "kerb", P.warm(.95), .035, .02)
-        part.block((.2, .1, .3), T((.12, y + .06, .05)) @ Matrix.Rotation(-.5, 4, "Z"), "worn", .9, .03, .03)
-        m.add(part, lean)
-        for a, yy in ((.3, .2), (2.4, .28)):
-            m.block((.035, .3, .05), RY(a) @ T((0, yy + .1, .262)) @ Matrix.Rotation(-.4, 4, "Z"), "under", .22, 0)
-    else:
-        volutes(m, y + .02, .16)
-        m.block((.86, .12, .58), T((0, y + .3, 0)), "kerb", P.warm(.97), .035, .008)
-        m.block((.6, .08, .44), T((0, y + .39, 0)), "azure", 1.0, .03, .008)
-    return m
-
-
 def rubble(name):
-    """What is left: a closed barrier 1.1 m high and 1.9 m wide, wider than deep. Low cover: a hero can crouch behind it and look over it."""
+    """What is left: a closed barrier 0.7 m high and 1.9 m wide. Low cover: it stops a shot at the knees, and the hero behind it stays in view."""
     m = Mesh(name)
     k = "abc".index(name[-1])
     r = m.rng
     side = 1 if k != 1 else -1
-    drum(m, 0, .2, 1.04, "azure", .85)
-    # The shaft broke in big round slices. They stand on edge and lean on each other like fallen books.
-    for i in range(5):
-        x = -.78 + i * .37
-        wide = (.86, 1.0, 1.06, .96, .8)[i if side > 0 else 4 - i]
-        at = T((x, wide * .47, r.uniform(-.06, .06))) @ RY(r.uniform(-.16, .16)) @ Matrix.Rotation(math.pi / 2 - side * r.uniform(.12, .3), 4, "Z")
+    drum(m, 0, .14, 1.04, "azure", .85)
+    # The shaft under the floor broke in round slices. They stand on edge and lean on each other like fallen books.
+    for i in range(6):
+        x = -.8 + i * .31
+        wide = (.52, .6, .66, .62, .56, .5)[i if side > 0 else 5 - i]
+        at = T((x, wide * .47, r.uniform(-.08, .08))) @ RY(r.uniform(-.2, .2)) @ Matrix.Rotation(math.pi / 2 - side * r.uniform(.12, .3), 4, "Z")
         for a in (0, math.pi / 4):
-            m.block((wide * .9, .3, wide * .9), at @ RY(a + .2 * i), ("pale", "worn", "kerb", "pale", "worn")[i], P.warm(r.uniform(.94, 1)), .05, .014)
-        m.block((wide * .5, .33, wide * .5), at @ RY(.4), "azure", 1.0, .03)  # blue core of each slice
-    part = Mesh("head")  # the curl of its head lies on top
+            m.block((wide * .9, .25, wide * .9), at @ RY(a + .2 * i), ("pale", "worn", "kerb", "pale", "worn", "kerb")[i], P.warm(r.uniform(.94, 1)), .045, .012)
+        m.block((wide * .5, .28, wide * .5), at @ RY(.4), "azure", 1.0, .03)  # blue core of each slice
+    part = Mesh("head")  # a curl of its head leans on the front
     volutes(part, 0, 0, sides=(1,))
-    m.add(part, T((-side * .2, 1.0, .1)) @ Matrix.Rotation(.25 * side, 4, "Z") @ RY(0 if side > 0 else math.pi) @ Matrix.Diagonal((1.15, 1.15, 1.05, 1)))
-    for i in range(12):
-        a, s = i * 2.4, r.uniform(.15, .32)
-        x, z = math.cos(a) * r.uniform(.7, .95), math.sin(a) * r.uniform(.45, .68)
+    m.add(part, T((-side * .3, .1, .42)) @ Matrix.Rotation(-.35, 4, "X") @ RY(0 if side > 0 else math.pi) @ Matrix.Diagonal((.95, .95, .6, 1)))
+    for i in range(14):
+        a, s = i * 2.4, r.uniform(.13, .28)
+        x, z = math.cos(a) * r.uniform(.7, .95), math.sin(a) * r.uniform(.4, .66)
         m.block((s * 1.2, s * .8, s), T((x, s * .3, z)) @ turn(r.uniform(0, 3), r.uniform(-.5, .5), r.uniform(-.4, .4)), ("pale", "azure", "kerb", "cobalt", "sky")[i % 5], P.cool(r.uniform(.84, .98)), .035, .02)
     return m
 
@@ -389,21 +344,39 @@ def seam():
 
 
 # --- Secret door -----------------------------------------------------------------------
+def wall_rows(r):
+    """The leaves of the lower 1.5 m of a wall."""
+    rows = [(.3, "abyss", .06)]
+    while sum(h for h, *_ in rows) < 1.28:
+        rows.append((r.choice((.2, .26, .34)), r.choice(("cobalt", "azure", "cobalt", "abyss")), r.uniform(-.05, .03)))
+    left = 1.5 - sum(h for h, *_ in rows)
+    rows[-1] = (rows[-1][0] + left, *rows[-1][1:])
+    return rows
+
+
 def door():
-    """2 x 2.5 m of ordinary wall that is one slab. The curl on it glows when it is found. Its top is a step of the road."""
+    """2 x 2.5 m of wall that is one slab. Same leaves, same joints and same curl as the wall beside it. Only one thing is wrong: its curl turns the other way."""
     m = Mesh("door")
     r = m.rng
-    y = 0
-    for h, t, o in ((.3, "abyss", .05), (.26, "cobalt", 0), (.34, "azure", -.02), (.26, "cobalt", .02), (.34, "azure", -.02), (.3, "cobalt", .01), (.26, "azure", 0), (.44, "cobalt", -.02)):
-        c = r.uniform(-.5, .5)
-        for a, b in ((-.985, c), (c, .985)):
-            m.block((b - a - .012, h - .012, .6 + o), T(((a + b) / 2, y + h / 2, o / 2 - .3)), t, P.cool(r.uniform(.88, 1)), .035, .01)
-        y += h
-    relief(m, .62, 1.28, .02, "sky", 1.0, 1.9, x=.02, flex=1.0)
-    for size, at in (((.06, 2.46, .06), (-.968, 1.23, -.01)), ((.06, 2.46, .06), (.968, 1.23, -.01)), ((1.98, .06, .06), (0, 2.46, -.01))):
-        m.block(size, T(at), "under", .25, 0)  # the gap round the slab: dark until light comes through it
-        for f in m.faces[-6:]:
-            f[4][:] = [.99] * len(f[0])
+    a, b = TIERS[1]
+    for x in (-.5, .5):
+        part = Mesh("column")
+        part.rng = r
+        y = strata(part, 1, 0, wall_rows(r))
+        for _ in range(2):
+            y = strata(part, 1, y, [(.27, a, r.uniform(-.02, .05)), (.23, b, r.uniform(-.04, .04))])
+        if x < 0:
+            relief(part, CURL_SIZE, CURL_UP, .055, flex=1.0, wrong=True)
+        m.add(part, T((x, 0, 0)))
+    m.block((1.96, 2.46, .1), T((0, 1.24, -.5)), "under", .3, 0)  # closes the back when it stands open
+    return m
+
+
+def frame():
+    """The light round the slab. Hidden until the game asks for it. The right bar stands in front of the post of the wall, which covers the last 0.35 m of the slab."""
+    m = Mesh("door-frame", "glow")
+    for size, at in (((.05, 2.5, .05), (-.985, 1.25, .09)), ((.05, 2.5, .05), (.63, 1.25, .09)), ((1.665, .05, .05), (-.1775, 2.5, .09))):
+        m.block(size, T(at), "white", (.55, .88, 1.0), 0)
     return m
 
 
@@ -437,7 +410,7 @@ def snail():
 def shell():
     """A round lamp with the curl drawn on both sides."""
     m = Mesh("shell", "glow")
-    pale, amber, rim = (1.0, .86, .5), (.93, .43, .07), (1.0, .66, .2)
+    pale, amber, rim = (.86, .42, .30), (.50, .13, .10), (.68, .25, .17)  # coral: gold belongs to the ore
     for a in (0, math.pi / 8, math.pi / 4, 3 * math.pi / 8):
         m.block((.39, .16, .12), T((.0, .29, 0)) @ Matrix.Rotation(a, 4, "Z") @ T((0, 0, 0)), "white", rim, 0)
         m.block((.33, .137, .16), T((.0, .29, 0)) @ Matrix.Rotation(a, 4, "Z"), "white", pale, 0)

@@ -1,0 +1,127 @@
+{
+ "version": 1,
+ "ticksPerSecond": 60,
+ "units": "metres, Y up. The origin is on the floor, between the feet. The face looks along -Z",
+ "bounds": {
+  "min": [
+   -0.5962,
+   0.0,
+   -0.2885
+  ],
+  "max": [
+   0.5962,
+   0.9615,
+   0.6013
+  ],
+  "height": 0.9615,
+  "radius": 0.34,
+  "note": "min and max: standing, with ears and tail. radius: a proposal for the collision"
+ },
+ "punch": {
+  "reach": 1.0643,
+  "point": [
+   -0.1201,
+   0.5397,
+   -1.0643
+  ],
+  "hit": 16,
+  "recovered": 38,
+  "note": "the front of the fist on the tick of the hit. Drawing only: the game decides what a punch does"
+ },
+ "clips": {
+  "Idle": {
+   "ticks": 120,
+   "loop": true,
+   "next": null,
+   "reduced": "IdleCalm"
+  },
+  "Walk": {
+   "ticks": 24,
+   "loop": true,
+   "next": null,
+   "reduced": "WalkCalm"
+  },
+  "Run": {
+   "ticks": 16,
+   "loop": true,
+   "next": null,
+   "reduced": "RunCalm"
+  },
+  "Punch": {
+   "ticks": 38,
+   "loop": false,
+   "next": "Idle",
+   "reduced": "PunchCalm"
+  },
+  "Drop": {
+   "ticks": 48,
+   "loop": false,
+   "next": "Idle",
+   "reduced": "DropCalm"
+  },
+  "Cheer": {
+   "ticks": 50,
+   "loop": true,
+   "next": null,
+   "reduced": "CheerCalm"
+  },
+  "Scared": {
+   "ticks": 48,
+   "loop": true,
+   "next": null,
+   "reduced": "ScaredCalm"
+  },
+  "Sit": {
+   "ticks": 120,
+   "loop": true,
+   "next": null,
+   "reduced": "SitCalm"
+  }
+ },
+ "stride": {
+  "Walk": 1.2,
+  "Run": 1.6,
+  "note": "metres in one loop at rate 1: walk 3 m/s, run 6 m/s. rate = speed / that speed"
+ },
+ "cues": {
+  "Walk": {
+   "stepL": 0,
+   "stepR": 12
+  },
+  "Run": {
+   "stepL": 0,
+   "stepR": 8
+  },
+  "Punch": {
+   "windup": 0,
+   "ready": 13,
+   "hit": 16,
+   "recover": 21
+  },
+  "Drop": {
+   "windup": 0,
+   "jump": 9,
+   "coin": 24,
+   "land": 29,
+   "newCoin": 38
+  },
+  "Cheer": {
+   "jump": 0,
+   "land": 22,
+   "jump2": 23,
+   "land2": 45
+  }
+ },
+ "coin": {
+  "radius": 0.1885,
+  "from": [
+   -0.6461,
+   0.3733,
+   0.0793
+  ],
+  "land": 30,
+  "rest": 62,
+  "fly": 18,
+  "note": "ticks after the cue: first touch of the floor, lies still. fly: ticks of the way to the hero who takes it"
+ }
+}

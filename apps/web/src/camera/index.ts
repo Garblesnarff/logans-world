@@ -40,6 +40,19 @@
  * - `high`: locked view. Yaw is fixed at 0 and pitch at 55 degrees;
  *   the supplied yaw, pitch and distance are ignored. Distance adapts
  *   to keep both players framed, starting from a 14 m base.
+ * - Enclosed descent (the blue stairs, issue #95): when both
+ *   players are far north (z < -20) and below the meadow
+ *   reference (mean foot elevation under 1.5 m, falling to
+ *   -2.28 m at the landing), the high view blends toward the
+ *   low view — pitch 55 -> 28 degrees, base distance 14 -> 9 m,
+ *   target looking 2.5 m ahead down the stairs — so the tunnel
+ *   roof stops covering the picture and the player can see
+ *   where the stairs go. The blend is a smoothstep of mean
+ *   elevation, so it glides with no snap, and framing still
+ *   wins: the look-ahead target is framed around, not past.
+ *   In `free` mode the same enclosure caps the eye under the
+ *   roof: eye height may not exceed mean foot elevation +
+ *   4.5 m, by reducing pitch (never by moving the target).
  *
  * Framing guarantee
  * -----------------
@@ -159,6 +172,15 @@ export const LOW_DISTANCE_M = 9;
 /** Base distance for the `high` view before framing pulls it back, in metres. */
 export const HIGH_DISTANCE_M = 14;
 
+/** Pitch the high view blends to at the bottom of the enclosed descent. */
+export const STAIRS_PITCH_RADIANS = 28 * DEG;
+/** Base distance the high view blends to on the enclosed descent. */
+export const STAIRS_DISTANCE_M = 9;
+/** Metres the target looks ahead (toward -Z) at full enclosure. */
+export const STAIRS_LOOK_AHEAD_M = 2.5;
+/** Free-view eye ceiling above mean foot elevation while enclosed. */
+export const STAIRS_CEILING_M = 4.5;
+
 export type CameraMode = "free" | "low" | "high";
 
 export interface Vec3 {
@@ -251,6 +273,22 @@ export function solveCamera(input: SolveCameraInput): CameraSolution {
   midZ /= framed.length;
   const target: Vec3 = { x: midX, y: midY + TARGET_HEIGHT_M, z: midZ };
 
+  // Enclosed-descent factor: 0 on the meadow/terrace, 1 at the
+  // landing. Gated on far-north z so ordinary dips elsewhere
+  // never trigger it; smoothstep of mean elevation so the
+  // blend glides as the players descend.
+  const smooth = (amount: number) => {
+    const t = clamp(amount, 0, 1);
+    return t * t * (3 - 2 * t);
+  };
+  // Get below the arch before mid-flight. Fade the spatial boundaries
+  // as well so a split party crossing them cannot snap the camera.
+  const enclosure =
+    smooth((1.5 - midY) / 1.6) *
+    smooth((-20 - midZ) / 6) *
+    smooth(Math.min(midX - 4, 11 - midX));
+  if (input.mode !== "low") target.z -= STAIRS_LOOK_AHEAD_M * enclosure;
+
   const aspect =
     Number.isFinite(input.aspect) && input.aspect > 0 ? input.aspect : 16 / 9;
 
@@ -262,8 +300,15 @@ export function solveCamera(input: SolveCameraInput): CameraSolution {
     // yaw, pitch and distance are deliberately ignored so the view
     // is stable no matter what the controls last asked for.
     yaw = LOCKED_YAW_RADIANS;
-    pitch = input.mode === "low" ? LOW_PITCH_RADIANS : HIGH_PITCH_RADIANS;
-    baseDistance = input.mode === "low" ? LOW_DISTANCE_M : HIGH_DISTANCE_M;
+    pitch =
+      input.mode === "low"
+        ? LOW_PITCH_RADIANS
+        : HIGH_PITCH_RADIANS +
+          (STAIRS_PITCH_RADIANS - HIGH_PITCH_RADIANS) * enclosure;
+    baseDistance =
+      input.mode === "low"
+        ? LOW_DISTANCE_M
+        : HIGH_DISTANCE_M + (STAIRS_DISTANCE_M - HIGH_DISTANCE_M) * enclosure;
   } else {
     yaw = wrapAngle(finiteOr(input.yaw, 0));
     pitch = clamp(
@@ -278,91 +323,109 @@ export function solveCamera(input: SolveCameraInput): CameraSolution {
     );
   }
 
-  // Camera basis. `back` points from the target toward the eye;
-  // `right` and `up` span the image plane. With yaw 0 the eye sits
-  // toward +Z looking toward -Z; positive yaw moves it toward +X.
-  const cosPitch = Math.cos(pitch);
-  const sinPitch = Math.sin(pitch);
-  const sinYaw = Math.sin(yaw);
-  const cosYaw = Math.cos(yaw);
-  const back = {
-    x: cosPitch * sinYaw,
-    y: sinPitch,
-    z: cosPitch * cosYaw,
-  };
-  const right = { x: cosYaw, y: 0, z: -sinYaw };
-  const up = {
-    x: -sinPitch * sinYaw,
-    y: cosPitch,
-    z: -sinPitch * cosYaw,
-  };
+  const fit = (pitch: number): Vec3 => {
+    // Camera basis. `back` points from the target toward the eye;
+    // `right` and `up` span the image plane. With yaw 0 the eye sits
+    // toward +Z looking toward -Z; positive yaw moves it toward +X.
+    const cosPitch = Math.cos(pitch);
+    const sinPitch = Math.sin(pitch);
+    const sinYaw = Math.sin(yaw);
+    const cosYaw = Math.cos(yaw);
+    const back = {
+      x: cosPitch * sinYaw,
+      y: sinPitch,
+      z: cosPitch * cosYaw,
+    };
+    const right = { x: cosYaw, y: 0, z: -sinYaw };
+    const up = {
+      x: -sinPitch * sinYaw,
+      y: cosPitch,
+      z: -sinPitch * cosYaw,
+    };
 
-  // Exact framing distance. For a point P, writing v = P - target,
-  // its depth in front of an eye at target + d * back is
-  // d - dot(v, back), and its image-plane coordinates are dot(v,
-  // right) and dot(v, up), independent of d. Keeping the projected
-  // point within FRAME_LIMIT_NDC of the edge therefore needs
-  //   d >= dot(v, back) + |dot(v, right)| / (limit * tanH)
-  //   d >= dot(v, back) + |dot(v, up)|    / (limit * tanV)
-  // where tanV is the tangent of half the vertical FOV and tanH the
-  // same for the horizontal FOV implied by the aspect ratio.
-  const tanV = Math.tan(VERTICAL_FOV_RADIANS / 2);
-  const tanH = tanV * aspect;
-  // Horizontal forward axis (target toward eye, flattened). Body
-  // bounds are a square of PLAYER_BODY_RADIUS_M half-extent in the
-  // camera's right/forward axes at foot and head height: eight
-  // corners per player. The radius is half the footprint diagonal,
-  // so the square contains the wider adventurer (1.28 x 0.81 m) at
-  // any facing angle, including depth toward the camera. That is
-  // deliberately conservative — a point-framed camera clipped
-  // bodies at portrait edges (issue #28) — and it is still a
-  // maximum of linear functions, so distance stays continuous as
-  // players move, climb or orbit.
-  const forward = { x: sinYaw, z: cosYaw };
-  let requiredDistance = 0;
-  for (const player of framed) {
-    for (const y of [player.y, player.y + PLAYER_HEIGHT_M]) {
-      for (const side of [-1, 1]) {
-        for (const depth of [-1, 1]) {
-          const vx =
-            player.x +
-            side * PLAYER_BODY_RADIUS_M * right.x +
-            depth * PLAYER_BODY_RADIUS_M * forward.x -
-            target.x;
-          const vy = y - target.y;
-          const vz =
-            player.z +
-            side * PLAYER_BODY_RADIUS_M * right.z +
-            depth * PLAYER_BODY_RADIUS_M * forward.z -
-            target.z;
-          const alongBack = vx * back.x + vy * back.y + vz * back.z;
-          const alongRight = vx * right.x + vy * right.y + vz * right.z;
-          const alongUp = vx * up.x + vy * up.y + vz * up.z;
-          const needed =
-            alongBack +
-            Math.max(
-              Math.abs(alongRight) / (FRAME_LIMIT_NDC * tanH),
-              Math.abs(alongUp) / (FRAME_LIMIT_NDC * tanV),
-            );
-          if (needed > requiredDistance) {
-            requiredDistance = needed;
+    // Exact framing distance. For a point P, writing v = P - target,
+    // its depth in front of an eye at target + d * back is
+    // d - dot(v, back), and its image-plane coordinates are dot(v,
+    // right) and dot(v, up), independent of d. Keeping the projected
+    // point within FRAME_LIMIT_NDC of the edge therefore needs
+    //   d >= dot(v, back) + |dot(v, right)| / (limit * tanH)
+    //   d >= dot(v, back) + |dot(v, up)|    / (limit * tanV)
+    // where tanV is the tangent of half the vertical FOV and tanH the
+    // same for the horizontal FOV implied by the aspect ratio.
+    const tanV = Math.tan(VERTICAL_FOV_RADIANS / 2);
+    const tanH = tanV * aspect;
+    // Horizontal forward axis (target toward eye, flattened). Body
+    // bounds are a square of PLAYER_BODY_RADIUS_M half-extent in the
+    // camera's right/forward axes at foot and head height: eight
+    // corners per player. The radius is half the footprint diagonal,
+    // so the square contains the wider adventurer (1.28 x 0.81 m) at
+    // any facing angle, including depth toward the camera. That is
+    // deliberately conservative — a point-framed camera clipped
+    // bodies at portrait edges (issue #28) — and it is still a
+    // maximum of linear functions, so distance stays continuous as
+    // players move, climb or orbit.
+    const forward = { x: sinYaw, z: cosYaw };
+    let requiredDistance = 0;
+    for (const player of framed) {
+      for (const y of [player.y, player.y + PLAYER_HEIGHT_M]) {
+        for (const side of [-1, 1]) {
+          for (const depth of [-1, 1]) {
+            const vx =
+              player.x +
+              side * PLAYER_BODY_RADIUS_M * right.x +
+              depth * PLAYER_BODY_RADIUS_M * forward.x -
+              target.x;
+            const vy = y - target.y;
+            const vz =
+              player.z +
+              side * PLAYER_BODY_RADIUS_M * right.z +
+              depth * PLAYER_BODY_RADIUS_M * forward.z -
+              target.z;
+            const alongBack = vx * back.x + vy * back.y + vz * back.z;
+            const alongRight = vx * right.x + vy * right.y + vz * right.z;
+            const alongUp = vx * up.x + vy * up.y + vz * up.z;
+            const needed =
+              alongBack +
+              Math.max(
+                Math.abs(alongRight) / (FRAME_LIMIT_NDC * tanH),
+                Math.abs(alongUp) / (FRAME_LIMIT_NDC * tanV),
+              );
+            if (needed > requiredDistance) {
+              requiredDistance = needed;
+            }
           }
         }
       }
     }
-  }
 
-  // Framing wins over zoom: never sit closer than the distance that
-  // keeps both players' full bodies inside the margin. When the
-  // bounds already fit, the requested/base distance is preserved.
-  const distance = Math.max(baseDistance, requiredDistance);
+    // Framing wins over zoom: never sit closer than the distance that
+    // keeps both players' full bodies inside the margin. When the
+    // bounds already fit, the requested/base distance is preserved.
+    const distance = Math.max(baseDistance, requiredDistance);
 
-  return {
-    eye: {
+    const eye: Vec3 = {
       x: target.x + distance * back.x,
       y: target.y + distance * back.y,
       z: target.z + distance * back.z,
-    },
-    target,
+    };
+    return eye;
   };
+  const eye = fit(pitch);
+  if (input.mode !== "free" || !enclosure) return { eye, target };
+
+  // Lowering pitch changes the projection of both bodies. Refit the
+  // distance for each candidate instead of tilting a solved camera.
+  const ceiling = midY + STAIRS_CEILING_M;
+  if (eye.y <= ceiling) return { eye, target };
+  const limit = eye.y + (ceiling - eye.y) * enclosure;
+  let lo = 0, hi = pitch, safe = fit(0);
+  for (let i = 0; i < 16; i++) {
+    const mid = (lo + hi) / 2;
+    const candidate = fit(mid);
+    if (candidate.y <= limit) {
+      safe = candidate;
+      lo = mid;
+    } else hi = mid;
+  }
+  return { eye: safe, target };
 }

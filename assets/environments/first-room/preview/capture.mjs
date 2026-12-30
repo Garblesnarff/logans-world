@@ -16,6 +16,10 @@ const stills = {
   "seam-low": { players: [{ x: -1.9, z: -8.6 }, { x: 0.4, z: -8.4 }] }, "seam-high": { players: [{ x: -1.9, z: -8.6 }, { x: 0.4, z: -8.4 }], mode: "high" }, "seam-close": { view: { eye: [-0.2, 1.7, -6.6], target: [-0.9, 1.1, -10], alone: true } },
   "found-low": { players: here, door: "found" }, "found-high": { players: here, door: "found", mode: "high" },
   "open-low": { players: here, door: "open" }, "open-high": { players: here, door: "open", mode: "high" },
+  // a hero behind each of two fallen pillars, and one in front
+  "cover-low": { players: [{ x: -2.75, z: -5.0 }, { x: 2.8, z: -5.1 }], pillars: I.map(() => "collapsed") }, "cover-high": { players: [{ x: -2.75, z: -5.0 }, { x: 2.8, z: -5.1 }], pillars: I.map(() => "collapsed"), mode: "high" },
+  "wall-low": { size: [960, 540], players: [{ x: 0.2, z: -7.4 }, { x: 3.6, z: -8.2 }] }, "wall-high": { size: [960, 540], players: [{ x: 0.2, z: -7.4 }, { x: 3.6, z: -8.2 }], mode: "high" },
+  "pillar-close": { view: { eye: [-0.6, 1.9, -1.4], target: [-2.75, 0.8, -3.9], alone: true } },
   "back": { view: { eye: [0.6, 2.2, -8.6], target: [0, 2.2, 1] }, facing: [2.9, -2.9] },
   "reduced-0": { opt: { reducedMotion: true }, players: here, door: "open", age: 0 }, "reduced-1": { opt: { reducedMotion: true }, players: here, door: "open", age: 24, pillars: ["collapsed", "intact", "intact", "intact"] }, "reduced-2": { opt: { reducedMotion: true }, players: here, door: "open", age: 60, pillars: ["collapsed", "intact", "intact", "intact"] },
 };

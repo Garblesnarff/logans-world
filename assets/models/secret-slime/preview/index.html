@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="data:,">
+<title>The secret slime</title>
+<style>
+  body { margin: 0; background: #0a0c1e; color: #f2f4ff; font: 16px system-ui, sans-serif; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; image-rendering: pixelated; }
+  nav { position: fixed; inset: auto 0 0 0; padding: 10px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: #0a0c1ecc; }
+  button { font: inherit; color: inherit; background: #2a3470; border: 1px solid #6f7fd6; border-radius: 6px; padding: 8px 12px; min-height: 40px; cursor: pointer; }
+  button[aria-pressed="true"] { background: #f2b63c; color: #1a1430; }
+</style>
+<canvas></canvas>
+<nav>
+  <button data-story>The story</button>
+  <button data-clip="Hidden">Hidden</button><button data-clip="Wake">Wake</button><button data-clip="Hop">Hop</button><button data-clip="Turn">Turn</button><button data-clip="SafeHit">Hit the green side</button><button data-clip="RedHit">Hit the red side</button>
+  <button data-view="near">Near</button><button data-view="low">Low camera</button><button data-view="high">High camera</button><button data-calm>Reduced motion</button>
+</nav>
+<script type="module" src="./main.js"></script>
+</html>

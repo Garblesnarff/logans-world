@@ -32,15 +32,15 @@ def meshes():
     out += [S.road("road-" + k, *v) for k, v in ROAD.items()]
     for kind, wide in (("", 1), ("slope-", D)):
         out += [S.wall(f"wall-{kind}{k}", wide) for k in "abc"]
-        out += [S.course(f"course-{kind}{t}{k}", wide, t) for t in range(4) for k in "ab"]
+        out += [S.course(f"course-{kind}{t}{k}", wide, t) for t in range(4) for k in "abc"]
         out += [S.cap(f"cap-{kind}{k}", wide, k != "a") for k in "abc"]
         out += [S.crest(f"crest-{kind}{k}", wide, b) for k, b in (("a", .62), ("b", .7))]
     out += [S.pier(f"pier-{t}", .5, tile) for t, tile in enumerate(("cobalt", "azure", "azure", "sky"))] + [S.pier_cap("pier-cap")]
-    out += [S.mass("mass-" + k, h) for k, h in (("a", 1.4), ("b", 2.6), ("c", 4.2))] + [S.breaker()]
+    out += [S.mass("mass-" + k, h) for k, h in (("a", 1.4), ("b", 2.6), ("c", 4.2))]
     out += [P.deck("step-a", [-.5, .45]), P.deck("step-b", [-.8, .1, .75])]
     for k in "abc":
-        out += [S.foot("foot-" + k), S.foot("foot-cracked-" + k, True), S.crown("crown-" + k), S.crown("crown-cracked-" + k, True), S.rubble("rubble-" + k)]
-    out += [S.seam(), S.door(), S.gate(), S.snail(), S.shell(), S.tuft("tuft-a"), S.tuft("tuft-b"), S.chip()]
+        out += [S.foot("foot-" + k), S.foot("foot-cracked-" + k, True), S.rubble("rubble-" + k)]
+    out += [S.seam(), S.door(), S.frame(), S.gate(), S.snail(), S.shell(), S.tuft("tuft-a"), S.tuft("tuft-b"), S.chip()]
     return out
 
 
@@ -48,20 +48,20 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     made = meshes()
     for m in made:
-        if m.name.startswith(("floor", "road", "chip", "shell", "tuft")):
+        if m.name.startswith(("floor", "road", "chip", "shell", "tuft", "door-frame")):
             continue
-        rests = m.name.startswith(("wall", "foot", "rubble", "seam", "door", "breaker", "gate"))
+        rests = m.name.startswith(("wall", "foot", "rubble", "seam", "door", "gate"))
         kit.bake(m, reach=.9, rays=20, floor=0 if rests else None)
     kit.write_glb(OUT / "first-room.glb", made, {"kit": {"image": "atlas"}, "glow": {"extensions": {"KHR_materials_unlit": {}}}}, {"atlas": paint.png(paint.atlas())})
     data = {
         "version": 1, "units": "metres, Y up. The origin is the middle of the front edge of the last blue step, on the landing. +Z goes back up the stairs",
-        "join": {"to": "assets/environments/blue-entrance", "position": [0, -3.78, -12.62], "yaw": 0, "scale": 1, "replaces": "everything of the entrance with z below -12.62: balcony, well and crests"},
+        "join": {"to": "assets/environments/blue-entrance", "position": [0, -3.78, -12.62], "yaw": 0, "scale": 1, "drops": L.DROPS},
         "stairs": L.STEP,
         "walls": {"path": L.PATH, "courses": L.RISE, "courseHeight": .5},
         "floor": {"y": 0, "cells": L.cells()},
         "walk": {"polygon": L.PATH, "margin": .38, "note": "The centre of a hero stays margin inside the polygon. The edge at z 0 is open: it leads up the stairs."},
         "pillars": [{"id": i, "x": x, "z": z, "stop": .61, "rubbleStop": .95, "core": [x, L.CORE, z]} for i, (x, z) in enumerate(L.PILLARS)],
-        "pillar": {"states": ["intact", "damaged", "collapsed"], "coreSize": .512, "seat": S.SEAT, "crownBase": 1.066},
+        "pillar": {"states": ["intact", "damaged", "collapsed"], "coreSize": .512, "seat": S.SEAT, "coverHeight": round(max(m.bounds()[1][1] for m in made if m.name.startswith("rubble")), 3)},
         "seam": {**L.SEAM, "stop": .8, "size": [2, 2.5], "coreSize": .512},
         "door": {**L.DOOR, "states": ["hidden", "found", "open"], "ticks": {"found": 40, "open": 150}},
         "pool": L.POOL, "road": L.ROAD, "curl": L.CURL, "lanterns": L.LANTERNS,

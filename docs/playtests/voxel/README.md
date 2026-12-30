@@ -27,3 +27,5 @@ Frame p95 immediately following an edited render measured 16.8 ms for surface cu
 The 512 mm cube has 134,217,728 potential cells. Each 32³ block is implicitly solid until edited. A 4096-entry 16-bit index and a fixed atlas of 512 blocks (4096 bytes each) reserve 2,105,344 bytes on the CPU plus the same texture payload on the GPU, excluding driver and JS overhead. After 4,022,981 cell removals the 316 occupied atlas rows used 1,294,336 payload bytes. Reset reuses the allocation. The experiment refuses cuts that could exceed capacity. Single-voxel removal, page boundaries, internal cavities, replay, reset, capacity and through-cuts have Bun tests.
 
 This is a static prop with a custom shader. No dynamic fracture, falling fragments, player collision update, multiplayer synchronization, save data or carved shadows. Picking uses submillimetre ray samples. Near an exact voxel corner that can miss a thin intersection. No phone, multi-prop, sustained thermal or full-world test. Before expanding, measure simultaneous edits and several visible stones using a shared allocation pool.
+
+[Multi-object benchmark and simulation integration](grid.md)

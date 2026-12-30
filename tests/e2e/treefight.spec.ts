@@ -27,7 +27,7 @@ interface DebugFrame {
   stones: { hp: number }[] | null;
   casting?: {
     caster: { castId: number; age: number; aim: { lost: boolean } };
-    counter?: { eligible: boolean[]; won: boolean; score: number };
+    counter?: { age: number[]; eligible: boolean[]; won: boolean; score: number };
   };
   fight: {
     place: "drill" | "meadow";
@@ -691,6 +691,29 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     const hit = await until(page, "a hit on the stone", (f) => f.stones![0].hp < 100);
     expect(hit.fight).toBeNull();
     expectSameTree(hit, idle);
+    expect(errors.get(page)).toEqual([]);
+  });
+
+  test("simultaneous throws at a stone and the tree each have one target", async ({ page }) => {
+    await open(page);
+    await drive(page, [[-0.6, -1.9], null]);
+    await drive(page, [[-0.6, -5.4], null]);
+    const ages = await page.evaluate(() => new Promise<number[]>((resolve) => {
+      for (const code of ["KeyF", "KeyL"]) {
+        for (const type of ["keydown", "keyup"])
+          window.dispatchEvent(new KeyboardEvent(type, { code, bubbles: true }));
+      }
+      const observe = () => {
+        const f: DebugFrame = JSON.parse(document.querySelector("canvas")!.dataset.frame!);
+        if (f.casting?.counter) resolve(f.casting.counter.age);
+        else requestAnimationFrame(observe);
+      };
+      observe();
+    }));
+    expect(ages[0]).toBeGreaterThan(0);
+    expect(ages[1]).toBe(0);
+    const hit = await until(page, "P2 hits only the right stone", f => f.stones?.[1].hp === 75);
+    expect(hit.stones?.[0].hp).toBe(100);
     expect(errors.get(page)).toEqual([]);
   });
 

@@ -228,7 +228,10 @@ function step(pads: readonly (Gamepad | null)[]) {
   // Both walked away: the tree calms down and has all its hearts again.
   if (game && !drill && !game.duel.over && leftTree(state.players)) game = null;
   if (game) {
-    game.step(state.players, pressed, dodging);
+    // When one player wakes the tree, their partner may already have
+    // committed the same tick's throw to a stone.
+    const treePresses = pressed.map((down, i) => down && !scenery.shots[i].age);
+    game.step(state.players, treePresses, dodging);
     route.setTree(!game.duel.gone);
     audio.step(state.tick, game.duel.moments);
   }

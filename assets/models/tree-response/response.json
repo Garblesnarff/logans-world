@@ -1,0 +1,124 @@
+{
+  "version": 1,
+  "ticksPerSecond": 60,
+  "skeleton": "../tree/tree.glb",
+  "file": "response.glb",
+  "clipOwns": [
+    "Body",
+    "BrowL",
+    "BrowR",
+    "ArmL",
+    "ArmR",
+    "ForearmL",
+    "ForearmR"
+  ],
+  "runtimeOwns": [
+    "Tree",
+    "Aim"
+  ],
+  "clips": {
+    "Glance": {
+      "ticks": 24,
+      "loop": false,
+      "startPose": "caster",
+      "endPose": "caster"
+    },
+    "StaggerBack": {
+      "ticks": 30,
+      "loop": false,
+      "startPose": "caster",
+      "endPose": "dazed"
+    },
+    "StaggerForward": {
+      "ticks": 30,
+      "loop": false,
+      "startPose": "caster",
+      "endPose": "dazed"
+    },
+    "Dazed": {
+      "ticks": 48,
+      "loop": true,
+      "startPose": "dazed",
+      "endPose": "dazed",
+      "mayLeaveEvery": 24
+    },
+    "Recover": {
+      "ticks": 36,
+      "loop": false,
+      "startPose": "dazed",
+      "endPose": "caster"
+    },
+    "Slump": {
+      "ticks": 32,
+      "loop": false,
+      "startPose": "caster",
+      "endPose": "dazed"
+    }
+  },
+  "effects": {
+    "hit": {
+      "file": "hit.glb",
+      "clip": "Hit",
+      "ticks": 36,
+      "loop": false
+    },
+    "glance": {
+      "file": "glance.glb",
+      "clip": "Glance",
+      "ticks": 24,
+      "loop": false
+    },
+    "miss": {
+      "file": "miss.glb",
+      "clip": "Miss",
+      "ticks": 15,
+      "loop": false
+    },
+    "daze": {
+      "file": "daze.glb",
+      "clip": "Daze",
+      "ticks": 72,
+      "loop": true
+    }
+  },
+  "sockets": {
+    "contact": {
+      "node": "Tree",
+      "axisHeight": 1.75,
+      "radius": 0.8,
+      "effects": [
+        "hit",
+        "glance"
+      ],
+      "rule": "world point on the bark, on the side that the shot comes from; local -Z of the effect follows the shot"
+    },
+    "crown": {
+      "node": "Body",
+      "position": [
+        0,
+        3.3,
+        0
+      ],
+      "effects": [
+        "daze"
+      ],
+      "rule": "copy the world position only; keep the ring level and outside the tree's own group"
+    },
+    "end": {
+      "node": null,
+      "effects": [
+        "miss"
+      ],
+      "rule": "where the shot stops; local -Z follows the shot"
+    }
+  },
+  "timing": {
+    "blendIn": 4,
+    "contact": 0,
+    "strongestPose": 10,
+    "minimumWin": 66,
+    "hitStarTicks": 9,
+    "dazeFrom": 14,
+    "dazeFade": 8
+  }
+}

@@ -231,37 +231,37 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     goals: readonly (readonly [number, number] | null)[],
     near = 0.3,
   ): Promise<DebugFrame> {
-    const down = new Set<string>();
-    try {
-      for (let turn = 0; turn < 1500; turn++) {
-        const f = await frame(page);
+    // Release on the first matching frame. A driver round trip can overshoot
+    // the trunk centre on software renderers that batch simulation ticks.
+    return page.evaluate(({ goals, near, keys }) => new Promise<DebugFrame>((resolve, reject) => {
+      const canvas = document.querySelector("canvas")!;
+      let held = new Set<string>();
+      let turns = 0;
+      const send = (type: string, code: string) =>
+        window.dispatchEvent(new KeyboardEvent(type, { code, bubbles: true }));
+      const observer = new MutationObserver(() => {
+        const f = JSON.parse(canvas.dataset.frame!) as DebugFrame;
         const want = new Set<string>();
         goals.forEach((goal, i) => {
           if (!goal) return;
           const dx = goal[0] - f.players[i].x,
             dz = goal[1] - f.players[i].z;
-          if (Math.abs(dx) > near) want.add(dx > 0 ? KEYS[i].right : KEYS[i].left);
-          if (Math.abs(dz) > near) want.add(dz > 0 ? KEYS[i].down : KEYS[i].up);
+          if (Math.abs(dx) > near) want.add(dx > 0 ? keys[i].right : keys[i].left);
+          if (Math.abs(dz) > near) want.add(dz > 0 ? keys[i].down : keys[i].up);
         });
-        for (const key of [...down])
-          if (!want.has(key)) {
-            await page.keyboard.up(key);
-            down.delete(key);
-          }
-        if (!want.size) return f;
-        for (const key of want)
-          if (!down.has(key)) {
-            await page.keyboard.down(key);
-            down.add(key);
-          }
-        await until(page, "the next tick", (g) => g.tick > f.tick);
-      }
-    } finally {
-      for (const key of down) await page.keyboard.up(key);
-    }
-    throw new Error(
-      `did not reach ${JSON.stringify(goals)}: ${JSON.stringify(await frame(page))}`,
-    );
+        if (!want.size || ++turns >= 1500) {
+          observer.disconnect();
+          for (const key of held) send("keyup", key);
+          if (!want.size) resolve(f);
+          else reject(new Error(`did not reach ${JSON.stringify(goals)}: ${JSON.stringify(f.players)}`));
+          return;
+        }
+        for (const key of held) if (!want.has(key)) send("keyup", key);
+        for (const key of want) if (!held.has(key)) send("keydown", key);
+        held = want;
+      });
+      observer.observe(canvas, { attributes: true, attributeFilter: ["data-frame"] });
+    }), { goals, near, keys: KEYS });
   }
 
   /**

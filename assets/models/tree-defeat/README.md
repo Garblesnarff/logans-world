@@ -107,8 +107,8 @@ No spin, no shake, no jump, no flying leaves. The trunk turns at most 9 degrees 
 | | |
 |---|---|
 | Files | `defeat.glb` 249 KB, `props.glb` 79 KB, `defeat.json` |
-| Added while it plays | at most 10 draw calls, 9,000 triangles |
-| `sample()` alone, software renderer | median 0.3 ms |
+| Added while it plays | at most 11 draw calls, 8,840 triangles (three moments measured) |
+| `sample()` alone, software renderer | median 0.4 ms |
 
 The meadow of the preview takes about 100 ms a frame in the software renderer, so a difference with the kit cannot be measured there. Nobody has measured a real device.
 

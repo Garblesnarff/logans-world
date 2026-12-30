@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "maxCutRadiusMm": 48,
+  "maxReplaysPerProp": 256,
+  "materials": {
+    "stone": {
+      "sizeMm": { "x": 512, "y": 512, "z": 512 },
+      "cutRadiusMm": 24,
+      "maxIntegrity": 100,
+      "integrityLossPerHit": 25
+    },
+    "wood": {
+      "sizeMm": { "x": 512, "y": 512, "z": 512 },
+      "cutRadiusMm": 32,
+      "maxIntegrity": 75,
+      "integrityLossPerHit": 25
+    },
+    "clay": {
+      "sizeMm": { "x": 384, "y": 384, "z": 384 },
+      "cutRadiusMm": 28,
+      "maxIntegrity": 50,
+      "integrityLossPerHit": 25
+    }
+  }
+}

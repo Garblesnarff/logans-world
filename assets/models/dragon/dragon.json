@@ -1,0 +1,288 @@
+{
+ "version": 1,
+ "ticksPerSecond": 60,
+ "units": "metres, Y up. The origin is on the floor, between the feet. The face looks along -Z",
+ "bounds": {
+  "min": [
+   -1.955,
+   0.0,
+   -1.575
+  ],
+  "max": [
+   1.955,
+   4.004,
+   3.787
+  ],
+  "height": 4.004,
+  "radius": 1.0,
+  "wingSpan": 5.31,
+  "note": "min and max: tick 0 of Idle, with wings and tail. radius: a proposal for the collision. wingSpan: open, in the tell of the breath"
+ },
+ "clips": {
+  "Idle": {
+   "ticks": 140,
+   "loop": true,
+   "next": null,
+   "reduced": "IdleCalm"
+  },
+  "Stomp": {
+   "ticks": 56,
+   "loop": true,
+   "next": null,
+   "reduced": "StompCalm"
+  },
+  "TurnL": {
+   "ticks": 40,
+   "loop": false,
+   "next": "Idle",
+   "reduced": "TurnLCalm"
+  },
+  "TurnR": {
+   "ticks": 40,
+   "loop": false,
+   "next": "Idle",
+   "reduced": "TurnRCalm"
+  },
+  "Breath": {
+   "ticks": 150,
+   "loop": false,
+   "next": "Idle",
+   "reduced": "BreathCalm"
+  },
+  "Tail": {
+   "ticks": 110,
+   "loop": false,
+   "next": "Idle",
+   "reduced": "TailCalm"
+  },
+  "Hurt": {
+   "ticks": 34,
+   "loop": false,
+   "next": "Idle",
+   "reduced": "HurtCalm"
+  },
+  "Healed": {
+   "ticks": 84,
+   "loop": false,
+   "next": "Idle",
+   "reduced": "HealedCalm"
+  },
+  "Stuck": {
+   "ticks": 100,
+   "loop": true,
+   "next": null,
+   "reduced": "StuckCalm"
+  },
+  "Defeat": {
+   "ticks": 130,
+   "loop": false,
+   "next": "Beaten",
+   "reduced": "DefeatCalm"
+  },
+  "Beaten": {
+   "ticks": 100,
+   "loop": true,
+   "next": null,
+   "reduced": "BeatenCalm"
+  },
+  "Exit": {
+   "ticks": 100,
+   "loop": false,
+   "next": null,
+   "reduced": "ExitCalm"
+  },
+  "Return": {
+   "ticks": 96,
+   "loop": false,
+   "next": "Idle",
+   "reduced": "ReturnCalm"
+  }
+ },
+ "stride": {
+  "Stomp": 1.7,
+  "note": "metres in one loop at rate 1: 1.8 m/s. rate = speed / 1.8. Up to rate 1.5 it looks heavy"
+ },
+ "turn": {
+  "from": 6,
+  "to": 36,
+  "most": 90,
+  "note": "ticks of TurnL and TurnR in which the game turns him. motion() gives the share"
+ },
+ "cues": {
+  "Idle": {
+   "puff": 88
+  },
+  "Stomp": {
+   "stepL": 0,
+   "stepR": 28
+  },
+  "TurnL": {
+   "step": 24,
+   "step2": 40
+  },
+  "TurnR": {
+   "step": 24,
+   "step2": 40
+  },
+  "Breath": {
+   "tell": 0,
+   "ready": 40,
+   "fire": 60,
+   "stop": 106,
+   "burp": 131,
+   "recovered": 150
+  },
+  "Tail": {
+   "tell": 0,
+   "ready": 38,
+   "strike": 44,
+   "stop": 64,
+   "dizzy": 70,
+   "recovered": 110
+  },
+  "Hurt": {
+   "hit": 0,
+   "recovered": 34
+  },
+  "Healed": {
+   "start": 0,
+   "glow": 18,
+   "jump": 31,
+   "land": 54
+  },
+  "Stuck": {
+   "pull": 10,
+   "splash": 43,
+   "pull2": 60,
+   "splash2": 91
+  },
+  "Defeat": {
+   "dizzy": 0,
+   "puff": 62,
+   "sit": 110,
+   "laugh": 120
+  },
+  "Beaten": {
+   "laugh": 7,
+   "laugh2": 21,
+   "wave": 51,
+   "wave2": 69
+  },
+  "Exit": {
+   "leave": 20,
+   "gone": 100
+  },
+  "Return": {
+   "land": 36,
+   "roar": 56,
+   "recovered": 96
+  }
+ },
+ "attacks": {
+  "Breath": {
+   "shape": "arc",
+   "reach": 5.0,
+   "inner": 1.2,
+   "arc": 60,
+   "centre": 0,
+   "tell": [
+    0,
+    60
+   ],
+   "strike": [
+    60,
+    106
+   ],
+   "land": 22,
+   "sweep": [
+    22,
+    -22
+   ],
+   "mouth": [
+    -0.453,
+    1.486,
+    -2.147
+   ]
+  },
+  "Tail": {
+   "shape": "arc",
+   "reach": 3.84,
+   "inner": 0,
+   "arc": 360,
+   "centre": 0,
+   "tell": [
+    0,
+    44
+   ],
+   "strike": [
+    44,
+    64
+   ]
+  },
+  "note": "metres from the middle of the dragon, degrees round -Z, ticks of the clip. sweep: the fire goes from his left to his right. land: ticks from the mouth to the floor. The warning on the floor has this shape. Drawing only: the game decides who is hit"
+ },
+ "sockets": {
+  "chest": [
+   0.0,
+   1.463,
+   -0.561
+  ],
+  "head": [
+   0.0,
+   3.65,
+   -0.486
+  ],
+  "nose": [
+   0.0,
+   2.939,
+   -1.479
+  ],
+  "note": "chest: the heal link of the tree ends here. head: a place for a sign over him. nose: his smoke"
+ },
+ "stuck": {
+  "depth": 0.69,
+  "radius": 1.7,
+  "note": "how far he sinks, and the smallest pool of the mixture that fits round his feet"
+ },
+ "heal": {
+  "travel": 36,
+  "every": 12,
+  "note": "ticks that a green heart needs from the tree to his chest, and ticks between two hearts"
+ },
+ "mars": {
+  "tile": 2,
+  "sky": "e8a878",
+  "far": "d98f68",
+  "modules": [
+   "FloorA",
+   "FloorB",
+   "FloorC",
+   "Crater",
+   "RockS",
+   "RockL",
+   "Spire",
+   "Rim",
+   "Lava",
+   "Mixture",
+   "Spring",
+   "Water"
+  ],
+  "pool": {
+   "radius": 2.4,
+   "surface": 0.12,
+   "outside": 2.9,
+   "mixTicks": 90,
+   "note": "metres. In mixTicks the mixture grows from the middle over the lava"
+  },
+  "spring": {
+   "basin": [
+    0,
+    0.1,
+    -1.0
+   ],
+   "radius": 0.85
+  },
+  "crater": 1.4,
+  "note": "tile: size of a floor in metres. The layout is not in this file: the game or the preview gives it"
+ }
+}

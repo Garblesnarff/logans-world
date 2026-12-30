@@ -49,3 +49,15 @@ export function treeRound() {
     },
   };
 }
+
+// Give each player a cue relative to the frozen target, even after the
+// other player has already cleared it. Only impact events decide hits.
+export function escapeCue(
+  player: Pick<Player, "x" | "z">,
+  target: Pick<Player, "x" | "z">,
+  radius: number,
+) {
+  return Math.hypot(player.x - target.x, player.z - target.z) <= radius + 1e-9
+    ? "Move"
+    : "Clear";
+}

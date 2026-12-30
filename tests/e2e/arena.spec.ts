@@ -116,6 +116,7 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
   });
 
   test.afterAll(async () => {
+    if (!server) return; // ARENA_URL points to an externally managed server.
     await new Promise<void>((resolve) => server?.close(() => resolve()));
   });
 

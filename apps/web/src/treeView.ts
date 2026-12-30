@@ -7,12 +7,13 @@ import {
   TICKS_PER_SECOND as hz,
 } from "@logans-world/simulation";
 import { tree, height } from "./arena";
-import type { treeRound } from "./treeRound";
+import type { Player } from "@logans-world/simulation";
+import { escapeCue, type treeRound } from "./treeRound";
 export function treeView(scene: T.Scene, boss: T.Group) {
   const hud = document.querySelector<HTMLElement>("#casting")!;
   const radius = projectileConfig.impactRadiusMetres;
   const ring = new T.Mesh(
-    new T.RingGeometry(radius - 0.09, radius, 64),
+    new T.RingGeometry(radius - 0.145, radius - 0.045, 64),
     new T.MeshBasicMaterial({
       side: T.DoubleSide,
       depthTest: false,
@@ -20,7 +21,35 @@ export function treeView(scene: T.Scene, boss: T.Group) {
       opacity: 0.9,
     }),
   );
-  ring.rotation.x = -Math.PI / 2;
+  // Keep both strokes inside the simulated impact boundary.
+  const border = new T.Mesh(
+    new T.RingGeometry(radius - 0.19, radius, 64),
+    new T.MeshBasicMaterial({
+      color: 0x201733,
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+      side: T.DoubleSide,
+    }),
+  );
+  ring.material.depthWrite = false;
+  border.renderOrder = 4;
+  ring.renderOrder = 5;
+  function positionTarget(x: number, z: number) {
+    for (const stroke of [border, ring]) {
+      const vertices = stroke.geometry.getAttribute("position");
+      for (let i = 0; i < vertices.count; i++)
+        vertices.setZ(
+          i,
+          height(Math.abs(x) > 1.25 ? z : z - vertices.getY(i)) + 0.045,
+        );
+      vertices.needsUpdate = true;
+      stroke.geometry.computeBoundingSphere();
+      stroke.rotation.x = -Math.PI / 2;
+      stroke.position.set(x, 0, z);
+    }
+  }
+  scene.add(border);
   const bolt = new T.Group(),
     burst = new T.Group();
   scene.add(ring, bolt, burst);
@@ -48,9 +77,12 @@ export function treeView(scene: T.Scene, boss: T.Group) {
     action.time = Math.min(time, action.getClip().duration);
     mixer.update(0);
   }
-  return (game: ReturnType<typeof treeRound> | null) => {
+  return (
+    game: ReturnType<typeof treeRound> | null,
+    players: readonly Player[],
+  ) => {
     hud.hidden = !game;
-    ring.visible = bolt.visible = burst.visible = false;
+    border.visible = ring.visible = bolt.visible = burst.visible = false;
     const pivot = boss.getObjectByName("Aim");
     if (!game) {
       if (boss.userData.action) {
@@ -89,9 +121,11 @@ export function treeView(scene: T.Scene, boss: T.Group) {
           (cfg.windupTicks - lead * hz),
       );
     else pose(boss, "CastRelease", release + lead);
-    ring.visible = impactAge < 0;
-    ring.material.color.setHex(lost ? 0x60ffed : 0xffb038);
-    ring.position.set(p.x, height(p.z) + 0.04, p.z);
+    const impact = impactAge >= 0;
+    ring.visible = border.visible =
+      !impact || age - impactAge < Math.round(0.18 * hz);
+    ring.material.color.setHex(impact ? 0xfff6cc : lost ? 0x60ffed : 0xffb038);
+    if (ring.visible) positionTarget(p.x, p.z);
     if (b) {
       bolt.visible = true;
       const start = new T.Vector3(
@@ -129,14 +163,18 @@ export function treeView(scene: T.Scene, boss: T.Group) {
           ),
         ) + "%",
     );
-    const title = lost
-      ? "Aim broken! Leave the ring"
-      : impactAge >= 0
-        ? "Impact"
+    const line = impact
+      ? outcomes
+      : lost || b
+        ? players.map((player) => escapeCue(player, p, radius))
+        : progress;
+    const title = impact
+      ? "Impact"
+      : lost
+        ? "Aim broken!"
         : b
           ? "Incoming!"
           : "Circle the tree together";
-    const line = impactAge >= 0 ? outcomes : lost ? ["Move", "Move"] : progress;
     hud.textContent =
       title + "\nP1 " + (line[0] ?? "0%") + "   ·   P2 " + (line[1] ?? "0%");
   };

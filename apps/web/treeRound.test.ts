@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { treeRound } from "./src/treeRound";
+import { escapeCue, treeRound } from "./src/treeRound";
 import { createSession, casterConfig } from "@logans-world/simulation";
 import { tree } from "./src/arena";
 for (const both of [false, true])
@@ -18,3 +18,11 @@ for (const both of [false, true])
     expect(game.frame.outcomes).toContain("Hit");
     expect(treeRound().frame.impactAge).toBe(-1);
   });
+test("frozen target prompts only the players still inside or on the rim", () => {
+  const point = { x: -2, z: -7 };
+  expect(
+    [point, { x: -1, z: -7 }, { x: -2, z: -8.01 }].map((p) =>
+      escapeCue(p, point, 1),
+    ),
+  ).toEqual(["Move", "Move", "Clear"]);
+});

@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>Waystone preview</title>
+    <style>
+      body { margin: 0; background: #0f1f4d; color: #fff8dc; font: 600 13px system-ui; overflow: hidden; }
+      canvas { display: block; width: 100vw; height: 100dvh; image-rendering: pixelated; touch-action: none; cursor: grab; outline: none; }
+      canvas.gray { filter: grayscale(1); }
+      #bar { position: fixed; left: 10px; right: 10px; bottom: 10px; display: flex; flex-wrap: wrap; gap: 6px; }
+      #bar > div, #info { padding: 5px 8px; border-radius: 8px; background: #0f1f4de8; display: flex; gap: 4px; align-items: center; }
+      #info { position: fixed; top: 10px; left: 10px; white-space: pre-line; padding: 8px 12px; line-height: 1.45; }
+      #bar .wide { flex: 1 1 280px; }
+      input[type="range"] { flex: 1; accent-color: #ffd37a; min-width: 90px; }
+      button { font: inherit; color: inherit; background: #2b4a8c; border: 0; border-radius: 6px; padding: 6px 10px; cursor: pointer; }
+      button[aria-pressed="true"] { background: #ffd37a; color: #2a1c10; }
+      :focus-visible { outline: 2px solid #ffd37a; }
+      output { min-width: 84px; text-align: right; }
+      body.clean #bar, body.clean #info { display: none; }
+    </style>
+  </head>
+  <body>
+    <canvas aria-label="Waystone preview"></canvas>
+    <div id="info" aria-live="polite">Loading</div>
+    <div id="bar"><div></div></div>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>

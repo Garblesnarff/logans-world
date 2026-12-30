@@ -15,3 +15,4 @@ export {
   extractCasterReleases,
   projectileConfig,
 } from "./projectile";
+export {createCounter,stepCounter,counterConfig,type CounterMissReason} from "./counter";

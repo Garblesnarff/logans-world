@@ -6,8 +6,11 @@ import {
   extractCasterReleases,
   type Player,
 } from "@logans-world/simulation";
+import { shooting, type ShotFrame } from "./shot";
 import { tree } from "./arena";
 export function treeRound() {
+  const shotsByPlayer = shooting();
+  let counter: ShotFrame | undefined;
   let caster = createCaster(tree.x, tree.z),
     shots = createProjectiles(),
     lostAge = -1,
@@ -17,15 +20,21 @@ export function treeRound() {
     get frame() {
       return {
         caster,
+        counter,
         bolt: shots.projectiles[0],
         lostAge,
         impactAge,
         outcomes,
       };
     },
-    step(players: Player[]) {
+    step(
+      players: Player[],
+      pressed: readonly boolean[] = [],
+      dodging = players.map((p) => !!p.dodgeTicks),
+    ) {
       const next = stepCaster(caster, players);
       caster = next.caster;
+      counter = shotsByPlayer.step(caster, players, pressed, dodging);
       if (!caster.age) {
         lostAge = impactAge = -1;
         outcomes = ["", ""];

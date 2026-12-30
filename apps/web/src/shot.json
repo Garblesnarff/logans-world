@@ -1,7 +1,1 @@
-{
-  "metresPerSecond": 14,
-  "targetHeight": 1.55,
-  "cueSeconds": 1.2,
-  "trialRearHalfAngle": 55,
-  "trialRange": 8
-}
+{"metresPerSecond":14,"targetHeight":1.55,"cueSeconds":1.2}

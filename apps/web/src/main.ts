@@ -218,7 +218,7 @@ function draw(t: number) {
     obj.traverse((node) => {
       if (node instanceof T.Mesh && node.material.transparent !== blocked) {
         node.material.transparent = blocked;
-        node.material.opacity = blocked ? 0.22 : 1;
+        node.material.opacity = blocked ? (obj === boss ? 0.58 : 0.22) : 1;
         node.material.needsUpdate = true;
       }
     });
@@ -271,6 +271,7 @@ function draw(t: number) {
   if (debug) {
     canvas.dataset.frame = JSON.stringify({
       environment: { detail, reducedMotion, mood: env?.mood?.state },
+      reacting: boss.userData.reacting,
       casting: game?.frame,
       tick: state.tick,
       training: round && {

@@ -68,7 +68,7 @@ export function bindMotion(
       }
       if (next === shoot) {
         shoot.time = (shootAge - 1) * dt;
-        shoot.paused = false;
+        shoot.paused = true;
       }
       if (next === walk) walk.timeScale = distance / (dt * walkMps);
       mixer.update(dt);

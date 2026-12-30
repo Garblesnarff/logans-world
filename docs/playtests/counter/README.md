@@ -1,6 +1,8 @@
-# Counterattack trial · #44
+# Partner counterattack · #44
 
-[Chrome playthrough](roles.webm) shows an early miss, both roles, pause and restart. The existing caster and movement run at 60 Hz. The trial uses a temporary 55° rear half-angle and 8 m range while #41 is pending. Replace the trial, duplicate award logic and timing with the reviewed simulation before merging. The score is for this drill only.
+[Chrome playthrough](roles.webm) shows an early miss, both roles, pause and restart. The existing caster and movement run at 60 Hz. The simulation uses the shared counter configuration. A partner stays within 1.25–7 m of the tree and inside the 120° rear cone. A shooter can fire from within 12 m. Both slots are interchangeable. One successful release per cast earns a point. A hit leaves the tree’s spell in flight. The score lasts for the drill only.
+
+![Impact and stagger](hit.png)
 
 ## Try the drill
 
@@ -13,8 +15,10 @@ Press B. P1 shoots with F, P2 with L, or use the left face button on a joined st
 ![Partner in the rear sector](ready.png)
 ![P2 firing with P1 behind](flight.png)
 
-## Measurements before tuning
+## Timing
 
-The repeatable test in apps/web/counter.test.ts uses normal movement and arena constraints. One player starts at tick 2 and the other at tick 7. For either shooter the tree loses aim on tick 68. The partner reaches the rear on 107, 39 ticks or 0.65 seconds later. Pressing on 108 releases on 119. Both escape the tree spell. On a second route holding the partner behind, the latest successful press is 168. A press on 169 releases in the next cycle. That leaves about one second to respond on the first route if the partner stays behind. No balance values changed. Repeat after #41 and observe a real pair before deciding whether children need longer.
+The walking tests in apps/web/counter.test.ts use normal collision with runs beginning at ticks 2 and 7. In either role, the tree loses aim on 68, the partner enters the rear on 104, the shooter presses on 105 and releases on 117. The 90-tick window expires after 157, so the last press is 145. The player has 41 ticks (0.68 s) from the first eligible frame. The previous trial allowed roughly one second. No further tuning before a two-person playtest.
 
-Production Chrome at 1120×630 captured both roles and Safe/Safe outcomes. A 390×844 browser viewport covered a paused throw, miss and switching to sweep. Keyboard and simulated gamepad edges have automated coverage. No physical controller or child comprehension test. Moving shots use the whole throw pose and can slide during movement. A tree hit reaction is separate work in #52.
+A second route loses aim on 62. Pressing at 139 succeeds, while 140 releases one tick too late. The contact reaction begins on arrival, can overlap the start of the next windup, and gives the joints back after recovery. Reset clears the reaction. During a windup dodge cancels a queued throw and preserves the cooldown.
+
+Production Chrome at 1120×630 captured both roles and Safe/Safe outcomes. A 390×844 browser viewport covered a paused throw, miss and switching to sweep. Keyboard and simulated gamepad edges have automated coverage. No physical controller or child comprehension test. Moving shots use the whole throw pose and can slide during movement.

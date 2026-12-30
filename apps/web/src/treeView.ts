@@ -1,3 +1,4 @@
+import { reactionView } from "./reaction";
 import { timing as shotTiming } from "./shot";
 import { shotView } from "./shotView";
 import timing from "../../../assets/models/tree/clips.json";
@@ -12,6 +13,7 @@ import { tree, height } from "./arena";
 import type { Player } from "@logans-world/simulation";
 import { escapeCue, type treeRound } from "./treeRound";
 export function treeView(scene: T.Scene, boss: T.Group) {
+  const react = reactionView(scene, boss);
   const drawShots = shotView(scene);
   const hud = document.querySelector<HTMLElement>("#casting")!;
   const radius = projectileConfig.impactRadiusMetres;
@@ -86,6 +88,8 @@ export function treeView(scene: T.Scene, boss: T.Group) {
     pads: readonly (number | null)[] = [null, null],
   ) => {
     const shot = game?.frame.counter;
+    const reacting = react(shot, game?.frame.caster.aim.direction);
+    boss.userData.reacting = reacting;
     drawShots(
       shot,
       game?.frame.caster.aim.lost ?? false,
@@ -122,15 +126,17 @@ export function treeView(scene: T.Scene, boss: T.Group) {
     const age = Math.max(0, c.age),
       release = (age - cfg.windupTicks) / hz;
     const lead = timing.clips.CastRelease.releaseAt;
-    if (lost && release < -lead) pose(boss, "LoseAim", (age - lostAge) / hz);
-    else if (release < -lead)
-      pose(
-        boss,
-        "CastWindup",
-        (timing.clips.CastWindup.duration * age) /
-          (cfg.windupTicks - lead * hz),
-      );
-    else pose(boss, "CastRelease", release + lead);
+    if (!reacting) {
+      if (lost && release < -lead) pose(boss, "LoseAim", (age - lostAge) / hz);
+      else if (release < -lead)
+        pose(
+          boss,
+          "CastWindup",
+          (timing.clips.CastWindup.duration * age) /
+            (cfg.windupTicks - lead * hz),
+        );
+      else pose(boss, "CastRelease", release + lead);
+    }
     const impact = impactAge >= 0;
     ring.visible = border.visible =
       !impact || age - impactAge < Math.round(0.18 * hz);

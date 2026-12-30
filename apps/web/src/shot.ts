@@ -1,12 +1,15 @@
 import {
   casterConfig,
+  createCounter,
+  stepCounter,
+  counterConfig as cfg,
   type Player,
   type createCaster,
   TICKS_PER_SECOND as hz,
 } from "@logans-world/simulation";
 import { tree, height } from "./arena";
 import data from "../../../assets/models/adventurers/clips.json";
-import { trial } from "./shotTrial";
+
 import settings from "./shot.json";
 
 const profiles = [data.characters["player-1"], data.characters["player-2"]].map(
@@ -14,7 +17,7 @@ const profiles = [data.characters["player-1"], data.characters["player-2"]].map(
 );
 export const timing = profiles.map((p) => ({
   duration: Math.round(p.duration * hz),
-  release: Math.round(p.releaseAt * hz),
+  release: cfg.shotReleaseTicks,
 }));
 export type Flight = {
   from: number[];
@@ -27,11 +30,12 @@ export type Flight = {
 export function shooting() {
   const age = [0, 0],
     flights: (Flight | null)[] = [null, null];
-  let lastHit = false,
-    wonCast = 0,
+  let state = createCounter(),
     feedback = "",
     remaining = 0,
-    score = 0;
+    lastHit = false;
+  let contact: Flight | null = null,
+    contactAge = 0;
   return {
     step(
       c: ReturnType<typeof createCaster>,
@@ -39,49 +43,75 @@ export function shooting() {
       pressed: readonly boolean[],
       dodging: readonly boolean[],
     ) {
-      if (remaining > 0) remaining--;
-      if (!remaining) {
+      if (remaining > 0 && --remaining === 0) {
         feedback = "";
         lastHit = false;
       }
-      const ticksLeft =
+      contactAge++;
+      // A dodge cancels the queued release, preserving the simulation cooldown.
+      const slots = state.slots.map((slot, i) =>
+        dodging[i] ? { ...slot, ticksUntilRelease: null } : slot,
+      );
+      const result = stepCounter(
+        { ...state, slots },
+        c,
+        players,
+        players.map(({ slot }, i) => ({
+          slot,
+          shootPressed:
+            !!pressed[i] &&
+            !dodging[i] &&
+            !flights[i] &&
+            !state.succeededCastIds.includes(c.castId),
+        })),
+      );
+      state = result.state;
+      const score = state.succeededCastIds.length,
+        won = state.succeededCastIds.includes(c.castId);
+      const ticksLeft = Math.min(
         casterConfig.windupTicks +
-        casterConfig.releaseTicks +
-        casterConfig.recoveryTicks -
-        c.age;
-
-      const { rear, eligible } = trial(c, players);
+          casterConfig.releaseTicks +
+          casterConfig.recoveryTicks -
+          c.age,
+        cfg.windowTicks - state.lostAimTicks + 1,
+      );
+      const rear = players.map((p) => result.rearReadySlots.includes(p.slot));
       for (let i = 0; i < 2; i++) {
         const f = flights[i];
         if (f && ++f.age >= f.ticks) {
-          if (f.hit || (!lastHit && wonCast !== c.castId)) {
+          if (f.hit || (!lastHit && !won)) {
+            contact = f;
+            contactAge = 0;
             lastHit = f.hit;
             feedback = f.message;
             remaining = Math.round(hz * settings.cueSeconds);
           }
           flights[i] = null;
         }
-        const t = timing[i];
-        if (age[i] >= t.duration || dodging[i]) age[i] = 0;
-        if (dodging[i]) continue;
-        if (age[i] || (pressed[i] && !flights[i] && wonCast !== c.castId))
-          age[i]++;
-        if (age[i] !== t.release) continue;
-        const p = players[i],
-          other = 1 - i;
-        const hit = eligible[i] && wonCast !== c.castId;
-        if (hit) {
-          wonCast = c.castId;
-          score++;
+        age[i] =
+          dodging[i] || age[i] >= timing[i].duration
+            ? 0
+            : age[i]
+              ? age[i] + 1
+              : 0;
+      }
+      for (const ev of result.events) {
+        const i = ev.shooter - 1;
+        if (ev.type === "shotStart") {
+          age[i] = 1;
+          continue;
         }
+        const p = players[i],
+          hit = ev.type === "counterSuccess";
         const message = hit
           ? "Team hit!  ·  " + score
-          : !c.aim.lost
-            ? "Miss · Break aim first"
-            : !rear[other]
-              ? "Miss · P" + (other + 1) + " get behind"
-              : "Miss · Move closer";
-
+          : ev.reason === "window_expired"
+            ? "Too late · Try next cast"
+            : ev.reason === "not_distracted"
+              ? "Miss · Break aim first"
+              : ev.reason === "partner_not_behind"
+                ? "Miss · P" + ev.partner + " get behind"
+                : "Miss · Check range";
         // The authored socket is in model space. The adventurer faces local -Z
         // and the mesh has a half turn inside its world-facing parent.
         const [sx, sy, sz] = profiles[i].socketAtRelease;
@@ -108,22 +138,27 @@ export function shooting() {
         );
         flights[i] = { from, to, age: 0, ticks, hit, message };
       }
+      const eligible = players.map(
+        (p, i) =>
+          result.windowOpen &&
+          rear[1 - i] &&
+          ticksLeft > cfg.shotReleaseTicks &&
+          state.slots[i].cooldownTicks <= 1 &&
+          !dodging[i] &&
+          !flights[i] &&
+          Math.hypot(p.x - tree.x, p.z - tree.z) <= cfg.maxShooterRangeMetres,
+      );
       return {
         age,
         flights,
         feedback,
         score,
         rear,
-        eligible: eligible.map(
-          (can, i) =>
-            can &&
-            ticksLeft > timing[i].release &&
-            !age[i] &&
-            !dodging[i] &&
-            !flights[i],
-        ),
+        eligible,
         ticksLeft,
-        won: wonCast === c.castId,
+        won,
+        contact,
+        contactAge,
       };
     },
   };

@@ -38,9 +38,9 @@ test("dodge owns its final step and uses configured duration", () => {
     expect(a.time).toBe(0);
   }
 });
-test("shot reaches its release pose on tick 12 and yields to dodge", () => {
+test("shot reaches its release pose on 12 ticks after input and yields to dodge", () => {
   const a = setup();
-  for (let age = 1; age <= 12; age++) a.step(0, 0, 0, age);
+  for (let age = 1; age <= 13; age++) a.step(0, 0, 0, age);
   expect(a.name).toBe("Shoot");
   expect(a.time).toBeCloseTo(0.2);
   a.step(0.1, 0, 17, 13);

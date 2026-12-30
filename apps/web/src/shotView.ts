@@ -3,7 +3,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { TICKS_PER_SECOND as hz } from "@logans-world/simulation";
 import type { ShotFrame } from "./shot";
 import { tree, height } from "./arena";
-import settings from "./shot.json";
+import { counterConfig as cfg } from "@logans-world/simulation";
 export function shotView(scene: T.Scene) {
   const shots = [new T.Group(), new T.Group()];
   const rear = new T.Mesh(
@@ -13,7 +13,7 @@ export function shotView(scene: T.Scene) {
       40,
       1,
       0,
-      (2 * settings.trialRearHalfAngle * Math.PI) / 180,
+      (2 * (cfg.rearConeDegrees / 2) * Math.PI) / 180,
     ),
     new T.MeshBasicMaterial({
       color: 0xb8ff67,
@@ -55,11 +55,12 @@ export function shotView(scene: T.Scene) {
         },
       );
     }
-    rear.visible = !!shot && lost && !shot.won;
+    rear.visible =
+      !!shot && lost && !shot.won && shot.ticksLeft > cfg.shotReleaseTicks;
     if (direction)
       rear.rotation.z =
         Math.atan2(direction.z, -direction.x) -
-        (settings.trialRearHalfAngle * Math.PI) / 180;
+        ((cfg.rearConeDegrees / 2) * Math.PI) / 180;
     shots.forEach((root, i) => {
       const f = shot?.flights[i];
       root.visible = !!f;

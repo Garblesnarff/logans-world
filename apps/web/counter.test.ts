@@ -35,9 +35,9 @@ test("early shot misses, dodge cancels a later throw before release", () => {
     { players } = createSession();
   for (let i = 1; i <= timing[0].duration; i++) {
     game.step(players, [i === 1]);
-    if (i < timing[0].release)
+    if (i <= timing[0].release)
       expect(game.frame.counter?.flights[0]).toBeNull();
-    if (i === timing[0].release)
+    if (i === 1 + timing[0].release)
       expect(game.frame.counter?.flights[0]?.hit).toBe(false);
   }
   for (let i = 0; i < 40; i++) game.step(players, [i === 10], [i === 15]);
@@ -95,14 +95,14 @@ for (const shooter of [0, 1])
         outcomes: game.frame.outcomes,
       });
       expect(ready).toBeGreaterThan(0);
-      expect(hit).toBe(ready + timing[shooter].release);
+      expect(hit).toBe(ready + 1 + timing[shooter].release);
       expect(game.frame.outcomes).toEqual(["Safe", "Safe"]);
       expect(game.frame.counter?.score).toBe(1);
     },
   );
-// Trial timing boundary with real caster state. Hold each player in place
+// Simulation timing boundary with real caster state. Hold each player in place
 // after reaching the arc, then change only the input tick.
-for (const press of [168, 169]) {
+for (const press of [139, 140]) {
   test("trigger tick " + press + " resolves against the release tick", () => {
     const game = treeRound(),
       { players } = createSession();
@@ -113,11 +113,11 @@ for (const press of [168, 169]) {
         if (i && n > 70) p.z = Math.min(tree.z + 1.6, p.z + (n - 70) / 15);
       });
       game.step(players, [n === press]);
-      if (n === 167) expect(game.frame.counter?.eligible[0]).toBe(true);
-      if (n === 168) expect(game.frame.counter?.eligible[0]).toBe(false);
+      if (n === 138) expect(game.frame.counter?.eligible[0]).toBe(true);
+      if (n === 140) expect(game.frame.counter?.eligible[0]).toBe(false);
     }
     const result = game.frame.counter!;
-    expect(result.score).toBe(press === 168 ? 1 : 0);
-    expect(result.feedback).toContain(press === 168 ? "Team hit" : "Miss");
+    expect(result.score).toBe(press === 139 ? 1 : 0);
+    expect(result.feedback).toContain(press === 139 ? "Team hit" : "Too late");
   });
 }

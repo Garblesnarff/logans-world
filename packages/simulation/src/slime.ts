@@ -48,6 +48,8 @@ export interface SlimeState {
   readonly x: number;
   readonly y: number;
   readonly z: number;
+  /** Published body radius in metres for callers to keep players out of the slime (0 once exploded). */
+  readonly bodyRadius: number;
   /** Yaw in radians around +Y; yaw = 0 faces -Z (`facing = (-sin(yaw), -cos(yaw))`). */
   readonly yaw: number;
   /** Unit XZ facing vector (green face). The red side is centered at `-facing`. */
@@ -95,6 +97,15 @@ export interface SlimeSafeHitEvent {
   readonly angleFromFaceDeg: number;
 }
 
+export interface SlimeNeedsFriendEvent {
+  readonly type: "needsFriend";
+  readonly hitId: string;
+  readonly slot: Slot;
+  readonly position: Vec2XZ;
+  readonly y: number;
+  readonly angleFromFaceDeg: number;
+}
+
 export interface SlimeRedHitEvent {
   readonly type: "redHit";
   readonly hitId: string;
@@ -123,6 +134,7 @@ export type SlimeEvent =
   | SlimeWokeEvent
   | SlimePhaseEvent
   | SlimeSafeHitEvent
+  | SlimeNeedsFriendEvent
   | SlimeRedHitEvent
   | SlimeExplodedEvent
   | SlimeGoldDroppedEvent;
@@ -346,6 +358,18 @@ export function classifySlimeHit(
 }
 
 /**
+ * Returns the slime's published body radius in metres so callers can keep
+ * players out of the slime body without this module moving players directly.
+ * Returns 0 once the slime has exploded.
+ */
+export function getSlimeBodyRadius(
+  state: Pick<SlimeState, "exploded">,
+  config: SlimeConfig = slime,
+): number {
+  return state.exploded ? 0 : config.bodyRadiusMetres;
+}
+
+/**
  * Creates the initial hidden secret slime state from validated @logans-world/content data.
  */
 export function createSlime(config: SlimeConfig = slime): SlimeState {
@@ -355,6 +379,7 @@ export function createSlime(config: SlimeConfig = slime): SlimeState {
     x: config.spawnXMetres,
     y: 0,
     z: config.spawnZMetres,
+    bodyRadius: config.bodyRadiusMetres,
     yaw,
     facing: facingFromYaw(yaw),
     targetSlot: null,
@@ -644,6 +669,14 @@ export function stepSlime(
     phase === "safeHit";
 
   if (targetable && Array.isArray(strikes) && strikes.length > 0) {
+    const validSlots = new Set<Slot>();
+    for (const player of players) {
+      if (isValidPlayer(player)) {
+        validSlots.add(player.slot);
+      }
+    }
+    const isLonePlayer = validSlots.size === 1;
+
     const segments = extractSlimeStrikes(strikes);
     if (segments.length > 0) {
       const slimeBounds = getSlimeBoundsMm({ x, y, z, exploded }, config);
@@ -669,7 +702,14 @@ export function stepSlime(
           config,
         );
 
-        if (classification.isRedSide) {
+        // Structural co-op rule: the slime watches one hero (`targetSlot`), and
+        // only the *other* hero can score a red hit.
+        const canScoreRedHit =
+          classification.isRedSide &&
+          targetSlot !== null &&
+          contact.slot !== targetSlot;
+
+        if (canScoreRedHit) {
           phase = "redHit";
           phaseTicksRemaining = config.redHitCueTicks;
           phaseAge = 0;
@@ -706,6 +746,16 @@ export function stepSlime(
             y,
             angleFromFaceDeg: classification.angleFromFaceDeg,
           });
+          if (classification.isRedSide && isLonePlayer) {
+            events.push({
+              type: "needsFriend",
+              hitId: contact.attackId,
+              slot: contact.slot,
+              position: { x, z },
+              y,
+              angleFromFaceDeg: classification.angleFromFaceDeg,
+            });
+          }
           events.push({
             type: "phase",
             phase,
@@ -724,6 +774,7 @@ export function stepSlime(
       x,
       y,
       z,
+      bodyRadius: exploded ? 0 : config.bodyRadiusMetres,
       yaw,
       facing,
       targetSlot,

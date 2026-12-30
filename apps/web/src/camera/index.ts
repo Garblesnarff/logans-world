@@ -40,6 +40,19 @@
  * - `high`: locked view. Yaw is fixed at 0 and pitch at 55 degrees;
  *   the supplied yaw, pitch and distance are ignored. Distance adapts
  *   to keep both players framed, starting from a 14 m base.
+ * - Enclosed descent (the blue stairs, issue #95): when both
+ *   players are far north (z < -20) and below the meadow
+ *   reference (mean foot elevation under 0.5 m, falling to
+ *   -2.28 m at the landing), the high view blends toward the
+ *   low view — pitch 55 -> 28 degrees, base distance 14 -> 9 m,
+ *   target looking 2.5 m ahead down the stairs — so the tunnel
+ *   roof stops covering the picture and the player can see
+ *   where the stairs go. The blend is a smoothstep of mean
+ *   elevation, so it glides with no snap, and framing still
+ *   wins: the look-ahead target is framed around, not past.
+ *   In `free` mode the same enclosure caps the eye under the
+ *   roof: eye height may not exceed mean foot elevation +
+ *   4.5 m, by reducing pitch (never by moving the target).
  *
  * Framing guarantee
  * -----------------
@@ -159,6 +172,15 @@ export const LOW_DISTANCE_M = 9;
 /** Base distance for the `high` view before framing pulls it back, in metres. */
 export const HIGH_DISTANCE_M = 14;
 
+/** Pitch the high view blends to at the bottom of the enclosed descent. */
+export const STAIRS_PITCH_RADIANS = 28 * DEG;
+/** Base distance the high view blends to on the enclosed descent. */
+export const STAIRS_DISTANCE_M = 9;
+/** Metres the target looks ahead (toward -Z) at full enclosure. */
+export const STAIRS_LOOK_AHEAD_M = 2.5;
+/** Free-view eye ceiling above mean foot elevation while enclosed. */
+export const STAIRS_CEILING_M = 4.5;
+
 export type CameraMode = "free" | "low" | "high";
 
 export interface Vec3 {
@@ -251,6 +273,19 @@ export function solveCamera(input: SolveCameraInput): CameraSolution {
   midZ /= framed.length;
   const target: Vec3 = { x: midX, y: midY + TARGET_HEIGHT_M, z: midZ };
 
+  // Enclosed-descent factor: 0 on the meadow/terrace, 1 at the
+  // landing. Gated on far-north z so ordinary dips elsewhere
+  // never trigger it; smoothstep of mean elevation so the
+  // blend glides as the players descend.
+  const enclosure =
+    midZ < -20 && midX > 4 && midX < 11
+      ? (() => {
+          const t = clamp((0.5 - midY) / 2.5, 0, 1);
+          return t * t * (3 - 2 * t);
+        })()
+      : 0;
+  if (enclosure > 0) target.z -= STAIRS_LOOK_AHEAD_M * enclosure;
+
   const aspect =
     Number.isFinite(input.aspect) && input.aspect > 0 ? input.aspect : 16 / 9;
 
@@ -262,8 +297,15 @@ export function solveCamera(input: SolveCameraInput): CameraSolution {
     // yaw, pitch and distance are deliberately ignored so the view
     // is stable no matter what the controls last asked for.
     yaw = LOCKED_YAW_RADIANS;
-    pitch = input.mode === "low" ? LOW_PITCH_RADIANS : HIGH_PITCH_RADIANS;
-    baseDistance = input.mode === "low" ? LOW_DISTANCE_M : HIGH_DISTANCE_M;
+    pitch =
+      input.mode === "low"
+        ? LOW_PITCH_RADIANS
+        : HIGH_PITCH_RADIANS +
+          (STAIRS_PITCH_RADIANS - HIGH_PITCH_RADIANS) * enclosure;
+    baseDistance =
+      input.mode === "low"
+        ? LOW_DISTANCE_M
+        : HIGH_DISTANCE_M + (STAIRS_DISTANCE_M - HIGH_DISTANCE_M) * enclosure;
   } else {
     yaw = wrapAngle(finiteOr(input.yaw, 0));
     pitch = clamp(
@@ -357,12 +399,28 @@ export function solveCamera(input: SolveCameraInput): CameraSolution {
   // bounds already fit, the requested/base distance is preserved.
   const distance = Math.max(baseDistance, requiredDistance);
 
-  return {
-    eye: {
-      x: target.x + distance * back.x,
-      y: target.y + distance * back.y,
-      z: target.z + distance * back.z,
-    },
-    target,
+  const eye: Vec3 = {
+    x: target.x + distance * back.x,
+    y: target.y + distance * back.y,
+    z: target.z + distance * back.z,
   };
+  // Free view near the landing must not go into the roof: cap
+  // eye height by flattening the eye toward the target's
+  // horizontal plane, keeping horizontal direction and never
+  // moving the target. Locked views already blend under it.
+  if (input.mode === "free" && enclosure > 0) {
+    const ceiling = midY + STAIRS_CEILING_M;
+    if (eye.y > ceiling) {
+      const horizontal = Math.hypot(eye.x - target.x, eye.z - target.z);
+      const dy = ceiling - target.y;
+      const scale =
+        horizontal > 0
+          ? Math.sqrt(Math.max(distance * distance - dy * dy, 0)) / horizontal
+          : 1;
+      eye.x = target.x + (eye.x - target.x) * scale;
+      eye.z = target.z + (eye.z - target.z) * scale;
+      eye.y = ceiling;
+    }
+  }
+  return { eye, target };
 }

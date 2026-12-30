@@ -21,6 +21,9 @@ interface DebugFrame {
   mode: "free" | "low" | "high";
   players: { slot: number; x: number; z: number; dodgeTicks: number }[];
   heads: [number, number, number][];
+  eye: [number, number, number];
+  clips: [string | null, number][];
+  stones: { hp: number; dressing: string | null }[] | null;
   route: {
     ready: boolean;
     gate: "dormant" | "awakening" | "opening" | "open" | "closing";
@@ -279,8 +282,14 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
       // The camera goes down with them: heads keep their place on the screen.
       const place = (await frame(page)).heads[0][1];
       const expectFollowed = (f: DebugFrame) => {
-        for (const head of f.heads)
-          expect(Math.abs(head[1] - place)).toBeLessThan(0.15);
+        for (const head of f.heads) {
+          // High view blends toward low on the stairs (issue
+          // #95), so heads move down-screen by design; they must
+          // stay framed and the shift stays bounded.
+          expect(Math.abs(head[1] - place)).toBeLessThan(0.35);
+          expect(Math.abs(head[0])).toBeLessThanOrEqual(0.881);
+          expect(Math.abs(head[1])).toBeLessThanOrEqual(0.881);
+        }
       };
       await record(page);
       await shot(page, info, `${mode}-meadow`);
@@ -343,7 +352,7 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
 
   test("the curl holds an early player until the way is open, and a split party stays in frame", async ({
     page,
-  }) => {
+  }, info) => {
     await open(page);
     await record(page);
     await drive(page, [[0, -1.9], null]);
@@ -366,6 +375,11 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     expect(split.route.heights[0]).toBeLessThan(-2);
     const seen = await expectFramed(page);
     expect(seen.shutZ).toBeGreaterThanOrEqual(MOUTH_Z - 1e-6);
+    info.annotations.push({
+      type: "split-party",
+      description: `eye ${split.eye.map((v) => v.toFixed(1)).join(",")} heads ${JSON.stringify(split.heads.map((h) => h.map((v) => +v.toFixed(2))))} reach ${seen.reach.toFixed(3)}`,
+    });
+    await shot(page, info, "split-party");
     expect(errors.get(page)).toEqual([]);
   });
 
@@ -389,6 +403,163 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     const road = await drive(page, [null, [7.4, -13]]);
     expect(road.route.zone).toBe("road");
     expect(road.route.night).toBeGreaterThan(0);
+    expect(errors.get(page)).toEqual([]);
+  });
+
+  test("the gate opens in 7.2 seconds of simulation ticks", async ({
+    page,
+  }, info) => {
+    await open(page);
+    await page.evaluate(() => {
+      const w = window as unknown as {
+        gateLog: { wakeTick: number; openTick: number };
+      };
+      w.gateLog = { wakeTick: -1, openTick: -1 };
+      new MutationObserver(() => {
+        const f = JSON.parse(
+          document.querySelector("canvas")!.dataset.frame!,
+        ) as DebugFrame;
+        if (f.route.gate !== "dormant" && w.gateLog.wakeTick < 0)
+          w.gateLog.wakeTick = f.tick;
+        if (f.route.gate === "open" && w.gateLog.openTick < 0)
+          w.gateLog.openTick = f.tick;
+      }).observe(document.querySelector("canvas")!, {
+        attributes: true,
+        attributeFilter: ["data-frame"],
+      });
+    });
+    await toRoad(page);
+    await drive(page, both(MOUTH_Z + 0.5));
+    await until(page, "the gate to open", (f) => f.route.gate === "open");
+    const gateLog = await page.evaluate(
+      () =>
+        (window as unknown as { gateLog: { wakeTick: number; openTick: number } })
+          .gateLog,
+    );
+    info.annotations.push({
+      type: "gate-ticks",
+      description: `wake ${gateLog.wakeTick} open ${gateLog.openTick} span ${gateLog.openTick - gateLog.wakeTick} ticks`,
+    });
+    // 7.2 s at 60 ticks/s = 432 ticks, small frame-batch slack.
+    expect(gateLog.openTick - gateLog.wakeTick).toBeGreaterThanOrEqual(420);
+    expect(gateLog.openTick - gateLog.wakeTick).toBeLessThanOrEqual(445);
+    expect(errors.get(page)).toEqual([]);
+  });
+
+  test("B and T hide the entrance and restore day light, return restores the route", async ({
+    page,
+  }, info) => {
+    await open(page);
+    await toRoad(page);
+    const night = await drive(page, both(-20));
+    expect(night.route.night).toBeGreaterThan(0.5);
+    for (const key of ["KeyB", "KeyT"] as const) {
+      await page.keyboard.press(key);
+      const drill = await until(
+        page,
+        `${key} drill in day light`,
+        (f) => f.route.night === 0 && f.route.zone === "meadow",
+      );
+      expect(drill.route.gate).toBe("dormant");
+      await shot(page, info, `drill-${key}-daylight`);
+      await page.keyboard.press(key);
+      await until(
+        page,
+        "free play restored",
+        (f) => f.players[0].z === 0 && f.route.ready,
+      );
+      await toRoad(page);
+      const road = await drive(page, both(-13));
+      expect(road.route.zone).toBe("road");
+      expect(road.route.night).toBeGreaterThan(0);
+      await page.keyboard.press("Enter");
+      await until(page, "reset between drills", (f) => f.route.zone === "meadow");
+    }
+    expect(errors.get(page)).toEqual([]);
+  });
+
+  test("a throw at a waystone still works after a walk down and Enter", async ({
+    page,
+  }) => {
+    await open(page);
+    await toRoad(page);
+    await drive(page, both(MOUTH_Z + 0.5));
+    await until(page, "the gate to open", (f) => f.route.gate === "open");
+    await drive(page, both(-43.3));
+    await page.keyboard.press("Enter");
+    const home = await until(
+      page,
+      "home after Enter",
+      (f) => f.route.zone === "meadow" && f.stones?.[0].hp === 100,
+    );
+    expect(home.players.map((p) => [p.x, p.z])).toEqual([
+      [-1, 0],
+      [1, 0],
+    ]);
+    await until(page, "thrower idle", (f) => f.clips[0][0] !== "Shoot");
+    await page.keyboard.press("KeyF");
+    const hit = await until(
+      page,
+      "waystone hit after route",
+      (f) => f.stones?.[0].hp === 75,
+    );
+    expect(hit.stones![1].hp).toBe(100);
+    expect(errors.get(page)).toEqual([]);
+  });
+
+  test("free view near the landing keeps the eye out of the roof", async ({
+    page,
+  }, info) => {
+    await open(page);
+    await toRoad(page);
+    await drive(page, both(MOUTH_Z + 0.5));
+    await until(page, "the gate to open", (f) => f.route.gate === "open");
+    const bottom = await drive(page, both(-43.3));
+    expect(bottom.mode).toBe("free");
+    // Zoom out and orbit up: the eye must stay under the roof
+    // ceiling (mean foot elevation + 4.5 m).
+    await page.mouse.move(560, 315);
+    await page.mouse.wheel(0, 2400);
+    await page.mouse.down();
+    await page.mouse.move(560, 560, { steps: 12 });
+    await page.mouse.up();
+    const f = await ticks(page, 10);
+    const meanHeight =
+      f.route.heights.reduce((a, b) => a + b, 0) / f.route.heights.length;
+    info.annotations.push({
+      type: "free-eye",
+      description: `eye y ${f.eye[1].toFixed(2)} ceiling ${(meanHeight + 4.5).toFixed(2)}`,
+    });
+    expect(f.eye[1]).toBeLessThanOrEqual(meanHeight + 4.5 + 1e-6);
+    await shot(page, info, "free-landing-eye");
+    expect(errors.get(page)).toEqual([]);
+  });
+
+  test("portrait: both heroes framed at each stop of the route", async ({
+    page,
+  }, info) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    const stops: [string, () => Promise<DebugFrame>][] = [
+      ["meadow", async () => frame(page)],
+      ["road", async () => { await toRoad(page); return drive(page, both(-13)); }],
+      ["threshold", async () => drive(page, both(MOUTH_Z + 0.5))],
+      ["stairs", async () => {
+        await until(page, "gate open portrait", (f) => f.route.gate === "open");
+        return drive(page, both(-34.3));
+      }],
+      ["landing", async () => drive(page, both(-43.3))],
+    ];
+    for (const [name, go] of stops) {
+      const f = await go();
+      for (const head of f.heads) {
+        expect(Math.abs(head[0])).toBeLessThanOrEqual(0.881);
+        expect(Math.abs(head[1])).toBeLessThanOrEqual(0.881);
+        expect(head[2]).toBeLessThan(1);
+      }
+      await shot(page, info, `portrait-${name}`);
+    }
     expect(errors.get(page)).toEqual([]);
   });
 }

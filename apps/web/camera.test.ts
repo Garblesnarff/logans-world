@@ -772,3 +772,75 @@ test("non-finite input falls back instead of producing NaN", () => {
   expect(Number.isFinite(eye.x + eye.y + eye.z)).toBe(true);
   expect(target.x).toBeCloseTo(1, 12);
 });
+
+test("high view blends toward low on the enclosed descent (issue #95)", () => {
+  const terrace = [
+    { x: 6.8, z: -27.5, y: 1.5 },
+    { x: 8, z: -27.5, y: 1.5 },
+  ];
+  const landing = [
+    { x: 6.8, z: -43.6, y: -2.28 },
+    { x: 8, z: -43.6, y: -2.28 },
+  ];
+  const atTerrace = solve({ players: terrace, mode: "high" });
+  expect(eyePitch(atTerrace.eye, atTerrace.target)).toBeCloseTo(
+    HIGH_PITCH_RADIANS,
+    12,
+  );
+  const atLanding = expectFramed(landing, { mode: "high", aspect: 16 / 9 });
+  // Pitch and base distance blend down; target looks ahead.
+  expect(eyePitch(atLanding.eye, atLanding.target)).toBeCloseTo(28 * DEG, 6);
+  expect(atLanding.target.z).toBeCloseTo(-43.6 - 2.5, 9);
+  expect(atLanding.eye.y).toBeLessThan(atTerrace.eye.y);
+  // Mid-stairs is between, and the blend is continuous.
+  let previousPitch = HIGH_PITCH_RADIANS;
+  for (let y = 1.5; y >= -2.28; y -= 0.1) {
+    const players = [
+      { x: 6.8, z: -34, y },
+      { x: 8, z: -34, y },
+    ];
+    const pitch = eyePitch(
+      solve({ players, mode: "high" }).eye,
+      solve({ players, mode: "high" }).target,
+    );
+    expect(pitch).toBeLessThanOrEqual(previousPitch + 1e-12);
+    expect(previousPitch - pitch).toBeLessThan(3 * DEG);
+    previousPitch = pitch;
+  }
+  // Same elevation outside the stairs x-range: no blend.
+  const elsewhere = solve({
+    players: [
+      { x: 40, z: -43.6, y: -2.28 },
+      { x: 44, z: -43.6, y: -2.28 },
+    ],
+    mode: "high",
+  });
+  expect(eyePitch(elsewhere.eye, elsewhere.target)).toBeCloseTo(
+    HIGH_PITCH_RADIANS,
+    12,
+  );
+});
+
+test("free view eye stays under the roof near the landing (issue #95)", () => {
+  const landing = [
+    { x: 6.8, z: -43.6, y: -2.28 },
+    { x: 8, z: -43.6, y: -2.28 },
+  ];
+  for (const pitch of [35 * DEG, 55 * DEG, 70 * DEG]) {
+    for (const distance of [5, 12, 28]) {
+      const { eye } = solve({ players: landing, mode: "free", pitch, distance });
+      expect(eye.y).toBeLessThanOrEqual(-2.28 + 4.5 + 1e-9);
+    }
+  }
+  // Outside the enclosure the ceiling does not apply.
+  const meadow = solve({
+    players: [
+      { x: -1, z: 0 },
+      { x: 1, z: 0 },
+    ],
+    mode: "free",
+    pitch: 70 * DEG,
+    distance: 28,
+  });
+  expect(meadow.eye.y).toBeGreaterThan(4.5);
+});

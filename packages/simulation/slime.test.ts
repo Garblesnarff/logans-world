@@ -323,10 +323,33 @@ describe("createSlime, stepSlime, resetSlime, and replaySlime", () => {
     expect(collected.filter((e) => e.type === "exploded")).toHaveLength(1);
     expect(collected).toContainEqual({
       type: "goldGained",
+      slot: 2,
+      hitId: "coop-pick-1",
       amount: slime.dropGold,
       reason: "slime_drop",
       position: { x: state.x, z: state.z },
     });
+
+    // Control check: the exact same Slot 2 swing WITHOUT Slot 1 present cannot get a redHit
+    const soloPlayers: readonly Player[] = [players[1]];
+    let soloState = wakeToIdle(soloPlayers);
+    let soloMining = createMining([]);
+    const soloEvents: SlimeEvent[] = [];
+    for (let tick = 0; tick <= mining.windupTicks; tick++) {
+      const mStep = stepMining(
+        soloMining,
+        [],
+        [{ ...miner2, swingPressed: tick === 0, swingId: "solo-pick-1" }],
+      );
+      soloMining = mStep.state;
+      const sStep = stepSlime(soloState, soloPlayers, mStep.events, ROOM_BOUNDS);
+      soloState = sStep.state;
+      soloEvents.push(...sStep.events);
+    }
+    expect(soloEvents).toContainEqual(
+      expect.objectContaining({ type: "safeHit", hitId: "solo-pick-1", slot: 2 }),
+    );
+    expect(soloEvents.filter((e) => e.type === "redHit")).toEqual([]);
   });
 
   test("resolves exact red-arc edge inclusively (red side wins on the exact edge, 1 deg outside is safeHit)", () => {
@@ -396,14 +419,15 @@ describe("createSlime, stepSlime, resetSlime, and replaySlime", () => {
     }
   });
 
-  test("resolves a hit during the air part of a hop (elevated bounds) and keeps hops inside walkable bounds", () => {
-    // Tight room bounds near spawn so hopping away from player at +Z clamps at minZ = -4.5
+  test("resolves a hit during the air part of a hop (elevated bounds) and keeps hops inside walkable bounds inset by bodyRadiusMetres", () => {
+    // Tight room bounds near spawn so hopping away from player at +Z clamps at minZ + bodyRadiusMetres
     const tightBounds: WalkableBounds = {
       minX: -2,
       maxX: 2,
-      minZ: slime.spawnZMetres - 0.5,
+      minZ: slime.spawnZMetres - 1.2,
       maxZ: slime.spawnZMetres + 2,
     };
+    const r = slime.bodyRadiusMetres;
     const playerInFront: readonly Player[] = [
       { slot: 1, x: slime.spawnXMetres, z: slime.spawnZMetres + 1.5, dodgeTicks: 0 },
     ];
@@ -411,18 +435,22 @@ describe("createSlime, stepSlime, resetSlime, and replaySlime", () => {
 
     // Advance until hopAir peak (midway through hopAirTicks)
     let enteredAir = false;
+    let clampedTargetZ: number | null = null;
     let airPeakState: SlimeState | null = null;
     const maxTicks =
       slime.hopCooldownTicks + slime.hopWindupTicks + slime.hopAirTicks + slime.hopLandTicks + 5;
 
     for (let t = 0; t < maxTicks; t++) {
       state = stepSlime(state, playerInFront, [], tightBounds).state;
-      // Every single tick stays strictly inside tightBounds!
-      expect(state.x).toBeGreaterThanOrEqual(tightBounds.minX);
-      expect(state.x).toBeLessThanOrEqual(tightBounds.maxX);
-      expect(state.z).toBeGreaterThanOrEqual(tightBounds.minZ);
-      expect(state.z).toBeLessThanOrEqual(tightBounds.maxZ);
+      // Slime body (center +/- bodyRadiusMetres) stays inside tightBounds on every tick!
+      expect(state.x - r).toBeGreaterThanOrEqual(tightBounds.minX - 1e-9);
+      expect(state.x + r).toBeLessThanOrEqual(tightBounds.maxX + 1e-9);
+      expect(state.z - r).toBeGreaterThanOrEqual(tightBounds.minZ - 1e-9);
+      expect(state.z + r).toBeLessThanOrEqual(tightBounds.maxZ + 1e-9);
 
+      if (state.phase === "hopWindup" && state.hopTarget !== null) {
+        clampedTargetZ = state.hopTarget.z;
+      }
       if (state.phase === "hopAir") {
         enteredAir = true;
         if (
@@ -438,6 +466,8 @@ describe("createSlime, stepSlime, resetSlime, and replaySlime", () => {
     }
 
     expect(enteredAir).toBe(true);
+    expect(clampedTargetZ).not.toBeNull();
+    expect(clampedTargetZ!).toBeCloseTo(tightBounds.minZ + r, 6);
     expect(airPeakState).not.toBeNull();
     expect(airPeakState!.y).toBeGreaterThan(0);
 
@@ -669,10 +699,314 @@ describe("createSlime, stepSlime, resetSlime, and replaySlime", () => {
     expect(state.phase).toBe("exploded");
     expect(popEvents).toContainEqual({
       type: "goldGained",
+      slot: 2,
+      hitId: "alt-rear",
       amount: 120,
       reason: "slime_drop",
       position: { x: 2, z: -2 },
     });
+  });
+
+  test("exploit 1: safeHit does not freeze turning — solo dodge + circle + real pickaxe swing lands safeHit, never redHit", () => {
+    const orbitRadius = 1.0;
+    let world: WorldState = {
+      tick: 0,
+      players: [{ slot: 1, x: 0, z: -5, dodgeTicks: 0 }],
+    };
+    let state = wakeToIdle(world.players);
+    expect(state.x).toBe(0);
+    expect(state.z).toBe(-4);
+    expect(state.phase).toBe("idle");
+
+    // Step 1: Hit the front of the slime -> enters safeHit
+    const frontStrike: PropStrikeSegment = {
+      attackId: "exploit1-front",
+      slot: 1,
+      startMm: { x: 0, y: 500, z: -5000 },
+      endMm: { x: 0, y: 500, z: -4000 },
+    };
+    const safeRes = stepSlime(state, world.players, [frontStrike], ROOM_BOUNDS);
+    state = safeRes.state;
+    expect(state.phase).toBe("safeHit");
+    expect(safeRes.events).toContainEqual(
+      expect.objectContaining({ type: "safeHit", hitId: "exploit1-front", slot: 1 }),
+    );
+
+    // Step 2: Dodge on tick 1, circle at radius 1.0 with real stepMovement, press pickaxe on tick 19
+    // with real stepMining (default windupTicks = 18 -> strikes on tick 37).
+    let miningState = createMining([]);
+    const collected: SlimeEvent[] = [];
+
+    for (let tick = 1; tick <= 19 + mining.windupTicks + 5; tick++) {
+      const p = world.players[0];
+      const dx = p.x - state.x;
+      const dz = p.z - state.z;
+      const dist = Math.hypot(dx, dz) || 1;
+      const rx = dx / dist;
+      const rz = dz / dist;
+      // Tangential CCW + radial hold at orbitRadius
+      const tx = -rz;
+      const tz = rx;
+      const radialCorrection = (orbitRadius - dist) * 2;
+
+      world = stepMovement(world, [
+        {
+          slot: 1,
+          x: tx + rx * radialCorrection,
+          z: tz + rz * radialCorrection,
+          dodgePressed: tick === 1,
+        },
+      ]);
+
+      const moved = world.players[0];
+      const aimX = state.x - moved.x;
+      const aimZ = state.z - moved.z;
+      const aimLen = Math.hypot(aimX, aimZ) || 1;
+
+      const mStep = stepMining(
+        miningState,
+        [],
+        [
+          {
+            slot: 1,
+            x: moved.x,
+            z: moved.z,
+            facingX: aimX / aimLen,
+            facingZ: aimZ / aimLen,
+            hasPickaxe: true,
+            swingPressed: tick === 19,
+            swingId: "exploit1-follow-up",
+          },
+        ],
+      );
+      miningState = mStep.state;
+
+      const sStep = stepSlime(state, world.players, mStep.events, ROOM_BOUNDS);
+      state = sStep.state;
+      collected.push(...sStep.events);
+    }
+
+    expect(collected).toContainEqual(
+      expect.objectContaining({
+        type: "safeHit",
+        hitId: "exploit1-follow-up",
+        slot: 1,
+      }),
+    );
+    expect(collected.filter((e) => e.type === "redHit")).toEqual([]);
+    expect(collected.filter((e) => e.type === "exploded")).toEqual([]);
+  });
+
+  test("exploit 2: waking from behind turns during waking — strikes from (0, -2) on ticks 54..60 are safeHit, never redHit", () => {
+    const behindPlayer: readonly Player[] = [
+      { slot: 1, x: 0, z: -2, dodgeTicks: 0 },
+    ];
+
+    // Test real pickaxe swings landing on every tick in 54..60
+    for (let strikeTick = 54; strikeTick <= 60; strikeTick++) {
+      let state = createSlime();
+      expect(state.x).toBe(0);
+      expect(state.z).toBe(-4);
+      expect(state.yaw).toBe(0);
+
+      let miningState = createMining([]);
+      const pressTick = strikeTick - mining.windupTicks;
+      const collected: SlimeEvent[] = [];
+
+      for (let tick = 0; tick <= strikeTick; tick++) {
+        const mStep = stepMining(
+          miningState,
+          [],
+          [
+            {
+              slot: 1,
+              x: 0,
+              z: -2,
+              facingX: 0,
+              facingZ: -1,
+              hasPickaxe: true,
+              swingPressed: tick === pressTick,
+              swingId: `exploit2-t${strikeTick}`,
+            },
+          ],
+        );
+        miningState = mStep.state;
+
+        const sStep = stepSlime(state, behindPlayer, mStep.events, ROOM_BOUNDS);
+        state = sStep.state;
+        collected.push(...sStep.events);
+      }
+
+      expect(collected).toContainEqual(
+        expect.objectContaining({
+          type: "safeHit",
+          hitId: `exploit2-t${strikeTick}`,
+          slot: 1,
+        }),
+      );
+      expect(collected.filter((e) => e.type === "redHit")).toEqual([]);
+      expect(collected.filter((e) => e.type === "exploded")).toEqual([]);
+    }
+  });
+
+  test("ignores a duplicate hitId on a later tick even if the second strike arrives from the red side", () => {
+    const ahead: readonly Player[] = [
+      { slot: 1, x: slime.spawnXMetres, z: slime.spawnZMetres - 1.5, dodgeTicks: 0 },
+    ];
+    let state = wakeToIdle(ahead);
+
+    // First strike with attackId "dup-1" from the green front (-Z) -> safeHit
+    const frontDup: PropStrikeSegment = {
+      attackId: "dup-1",
+      slot: 1,
+      startMm: { x: Math.round(state.x * 1000), y: 500, z: Math.round((state.z - 2) * 1000) },
+      endMm: { x: Math.round(state.x * 1000), y: 500, z: Math.round(state.z * 1000) },
+    };
+    const first = stepSlime(state, ahead, [frontDup], ROOM_BOUNDS);
+    state = first.state;
+    expect(first.events).toContainEqual(
+      expect.objectContaining({ type: "safeHit", hitId: "dup-1", slot: 1 }),
+    );
+
+    // Return to idle
+    for (let t = 0; t < slime.safeHitTicks; t++) {
+      state = stepSlime(state, ahead, [], ROOM_BOUNDS).state;
+    }
+    expect(state.phase).toBe("idle");
+
+    // Re-send the exact same attackId "dup-1" from the red rear (+Z) -> must be ignored!
+    const rearDup: PropStrikeSegment = {
+      attackId: "dup-1",
+      slot: 2,
+      startMm: { x: Math.round(state.x * 1000), y: 500, z: Math.round((state.z + 2) * 1000) },
+      endMm: { x: Math.round(state.x * 1000), y: 500, z: Math.round(state.z * 1000) },
+    };
+    const second = stepSlime(state, ahead, [rearDup], ROOM_BOUNDS);
+    expect(second.state.phase).toBe("idle");
+    expect(second.events.filter((e) => e.type === "redHit")).toEqual([]);
+    expect(second.events.filter((e) => e.type === "safeHit")).toEqual([]);
+  });
+
+  test("60-second solo run with real movement, dodges, and pickaxe swings never scores a redHit", () => {
+    const orbitRadius = 1.0;
+    let world: WorldState = {
+      tick: 0,
+      players: [{ slot: 1, x: slime.spawnXMetres, z: slime.spawnZMetres - orbitRadius, dodgeTicks: 0 }],
+    };
+    let state = createSlime();
+    let miningState = createMining([]);
+    let safeHits = 0;
+    let redHits = 0;
+    let explosions = 0;
+    let swingIndex = 0;
+
+    // 3,600 ticks = 60 seconds at 60 Hz
+    for (let tick = 0; tick < 3600; tick++) {
+      const p = world.players[0];
+      const dx = p.x - state.x;
+      const dz = p.z - state.z;
+      const dist = Math.hypot(dx, dz) || 1;
+      const rx = dx / dist;
+      const rz = dz / dist;
+      // Reverse orbit direction periodically and trigger dodges every 45 ticks
+      const dir = Math.floor(tick / 180) % 2 === 0 ? 1 : -1;
+      const tx = -rz * dir;
+      const tz = rx * dir;
+      const radialCorrection = (orbitRadius - dist) * 2;
+
+      world = stepMovement(world, [
+        {
+          slot: 1,
+          x: tx + rx * radialCorrection,
+          z: tz + rz * radialCorrection,
+          dodgePressed: tick % 45 === 10,
+        },
+      ]);
+
+      const moved = world.players[0];
+      const aimX = state.x - moved.x;
+      const aimZ = state.z - moved.z;
+      const aimLen = Math.hypot(aimX, aimZ) || 1;
+
+      const shouldSwing = tick >= 60 && tick % 40 === 0;
+      const mStep = stepMining(
+        miningState,
+        [],
+        [
+          {
+            slot: 1,
+            x: moved.x,
+            z: moved.z,
+            facingX: aimX / aimLen,
+            facingZ: aimZ / aimLen,
+            hasPickaxe: true,
+            swingPressed: shouldSwing,
+            swingId: shouldSwing ? `solo-60s-${swingIndex++}` : undefined,
+          },
+        ],
+      );
+      miningState = mStep.state;
+
+      const sStep = stepSlime(state, world.players, mStep.events, ROOM_BOUNDS);
+      state = sStep.state;
+      for (const ev of sStep.events) {
+        if (ev.type === "safeHit") safeHits += 1;
+        if (ev.type === "redHit") redHits += 1;
+        if (ev.type === "exploded") explosions += 1;
+      }
+    }
+
+    expect(safeHits).toBeGreaterThan(5);
+    expect(redHits).toBe(0);
+    expect(explosions).toBe(0);
+    expect(state.exploded).toBe(false);
+  });
+
+  test("target distance hysteresis prevents yaw jitter when two opposite players hover near equal distance", () => {
+    const initialPlayers: readonly Player[] = [
+      { slot: 1, x: slime.spawnXMetres, z: slime.spawnZMetres - 1.95, dodgeTicks: 0 },
+      { slot: 2, x: slime.spawnXMetres, z: slime.spawnZMetres + 2.05, dodgeTicks: 0 },
+    ];
+    let state = wakeToIdle(initialPlayers);
+    expect(state.targetSlot).toBe(1);
+    expect(state.yaw).toBeCloseTo(0, 10);
+
+    // Oscillate distances by +/- 0.05 m around 2.0 m (well within 0.25 m hysteresis)
+    for (let tick = 0; tick < 30; tick++) {
+      const p1Dist = tick % 2 === 0 ? 2.05 : 1.95;
+      const p2Dist = tick % 2 === 0 ? 1.95 : 2.05;
+      const players: readonly Player[] = [
+        { slot: 1, x: state.x, z: state.z - p1Dist, dodgeTicks: 0 },
+        { slot: 2, x: state.x, z: state.z + p2Dist, dodgeTicks: 0 },
+      ];
+      state = stepSlime(state, players, [], ROOM_BOUNDS).state;
+      expect(state.targetSlot).toBe(1);
+      expect(state.yaw).toBeCloseTo(0, 10);
+    }
+
+    // Once Slot 2 moves clearly closer (> 0.25 m hysteresis), the slime switches target and turns
+    const slot2Closer: readonly Player[] = [
+      { slot: 1, x: state.x, z: state.z - 2.0, dodgeTicks: 0 },
+      { slot: 2, x: state.x, z: state.z + 1.5, dodgeTicks: 0 },
+    ];
+    const switched = stepSlime(state, slot2Closer, [], ROOM_BOUNDS).state;
+    expect(switched.targetSlot).toBe(2);
+    expect(Math.abs(switched.yaw)).toBeGreaterThan(0);
+  });
+
+  test("rejects inverted or non-finite walkable bounds", () => {
+    const state = createSlime();
+    const players: readonly Player[] = [{ slot: 1, x: 0, z: -3, dodgeTicks: 0 }];
+    const invalidBounds: readonly WalkableBounds[] = [
+      { minX: 5, maxX: -5, minZ: -9, maxZ: 0 },
+      { minX: -5, maxX: 5, minZ: 1, maxZ: -1 },
+      { minX: Number.NaN, maxX: 5, minZ: -9, maxZ: 0 },
+      { minX: -5, maxX: Number.POSITIVE_INFINITY, minZ: -9, maxZ: 0 },
+    ];
+
+    for (const bad of invalidBounds) {
+      expect(() => stepSlime(state, players, [], bad)).toThrow(RangeError);
+    }
   });
 });
 

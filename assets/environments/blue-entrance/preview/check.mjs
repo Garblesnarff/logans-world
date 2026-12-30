@@ -9,13 +9,15 @@ import { cpus, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
-import { DECK, END, ROLL, STRANDS, TIME, WALK, constrain, createGate, halfWidth, height, hub, pose, side, slab, track } from "../gate.js";
+import { solveCamera } from "../../../../apps/web/src/camera/index.ts";
+import { DECK, END, ROLL, SLOPE, STEPS, STRANDS, TIME, WALK, constrain, createGate, foot, halfWidth, height, hub, pose, side, slab, track } from "../gate.js";
 import { open } from "./browser.mjs";
 
+const mix = (a, b, t) => a + (b - a) * t;
 const root = fileURLToPath(new URL("..", import.meta.url));
 const arg = (n) => (process.argv.includes(n) ? process.argv[process.argv.indexOf(n) + 1] : null);
-const FILES = ["gate.glb", "land.glb", "life.glb", "manifest.json", "manifest-up.json"];
-const manifest = JSON.parse(readFileSync(root + "manifest.json")), up = JSON.parse(readFileSync(root + "manifest-up.json"));
+const FILES = ["gate.glb", "land.glb", "life.glb", "manifest.json"];
+const manifest = JSON.parse(readFileSync(root + "manifest.json"));
 
 // --- Files -----------------------------------------------------------------------
 const geometry = {};
@@ -34,7 +36,7 @@ const names = Object.keys(manifest.meshes);
 assert.deepEqual(Object.keys(geometry).sort(), names.slice().sort());
 for (const n of names) assert.equal(geometry[n].triangles, manifest.meshes[n].triangles, n);
 assert(names.length >= 20, "at least 20 authored shapes");
-for (const b of [...manifest.batches, ...up.batches]) { assert(geometry[b.mesh], b.id); assert.equal(b.transforms.length, b.count * 5); }
+for (const b of manifest.batches) { assert(geometry[b.mesh], b.id); assert.equal(b.transforms.length, b.count * 5); }
 const sizes = [...FILES, "blue-entrance.js", "gate.js"].map((f) => gzipSync(readFileSync(root + f), { level: 9 }).length);
 const total = sizes.reduce((a, b) => a + b);
 assert(total < 3 * 1024 * 1024);
@@ -45,10 +47,11 @@ assert(Math.abs(manifest.sockets.bridgeEnd[2] - END) < 1e-9);
 for (const [z, y] of manifest.walk.line) assert(Math.abs(height(z) - y) < 1e-9);
 for (const [k, v] of [["south", WALK.south], ["north", WALK.north], ["lane", WALK.lane]]) assert.equal(manifest.walk[k], v);
 assert(Math.abs(manifest.collision[1].min[2] - WALK.far) < 1e-9 && manifest.collision[0].max[2] === WALK.mouth);
+let feet = 0;
 const flat = geometry.ground.points;
-let level = 0;
-for (let i = 0; i < flat.length; i += 3) if (Math.abs(flat[i + 1] - height(flat[i + 2])) < 0.3) level = Math.max(level, Math.abs(flat[i + 1] - height(flat[i + 2])));
-assert(level < 1e-3, "ground follows the walk height");
+let level = 0; // the ground lies on the path line, and up to 12 cm under it beside the stairs
+for (let i = 0; i < flat.length; i += 3) { const d = flat[i + 1] - height(flat[i + 2]); assert(d < 1e-3, "ground never stands above the path"); if (d > -0.3) level = Math.max(level, -d); }
+assert(level < 0.121, "ground follows the path");
 
 const half = (n) => !process.argv.includes(n === "--logic" ? "--browser" : "--logic");
 if (half("--logic")) {
@@ -61,21 +64,33 @@ function blocks(p, each) {
     const pts = geometry[variants[name][i % variants[name].length]].points, wide = strand[i].width / 1.5, c = Math.cos(b.angle), s = Math.sin(b.angle);
     const slope = (ROLL.pitch / (2 * Math.PI * ROLL.radius)) * p.stretch, k = 1 / Math.hypot(1, slope);
     const X = [-s * k, c * k, -slope * k], Y = [-c, -s, 0], Z = [X[1] * Y[2] - X[2] * Y[1], X[2] * Y[0] - X[0] * Y[2], X[0] * Y[1] - X[1] * Y[0]].map((v) => v * wide);
-    for (let j = 0; j < pts.length; j += 3) each(...[0, 1, 2].map((a) => X[a] * pts[j] + Y[a] * pts[j + 1] + Z[a] * pts[j + 2] + [c * b.r, ROLL.centre + s * b.r, b.z][a]));
+    for (let j = 0; j < pts.length; j += 3) {
+      const [x, y, z] = [0, 1, 2].map((a) => X[a] * pts[j] + Y[a] * pts[j + 1] + Z[a] * pts[j + 2] + [c * b.r, ROLL.centre + s * b.r, b.z][a]);
+      each(x, y + SLOPE * p.stretch * z, z); // the same lean as the renderer
+    }
   });
 }
+const above = (y, z) => y - height(z) > 0.06 && y - height(z) < TALL;
+const treads = new Set();
+const tread = ({ y, z }) => { // the stone under the feet, against the height of the feet
+  treads.add(z.toFixed(2));
+  for (const d of [-0.2, 0, 0.2]) feet = Math.max(feet, Math.abs(foot(z + d) - y));
+};
 let gap = 9;
 for (const t of [TIME.open, TIME.hold, TIME.warn - 0.01]) for (const reduced of [false, true]) {
   const p = track(t, reduced);
   assert.equal(p.deck, 1); assert.equal(p.ghost, 0);
-  blocks(p, (x, y, z) => { if (y > 0.06 && y < TALL) gap = Math.min(gap, Math.abs(x) - WALK.lane); assert(!inBody(x, y, z), `roll in the lane at ${x}, ${y}, ${z}`); });
-  assert(hub(p).y - 0.7 > TALL + 0.5, "the hub hangs above the heads");
-  for (let i = 0; i < DECK.count; i++) assert.equal(Math.abs(slab(i, p.deck).y), 0);
+  blocks(p, (x, y, z) => { if (above(y, z)) gap = Math.min(gap, Math.abs(x) - WALK.lane); assert(!inBody(x, y, z), `roll in the lane at ${x}, ${y}, ${z}`); });
+  assert(hub(p).y - 0.7 - height(hub(p).z) > TALL + 0.5, "the hub hangs above the heads");
+  for (let i = 0; i < DECK.count; i++) tread(slab(i, p.deck));
 }
+for (const b of manifest.batches.filter((b) => /^stair/.test(b.id))) for (let i = 0; i < b.count; i++) tread({ y: b.transforms[i * 5 + 1], z: b.transforms[i * 5 + 2] });
+assert(treads.size === STEPS.count, "every step of the staircase is there");
 for (const n of ["deck-a", "deck-b"]) assert(Math.abs(Math.max(...geometry[n].points.filter((_, i) => i % 3 === 1))) < 0.012, n + " top is the walk line");
 const intruders = new Set();
 const place = (id, pts, f) => { for (let j = 0; j < pts.length; j += 3) { const q = f(pts[j], pts[j + 1], pts[j + 2]); if (inBody(...q)) intruders.add(`${id} ${q.map((v) => v.toFixed(2))}`); } };
-for (const b of [...manifest.batches, ...up.batches]) {
+for (const b of manifest.batches) {
+  if (/^stair/.test(b.id)) continue; // the floor itself, checked above
   if (["foliage", "far"].includes(manifest.meshes[b.mesh].material)) continue;
   for (let i = 0; i < b.count; i++) {
     const [x, y, z, yaw, s] = b.transforms.slice(i * 5, i * 5 + 5), c = Math.cos(yaw), n = Math.sin(yaw);
@@ -87,10 +102,26 @@ for (const s of manifest.sprays) { const m = s.matrix; place("spray", geometry[s
 assert.deepEqual([...new Map([...intruders].map((x) => [x.split(" ")[0], x])).values()], [], "nothing solid stands where a hero walks");
 // While blocks travel, the bridge is shut. Show that they really do cross it, so the rule is needed.
 let crossing = 0;
-for (let t = TIME.awake; t < TIME.open; t += 0.1) blocks(track(t), (x, y, z) => { if (z < WALK.mouth && z > WALK.far && Math.abs(x) < 1.2 && y > 0 && y < TALL) crossing++; });
+for (let t = TIME.awake; t < TIME.open; t += 0.1) blocks(track(t), (x, y, z) => { if (z < WALK.mouth && z > WALK.far && Math.abs(x) < 1.2 && above(y, z)) crossing++; });
 assert(crossing > 0);
-for (let t = 0; t <= TIME.end; t += 0.05) blocks(track(t), (x, y, z) => assert(!((z > WALK.mouth - 0.55 || z < WALK.far + 0.55 && y < TALL && y > 0.06 && Math.abs(x) < 1.8)), `moving stone leaves the closed zone at t ${t.toFixed(2)}: ${[x, y, z]}`));
-console.log(`passage: ${(gap * 100).toFixed(0)} cm from the middle of the outer hero to the nearest stone, half a hero is ${BODY * 100} cm; walk surface error ${(level * 1000).toFixed(1)} mm`);
+for (let t = 0; t <= TIME.end; t += 0.05) blocks(track(t), (x, y, z) => assert(!((z > WALK.mouth - 0.55 || z < WALK.far + 0.55 && above(y, z) && Math.abs(x) < 1.8)), `moving stone leaves the closed zone at t ${t.toFixed(2)}: ${[x, y, z]}`));
+console.log(`passage: ${(gap * 100).toFixed(0)} cm from the middle of the outer hero to the nearest stone, half a hero is ${BODY * 100} cm; ground at most ${(level * 100).toFixed(0)} cm under the path line`);
+
+assert(feet < 0.001, "treads carry the feet: " + feet);
+for (let z = WALK.south; z > WALK.north; z -= 0.01) { assert(Math.abs(foot(z) - height(z)) < 0.106); assert(foot(z - 0.01) <= foot(z) + 1e-9, "never up on the way down"); assert(foot(z) - foot(z - 0.067) < 0.13, "no jump at walking speed"); }
+// --- The descent ---------------------------------------------------------------------------
+assert(height(0) === 0); assert(height(-1) < -0.25, "it falls from the threshold");
+for (let z = 0; z > WALK.ramp[1] + 0.01; z -= 0.1) assert(Math.abs(height(z) - height(z - 0.1) - 0.1 * SLOPE) < 0.03, "one even slope");
+assert.equal(height(WALK.north), WALK.low); assert(WALK.ramp[1] - WALK.north > 2.9, "a level landing");
+// Every pair of places on the way, down and up, both locked cameras, wide and portrait: the ground never covers a hero and the lens stays above the path.
+let lens = 9, sight = 9, pairs = 0;
+for (const mode of ["low", "high"]) for (const aspect of [16 / 9, 390 / 844]) for (let a = WALK.south; a >= WALK.north; a -= 0.6) for (let b = a; b >= WALK.north; b -= 0.6) {
+  const players = [{ x: -0.7, y: height(a), z: a }, { x: 0.7, y: height(b), z: b }], { eye } = solveCamera({ players, mode, yaw: 0, pitch: 0, distance: 0, aspect });
+  lens = Math.min(lens, eye.y - height(eye.z)); pairs++;
+  for (const p of players) for (let k = 0.05; k < 1; k += 0.05) sight = Math.min(sight, mix(p.y + 0.4, eye.y, k) - height(mix(p.z, eye.z, k)));
+}
+assert(lens > 1 && sight > 0.3, `lens ${lens}, sight ${sight}`);
+console.log(`descent: ${(Math.atan(SLOPE) * 57.2958).toFixed(1)} degrees from the threshold, ${-WALK.low} m down to a ${(WALK.ramp[1] - WALK.north).toFixed(1)} m landing; ${STEPS.count} level treads, feet on the stone within ${(feet * 1000).toFixed(1)} mm; ${pairs} camera cases: the lens stays ${lens.toFixed(2)} m above the path and the ground never covers a hero`);
 
 // --- Timing ------------------------------------------------------------------------------
 for (const reduced of [false, true]) {
@@ -154,7 +185,7 @@ try {
     const { T, GLTFLoader, createBlueEntrance } = lib, rows = [], scene = new T.Scene(), camera = new T.PerspectiveCamera(50, 16 / 9, 0.05, 220);
     camera.position.set(0, 4, 14); renderer.shadowMap.enabled = true;
     for (let i = 0; i < 5; i++) {
-      const env = await createBlueEntrance(T, GLTFLoader, { way: i % 2 ? "up" : "down" });
+      const env = await createBlueEntrance(T, GLTFLoader);
       env.mount(scene); env.view(camera, [{ x: 0, y: 0, z: 5 }]); renderer.render(scene, camera);
       const live = { ...renderer.info.memory };
       env.dispose(); renderer.render(scene, camera);
@@ -250,13 +281,14 @@ try {
   await press("270"); await until(() => document.querySelector("canvas").height === 270);
   await page.keyboard.press("KeyG"); assert(await state(() => document.querySelector("canvas").classList.contains("gray")));
   await state(() => { window.stage = null; });
-  await press("Low detail"); await press("Reduced motion"); await press("Road goes up"); // faster than one rebuild
+  await press("Low detail"); await press("Reduced motion"); // faster than one rebuild
   await until(() => window.stage); await page.waitForTimeout(300);
-  for (const name of ["Low detail", "Reduced motion", "Road goes up"]) assert.equal(await on(name), "true", name);
+  assert.equal(await page.getByRole("button", { name: /road goes/i }).count(), 0, "the direction is decided");
+  for (const name of ["Low detail", "Reduced motion"]) assert.equal(await on(name), "true", name);
   await press("Tour"); await until(() => stage.gate.pose.state === "open");
   await press("Walkthrough"); await until(() => stage.players[0].z < 10.5);
   await press("Restart"); await until(() => stage.gate.t === 0 && stage.players[0].z > 10.8);
-  console.log("controls: pause, slider, camera, resolution, grayscale, detail, reduced motion, direction, tour, walkthrough and restart");
+  console.log("controls: pause, slider, camera, resolution, grayscale, detail, reduced motion, tour, walkthrough and restart");
   assert.deepEqual(b.problems, [], "no console errors, warnings or missing requests");
   console.log("page: own keys for each hero, restart works, no console errors or missing requests");
 } finally { await b.close(); }

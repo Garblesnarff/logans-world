@@ -26,7 +26,8 @@ export const STRANDS = {
   blue: strand(ROLL.radius - 0.4, 0.5, (t) => mix(1.15, 0.8, t)),
 };
 
-/** Block poses: angle, radius and z. stretch pulls the flat curl into a horn, flare opens the horn into a tunnel. */
+/** Block poses round a level axis: angle, radius and z. The renderer shears the whole curl down by SLOPE * stretch, so it keeps its room above the path.
+ * stretch pulls the flat curl into a horn, flare opens the horn into a tunnel. */
 export function pose(strand, { stretch = 0, flare = 0, twist = 0, ripple = 0 }, out = []) {
   let angle = ROLL.start + twist;
   for (let i = 0; i < strand.length; i++) {
@@ -39,11 +40,14 @@ export function pose(strand, { stretch = 0, flare = 0, twist = 0, ripple = 0 }, 
   }
   return out;
 }
-export const hub = ({ stretch, flare }) => ({ y: ROLL.centre + ease(0.1, 0.9, flare) * 2.15, z: mix(ROLL.z, END + 0.9, stretch) });
-/** Bridge slab i: slides out from under the terrace, then rises level with the road. */
+export const hub = ({ stretch, flare }) => {
+  const z = mix(ROLL.z, END + 0.9, stretch);
+  return { y: ROLL.centre + ease(0.1, 0.9, flare) * 2.15 + SLOPE * stretch * z, z };
+};
+/** Bridge slab i: slides out from under the terrace, runs down the slope and rises into its place as a level tread. */
 export function slab(i, deck) {
-  const travel = DECK.count * DECK.depth;
-  return { y: -DECK.drop * (1 - ease(0.62 + i * 0.022, 0.75 + i * 0.022, deck)), z: DECK.near - (i + 0.5) * DECK.depth + travel * (1 - ease(0, 0.62, deck)) };
+  const travel = DECK.count * DECK.depth, z = DECK.near - (i + 0.5) * DECK.depth + travel * (1 - ease(0, 0.62, deck));
+  return { y: height(z) - DECK.drop * (1 - ease(0.62 + i * 0.022, 0.75 + i * 0.022, deck)), z };
 }
 
 /** The whole show on one ruler, in seconds. A scrubber can visit every moment. */
@@ -73,16 +77,25 @@ export function track(t, reduced = false) {
 }
 
 // --- Where feet can go ----------------------------------------------------------
-export const WALK = { south: 11.2, mouth: 0.75, far: END - 1, ramp: [-9.2, -12.6], low: -0.75, north: -15.6, lane: 1.2 };
+export const WALK = { south: 11.2, mouth: 0.75, far: END - 1, ramp: [-0.02, -12.62], low: -3.78, north: -15.6, lane: 1.2 };
+/** Metres down for each metre forward: 16.7 degrees. It stays under the 20 degrees of the low camera, so the ground never hides a hero. */
+export const SLOPE = WALK.low / (WALK.ramp[1] - WALK.ramp[0]);
+/** Even line of the path, for the camera and for game rules. The descent starts at the threshold and ends on the landing. */
 export const height = (z) => WALK.low * clamp((WALK.ramp[0] - z) / (WALK.ramp[0] - WALK.ramp[1]));
+/** The staircase: 18 level treads, one per bridge slab and then on into the far bank. */
+export const STEPS = { count: 18, depth: DECK.depth, rise: 0.21 };
+/** Where the feet are drawn: on the treads, with a short soft drop over each edge. At most 0.105 m from height(z). */
+export function foot(z) {
+  const n = (WALK.ramp[0] - z) / STEPS.depth, edge = clamp(Math.round(n), 0, STEPS.count);
+  const level = (k) => (k < 0 ? 0 : k >= STEPS.count ? WALK.low : -STEPS.rise * (k + 0.5));
+  return mix(level(edge - 1), level(edge), ease(edge - 0.16, edge + 0.16, n));
+}
 /** Half width of the walkable strip at z. */
 export function halfWidth(z) {
   if (z > WALK.mouth + 1.2) return 2.1 + 1.2 * ease(9.7, 11.2, z);
   if (z > WALK.mouth) return mix(WALK.lane, 2.1, (z - WALK.mouth) / 1.2);
-  if (z > END) return WALK.lane;
-  if (z > END - 1) return mix(WALK.lane, 1.7, END - z);
-  if (z > WALK.ramp[1]) return 1.7;
-  return mix(1.7, 2.5, clamp(WALK.ramp[1] - z));
+  if (z > WALK.ramp[1]) return WALK.lane;
+  return mix(WALK.lane, 2.5, clamp(WALK.ramp[1] - z));
 }
 export const side = (z) => (z >= WALK.mouth ? "outside" : z <= WALK.far ? "inside" : "tunnel");
 export function constrain(from, to, passable) {

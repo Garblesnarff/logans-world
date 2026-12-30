@@ -1,0 +1,322 @@
+{
+  "1": {
+    "accepted": 80,
+    "baseline": {
+      "calls": 135,
+      "frames": [
+        16.7,
+        16.8,
+        16.8
+      ],
+      "pages": 0,
+      "removed": 0,
+      "triangles": 151170
+    },
+    "bore": {
+      "after": [
+        16.7,
+        16.7,
+        16.7
+      ],
+      "calls": 136,
+      "edit": [
+        0.3,
+        0.6,
+        0.6
+      ],
+      "frames": [
+        16.7,
+        16.7,
+        16.8
+      ],
+      "pages": 316,
+      "removed": 4022981,
+      "triangles": 151182
+    },
+    "carved": {
+      "calls": 136,
+      "frames": [
+        16.7,
+        16.7,
+        16.8
+      ],
+      "pages": 316,
+      "removed": 4022981,
+      "triangles": 151182
+    },
+    "cutting": {
+      "after": [
+        16.7,
+        16.7,
+        16.8
+      ],
+      "calls": 136,
+      "edit": [
+        0.1,
+        0.3,
+        1.4
+      ],
+      "frames": [
+        16.7,
+        16.8,
+        16.8
+      ],
+      "pages": 144,
+      "removed": 1072260,
+      "triangles": 151182
+    },
+    "intact": {
+      "calls": 136,
+      "frames": [
+        16.7,
+        16.7,
+        16.8
+      ],
+      "pages": 0,
+      "removed": 0,
+      "triangles": 151182
+    },
+    "pages": 316,
+    "removed": 4022981
+  },
+  "4": {
+    "accepted": 320,
+    "baseline": {
+      "calls": 135,
+      "frames": [
+        16.7,
+        16.8,
+        16.8
+      ],
+      "pages": 0,
+      "removed": 0,
+      "triangles": 151170
+    },
+    "bore": {
+      "after": [
+        16.7,
+        16.7,
+        16.8
+      ],
+      "calls": 139,
+      "edit": [
+        1.1,
+        1.6,
+        2.2
+      ],
+      "frames": [
+        16.7,
+        16.8,
+        16.8
+      ],
+      "pages": 1264,
+      "removed": 16091924,
+      "triangles": 151218
+    },
+    "carved": {
+      "calls": 139,
+      "frames": [
+        16.7,
+        16.7,
+        16.8
+      ],
+      "pages": 1264,
+      "removed": 16091924,
+      "triangles": 151218
+    },
+    "cutting": {
+      "after": [
+        16.7,
+        16.8,
+        16.8
+      ],
+      "calls": 139,
+      "edit": [
+        0.5,
+        0.7,
+        2.3
+      ],
+      "frames": [
+        16.7,
+        16.7,
+        16.8
+      ],
+      "pages": 576,
+      "removed": 4289040,
+      "triangles": 151218
+    },
+    "intact": {
+      "calls": 139,
+      "frames": [
+        16.7,
+        16.7,
+        16.8
+      ],
+      "pages": 0,
+      "removed": 0,
+      "triangles": 151218
+    },
+    "pages": 1264,
+    "removed": 16091924
+  },
+  "9": {
+    "accepted": 720,
+    "baseline": {
+      "calls": 135,
+      "frames": [
+        16.7,
+        16.7,
+        16.8
+      ],
+      "pages": 0,
+      "removed": 0,
+      "triangles": 151170
+    },
+    "bore": {
+      "after": [
+        16.7,
+        16.8,
+        16.8
+      ],
+      "calls": 144,
+      "edit": [
+        1.9,
+        3.3,
+        3.6
+      ],
+      "frames": [
+        16.7,
+        16.8,
+        16.8
+      ],
+      "pages": 2844,
+      "removed": 36206829,
+      "triangles": 151278
+    },
+    "carved": {
+      "calls": 144,
+      "frames": [
+        16.7,
+        16.7,
+        16.8
+      ],
+      "pages": 2844,
+      "removed": 36206829,
+      "triangles": 151278
+    },
+    "cutting": {
+      "after": [
+        16.7,
+        16.8,
+        16.8
+      ],
+      "calls": 144,
+      "edit": [
+        0.9,
+        1.4,
+        2.8
+      ],
+      "frames": [
+        16.7,
+        16.7,
+        16.8
+      ],
+      "pages": 1296,
+      "removed": 9650340,
+      "triangles": 151278
+    },
+    "intact": {
+      "calls": 144,
+      "frames": [
+        16.7,
+        16.7,
+        16.8
+      ],
+      "pages": 0,
+      "removed": 0,
+      "triangles": 151278
+    },
+    "pages": 2844,
+    "removed": 36206829
+  },
+  "16": {
+    "accepted": 1280,
+    "baseline": {
+      "calls": 135,
+      "frames": [
+        16.7,
+        16.8,
+        16.8
+      ],
+      "pages": 0,
+      "removed": 0,
+      "triangles": 151170
+    },
+    "bore": {
+      "after": [
+        16.7,
+        16.8,
+        16.8
+      ],
+      "calls": 151,
+      "edit": [
+        1.6,
+        3.5,
+        3.8
+      ],
+      "frames": [
+        16.7,
+        16.8,
+        16.8
+      ],
+      "pages": 5056,
+      "removed": 64367696,
+      "triangles": 151362
+    },
+    "carved": {
+      "calls": 151,
+      "frames": [
+        16.7,
+        16.8,
+        16.8
+      ],
+      "pages": 5056,
+      "removed": 64367696,
+      "triangles": 151362
+    },
+    "cutting": {
+      "after": [
+        16.7,
+        16.7,
+        16.7
+      ],
+      "calls": 151,
+      "edit": [
+        1.4,
+        2.6,
+        5.3
+      ],
+      "frames": [
+        16.7,
+        16.8,
+        16.8
+      ],
+      "pages": 2304,
+      "removed": 17156160,
+      "triangles": 151362
+    },
+    "intact": {
+      "calls": 151,
+      "frames": [
+        16.7,
+        16.8,
+        16.8
+      ],
+      "pages": 0,
+      "removed": 0,
+      "triangles": 151362
+    },
+    "pages": 5056,
+    "removed": 64367696
+  }
+}

@@ -58,8 +58,8 @@ export function surface(stone) {
  bool rune=abs(diamond-147.)<9.||abs(diamond-117.)<3.||diamond<42.||(d.x<6.&&d.y<84.)||(d.y<6.&&d.x<84.);
  float grain=fract(sin(dot(floor(q/16.),vec3(11.7,42.2,19.1)))*431.3);
  bool opened=travel>.005;
- vec3 base=opened?vec3(.18,.57,.52):rim||rune?vec3(1.,.61,.16):mix(vec3(.035,.10,.16),vec3(.1,.24,.30),grain);
- if(opened)base*=(.6+.4*grain)*(.22+.78*exp(-travel*.038));
+ vec3 base=opened?vec3(.55,.95,.86):rim||rune?vec3(1.,.61,.16):mix(vec3(.035,.10,.16),vec3(.1,.24,.30),grain);
+ if(opened)base*=(.6+.4*grain)*(.07+.93*exp(-travel*.055));
  vec3 normalWorld=normalize(mat3(inverse(viewMatrix))*mat3(modelViewMatrix)*n);
  float light=.42+.78*max(dot(normalWorld,normalize(vec3(.3,.8,.65))),0.);
  result=vec4(base*light,1.);

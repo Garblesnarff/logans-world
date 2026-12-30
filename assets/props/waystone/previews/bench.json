@@ -7,8 +7,8 @@
    "count": 1,
    "mode": "low",
    "phase": "none",
-   "median": 127.1,
-   "p95": 174.4,
+   "median": 114.8,
+   "p95": 119.7,
    "calls": 140,
    "triangles": 152830
   },
@@ -16,8 +16,8 @@
    "count": 1,
    "mode": "low",
    "phase": "plinth",
-   "median": 124.3,
-   "p95": 163.4,
+   "median": 114.4,
+   "p95": 120.3,
    "calls": 143,
    "triangles": 152906
   },
@@ -25,27 +25,27 @@
    "count": 1,
    "mode": "low",
    "phase": "kit",
-   "median": 128.8,
-   "p95": 194.5,
+   "median": 117.1,
+   "p95": 121.1,
    "calls": 144,
-   "triangles": 157446
+   "triangles": 157408
   },
   {
    "count": 1,
    "mode": "low",
    "phase": "kit + 16 bursts",
-   "median": 134.5,
-   "p95": 161.1,
+   "median": 123.4,
+   "p95": 129.9,
    "calls": 145,
-   "triangles": 175750,
-   "sampleMs": 0.155
+   "triangles": 175712,
+   "sampleMs": 0.14
   },
   {
    "count": 1,
    "mode": "high",
    "phase": "none",
-   "median": 109.4,
-   "p95": 128.2,
+   "median": 105.7,
+   "p95": 110.6,
    "calls": 132,
    "triangles": 150824
   },
@@ -53,8 +53,8 @@
    "count": 1,
    "mode": "high",
    "phase": "plinth",
-   "median": 108.1,
-   "p95": 164.3,
+   "median": 106.4,
+   "p95": 114.5,
    "calls": 135,
    "triangles": 150900
   },
@@ -62,27 +62,27 @@
    "count": 1,
    "mode": "high",
    "phase": "kit",
-   "median": 111.2,
-   "p95": 161.7,
+   "median": 108.4,
+   "p95": 112.6,
    "calls": 136,
-   "triangles": 155440
+   "triangles": 155402
   },
   {
    "count": 1,
    "mode": "high",
    "phase": "kit + 16 bursts",
-   "median": 114.6,
-   "p95": 176,
+   "median": 112.6,
+   "p95": 126.3,
    "calls": 137,
-   "triangles": 173744,
-   "sampleMs": 0.15
+   "triangles": 173706,
+   "sampleMs": 0.13
   },
   {
    "count": 16,
    "mode": "low",
    "phase": "none",
-   "median": 117.3,
-   "p95": 124.6,
+   "median": 117.5,
+   "p95": 120.5,
    "calls": 140,
    "triangles": 152830
   },
@@ -90,8 +90,8 @@
    "count": 16,
    "mode": "low",
    "phase": "plinth",
-   "median": 124,
-   "p95": 131.5,
+   "median": 121.4,
+   "p95": 170.7,
    "calls": 188,
    "triangles": 154046
   },
@@ -99,27 +99,27 @@
    "count": 16,
    "mode": "low",
    "phase": "kit",
-   "median": 147,
-   "p95": 154.9,
+   "median": 143.1,
+   "p95": 152,
    "calls": 159,
-   "triangles": 209397
+   "triangles": 208791
   },
   {
    "count": 16,
    "mode": "low",
    "phase": "kit + 16 bursts",
-   "median": 154,
-   "p95": 174.9,
+   "median": 151.3,
+   "p95": 156.8,
    "calls": 160,
-   "triangles": 227701,
-   "sampleMs": 0.16
+   "triangles": 227095,
+   "sampleMs": 0.15
   },
   {
    "count": 16,
    "mode": "high",
    "phase": "none",
-   "median": 101.8,
-   "p95": 107.2,
+   "median": 101.2,
+   "p95": 119.3,
    "calls": 132,
    "triangles": 151260
   },
@@ -127,8 +127,8 @@
    "count": 16,
    "mode": "high",
    "phase": "plinth",
-   "median": 103.8,
-   "p95": 107.4,
+   "median": 104.6,
+   "p95": 132.6,
    "calls": 180,
    "triangles": 152476
   },
@@ -136,19 +136,19 @@
    "count": 16,
    "mode": "high",
    "phase": "kit",
-   "median": 125,
-   "p95": 137,
+   "median": 123.6,
+   "p95": 127.7,
    "calls": 151,
-   "triangles": 207827
+   "triangles": 207221
   },
   {
    "count": 16,
    "mode": "high",
    "phase": "kit + 16 bursts",
-   "median": 130.4,
-   "p95": 137.3,
+   "median": 129.6,
+   "p95": 133.1,
    "calls": 152,
-   "triangles": 226131,
+   "triangles": 225525,
    "sampleMs": 0.14
   }
  ]

@@ -19,9 +19,10 @@ sys.path.insert(0, str(HERE.parents[2] / "environments/windfall/source"))
 from kit import BVHTree, Mesh, V, bake, srgb, turn, write_glb  # noqa: E402
 import paint  # noqa: E402
 
-CORE, CENTRE = .512, 1.006            # the editable cube of apps/web/voxel, in its current place
-SEAT = CENTRE - CORE / 2              # .750: nothing of the kit is above this plane
-FLOOR, LIP = .585, .728               # socket floor and highest rim
+CORE, CENTRE = .512, .806             # the editable cube, where apps/web/src/stones.ts puts it
+DROP = .2                             # bodies are drawn tall and then settled into the ground, see settle()
+SEAT = CENTRE - CORE / 2 + DROP       # drawing height. After settle() it is .550: nothing of the kit is above that plane
+FLOOR, LIP = .585, .728               # socket floor and highest rim, drawing height
 VARIANTS = "abcd"
 STATES = ("intact", "empty", "broken")
 SIDES = ((0, 1), (1, 0), (0, -1), (-1, 0))
@@ -40,12 +41,21 @@ def core_box():
     return m
 
 
+def settle(m):
+    """Lower a drawn body by DROP: the rim keeps its size, the body gets shorter and the foot sinks and narrows."""
+    for f in m.faces:
+        for k, p in enumerate(f[0]):
+            y = p.y - DROP if p.y > .47 else .08 + (p.y - .15) * .59375 if p.y > .15 else p.y - .07
+            slim = .9 + .1 * min(1, max(0, (p.y - .12) / .2))
+            f[0][k] = V((p.x * slim, y, p.z * slim))
+
+
 def lean(m, angle=.13):
     """The broken body sags toward its wound. It only goes down, so it stays under the seat of the cube."""
     for f in m.faces:
         for k, p in enumerate(f[0]):
             reach = (p.x + p.z) / math.sqrt(2)
-            drop = (reach + .62) * math.sin(angle) * min(1, max(0, p.y) / .35)
+            drop = (reach + .62) * math.sin(angle) * min(1, max(0, p.y) / .25)
             f[0][k] = p + V((1, 0, 1)) * (p.y * angle / math.sqrt(2)) - V((0, max(0, drop), 0))
 
 
@@ -248,11 +258,14 @@ def stone(variant, state, seed):
                 s = r.uniform(.03, .044)
                 m.face([at @ (q + V(d) * s) for d in ((-1, 0, .15), (0, -1, .45), (1, 0, .15), (0, .9, -.1))], tile="leaf", tint=r.uniform(.85, 1.1))
 
-    if broken:
+    if not broken:
+        settle(m)
+    else:
         part("wound")
         # Fresh faces of the wound: pale and rough, stepped down to the ground.
         m.block((.19, .13, .19), turn(.3, .1, -.14, (.34, .41, .34)), "stone", fresh, .03, .03)
         m.block((.15, .10, .13), turn(.7, 0, .1, (.24, .47, .30)), "stone", fresh, .02, .02)
+        settle(m)
         lean(m)
         # The fallen rim stones, two snapped pins and rubble lie on the ground in front of the wound.
         m.block((.056, .13, .056), turn(.4, 1.5, .5, (.60, .03, .98)), "gold", 1.0, .008)
@@ -271,7 +284,7 @@ def stone(variant, state, seed):
     if state == "empty":  # dust and crumbs that the cube left in the socket, all below the pins
         for _ in range(7):
             s = r.uniform(.022, .042)
-            m.block((s, s * .6, s), turn(r.uniform(0, 6), 0, 0, (r.uniform(-.27, .27), FLOOR + s * .25, r.uniform(-.27, .27))), "deep", 1.15, s * .2, s * .1)
+            m.block((s, s * .6, s), turn(r.uniform(0, 6), 0, 0, (r.uniform(-.27, .27), FLOOR - DROP + s * .25, r.uniform(-.27, .27))), "deep", 1.15, s * .2, s * .1)
     return m
 
 
@@ -289,7 +302,7 @@ def grass(variant, seed):
 
     def foot(a):  # distance from the middle to the foot stones in direction a
         x, z = abs(math.sin(a)), abs(math.cos(a))
-        return min(.555 / max(x, z), .90 / (x + z))
+        return min(.50 / max(x, z), .82 / (x + z))
 
     def blade(x, z, h, w, lean, yaw, color):
         side, out = V((math.cos(yaw), 0, -math.sin(yaw))) * w / 2, V((math.sin(yaw), 0, math.cos(yaw))) * lean
@@ -307,12 +320,12 @@ def grass(variant, seed):
         d = foot(a) + r.uniform(.015, .11)
         cx, cz = math.sin(a) * d, math.cos(a) * d
         for _ in range(round(4 + 7 * thick)):
-            blade(cx + r.gauss(0, .045), cz + r.gauss(0, .045), r.uniform(.12, .22) + .14 * thick * r.random(), r.uniform(.026, .04),
+            blade(cx + r.gauss(0, .045), cz + r.gauss(0, .045), r.uniform(.09, .17) + .11 * thick * r.random(), r.uniform(.026, .04),
                   r.uniform(.02, .1), a + r.uniform(-1, 1), greens[min(4, int(r.triangular(0, 5, 2.4)))])
     for _ in range(5):
         a = r.uniform(0, math.tau)
         d = foot(a) + r.uniform(.05, .2)
-        tip = blade(math.sin(a) * d, math.cos(a) * d, r.uniform(.2, .3), .022, .03, a, greens[1])
+        tip = blade(math.sin(a) * d, math.cos(a) * d, r.uniform(.15, .24), .022, .03, a, greens[1])
         c, s = tuple(r.choice(blooms)), r.uniform(.022, .032)
         for k in range(2):  # two crossed squares
             q = turn(a + k * math.pi / 2, .5, 0, tip)
@@ -349,7 +362,7 @@ def build(seed, out):
                         "radius": round(max(math.hypot(p.x, p.z) for f in m.faces for p in f[0]), 4)}
     facts = {
         "version": 1, "seed": seed, "units": "metres, Y up, origin on the ground under the cube",
-        "core": {"size": CORE, "centre": [0, CENTRE, 0], "seat": SEAT, "pins": {"at": .196, "size": .056}, "floor": FLOOR},
+        "core": {"size": CORE, "centre": [0, CENTRE, 0], "seat": round(SEAT - DROP, 4), "pins": {"at": .196, "size": .056}, "floor": round(FLOOR - DROP, 4)},
         "variants": list(VARIANTS), "designs": DESIGNS, "states": list(STATES), "meshes": info,
     }
     (out / "waystone.json").write_text(json.dumps(facts, indent=1) + "\n")

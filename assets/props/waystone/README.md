@@ -1,6 +1,6 @@
 # Waystone kit
 
-A weathered stone base with an open socket for the 512 mm editable rune cube of `apps/web/voxel`. It includes the grass round it, three states and a burst of stone chips. Nothing in the game uses it yet.
+A weathered stone base with an open socket for the 512 mm editable rune cube. It includes the grass round it, three states and a burst of stone chips. Nothing in the game uses it yet.
 
 ![Before and after](previews/before-after.webp)
 
@@ -10,10 +10,14 @@ A weathered stone base with an open socket for the 512 mm editable rune cube of 
 
 ![Six seeds, intact and broken](previews/seeds.webp)
 
+The two places that the game uses now, with the temporary base, this kit, and this kit broken:
+
+![Game places](previews/game-places.webp)
+
 ## The cube stays free
 
-- The cube stands where it stands today: centre 1.006 m above the ground.
-- **Nothing in the kit is above the underside of the cube (0.750 m).** So nothing touches or covers its five other faces, and it can leave upward or to any side.
+- The cube stands where the game puts it now (`apps/web/src/stones.ts`): centre 0.806 m above the ground.
+- **Nothing in the kit is above the underside of the cube (0.550 m).** So nothing touches or covers its five other faces, and it can leave upward or to any side.
 - Four pins of 56 mm carry it. They touch 4.8% of the underside.
 - The kit never holds, hides or cuts the cube. `coreMatrix` only says where it stands.
 
@@ -44,11 +48,11 @@ stones.sample(tick);                                 // once per drawn frame
 stones.dispose();
 ```
 
-- The caller decides when a stone breaks. The kit holds no damage state and no collision. The foot fits in a circle of 0.72 m radius. Fallen pieces reach 1.33 m.
+- The caller decides when a stone breaks. The kit holds no damage state and no collision. The foot fits in a circle of 0.72 m radius (corners). The temporary base of the game has 0.48 m, and players stop at 0.61 m. Fallen pieces reach 1.33 m.
 - **Chips:** 18 chips and 8 puffs of dust. They rest at tick 62 and are gone at tick 178. The pool holds 16 bursts. A 17th ends the oldest one.
 - **Reduced motion:** chips lie still for 72 ticks and then go. No flight, dust or wind.
 - The kit never reads a clock. The same calls and tick give the same picture.
-- The kit expects flat ground. On a slope the foot and the chips do not follow the ground.
+- The kit expects flat ground. The voxel test page `/voxel/` still holds its cube 0.2 m higher. On a slope the foot and the chips do not follow the ground.
 
 ## Measured
 
@@ -56,27 +60,27 @@ stones.dispose();
 
 | Stones | Camera | Under the cubes | Median ms | p95 ms | Draw calls, whole frame | Triangles, world pass |
 |---:|---|---|---:|---:|---:|---:|
-| 1 | low | Nothing, no cubes | 127.1 | 174.4 | 140 | 152,830 |
-| 1 | low | Before: test plinth | 124.3 | 163.4 | 143 | 152,906 |
-| 1 | low | After: this kit | 128.8 | 194.5 | 144 | 157,446 |
-| 1 | low | This kit and 16 bursts | 134.5 | 161.1 | 145 | 175,750 |
-| 1 | high | Nothing, no cubes | 109.4 | 128.2 | 132 | 150,824 |
-| 1 | high | Before: test plinth | 108.1 | 164.3 | 135 | 150,900 |
-| 1 | high | After: this kit | 111.2 | 161.7 | 136 | 155,440 |
-| 1 | high | This kit and 16 bursts | 114.6 | 176 | 137 | 173,744 |
-| 16 | low | Nothing, no cubes | 117.3 | 124.6 | 140 | 152,830 |
-| 16 | low | Before: test plinth | 124 | 131.5 | 188 | 154,046 |
-| 16 | low | After: this kit | 147 | 154.9 | 159 | 209,397 |
-| 16 | low | This kit and 16 bursts | 154 | 174.9 | 160 | 227,701 |
-| 16 | high | Nothing, no cubes | 101.8 | 107.2 | 132 | 151,260 |
-| 16 | high | Before: test plinth | 103.8 | 107.4 | 180 | 152,476 |
-| 16 | high | After: this kit | 125 | 137 | 151 | 207,827 |
-| 16 | high | This kit and 16 bursts | 130.4 | 137.3 | 152 | 226,131 |
+| 1 | low | Nothing, no cubes | 114.8 | 119.7 | 140 | 152,830 |
+| 1 | low | Before: temporary base | 114.4 | 120.3 | 143 | 152,906 |
+| 1 | low | After: this kit | 117.1 | 121.1 | 144 | 157,408 |
+| 1 | low | This kit and 16 bursts | 123.4 | 129.9 | 145 | 175,712 |
+| 1 | high | Nothing, no cubes | 105.7 | 110.6 | 132 | 150,824 |
+| 1 | high | Before: temporary base | 106.4 | 114.5 | 135 | 150,900 |
+| 1 | high | After: this kit | 108.4 | 112.6 | 136 | 155,402 |
+| 1 | high | This kit and 16 bursts | 112.6 | 126.3 | 137 | 173,706 |
+| 16 | low | Nothing, no cubes | 117.5 | 120.5 | 140 | 152,830 |
+| 16 | low | Before: temporary base | 121.4 | 170.7 | 188 | 154,046 |
+| 16 | low | After: this kit | 143.1 | 152 | 159 | 208,791 |
+| 16 | low | This kit and 16 bursts | 151.3 | 156.8 | 160 | 227,095 |
+| 16 | high | Nothing, no cubes | 101.2 | 119.3 | 132 | 151,260 |
+| 16 | high | Before: temporary base | 104.6 | 132.6 | 180 | 152,476 |
+| 16 | high | After: this kit | 123.6 | 127.7 | 151 | 207,221 |
+| 16 | high | This kit and 16 bursts | 129.6 | 133.1 | 152 | 225,525 |
 
-- **Draw calls:** the kit adds 3 for 1 stone and 3 for 16 (stone, its shadow, grass). A burst adds 1. The 16 plinths of today add 32, so 16 stones need 29 fewer calls than before. This needs the WebGL extension `WEBGL_multi_draw`. Without it Three.js draws each stone separately.
-- **The cost:** 16 stones are slower here than 16 plinths, because they have many more triangles. No graphics card or phone was measured.
-- `sample()` with 16 bursts: at most 0.16 ms.
-- Size: 1.46 MB on disk, 0.77 MB gzipped for both GLB files.
+- **Draw calls:** the kit adds 3 for 1 stone and 3 for 16 (stone, its shadow, grass). A burst adds 1. 16 temporary bases add 32, so 16 stones need 29 fewer calls than before. This needs the WebGL extension `WEBGL_multi_draw`. Without it Three.js draws each stone separately.
+- **The cost:** 16 stones are slower here than 16 temporary bases, because they have many more triangles. No graphics card or phone was measured.
+- `sample()` with 16 bursts: at most 0.15 ms.
+- Size: 1.45 MB on disk, 0.76 MB gzipped for both GLB files.
 
 ![16 stones before and after, both cameras](previews/game-16.webp)
 

@@ -39,9 +39,10 @@ def sheet(rows, name, gap=4):
 
 
 VIEW = {"low": "low camera", "high": "high camera"}
-sheet([[label(im(f"near-{b}"), t) for b, t in (("plinth", "Before: test plinth"), ("kit", "After: waystone"))]], "before-after.webp")
+sheet([[label(im(f"near-{b}"), t) for b, t in (("plinth", "Before: temporary base"), ("kit", "After: waystone"))]], "before-after.webp")
 for n, what in (("one", "1 stone"), ("field", "16 stones")):
     sheet([[label(im(f"{n}-{m}-{b}"), f"{t}, {what}, {VIEW[m]}") for b, t in (("plinth", "Before"), ("kit", "After"))] for m in VIEW], f"{'game-1' if n == 'one' else 'game-16'}.webp")
+sheet([[label(im(f"two-{m}-{b}"), f"{t}, {VIEW[m]}") for b, t in (("plinth", "Before"), ("kit", "After"), ("broken", "Broken"))] for m in VIEW], "game-places.webp")
 STATES = (("intact", "Intact"), ("empty", "Empty socket"), ("broken", "Broken"))
 crop = (190, 130, 430, 265)
 sheet([[label(im(f"state-{s}"), t) for s, t in STATES], [label(im(f"back-{s}"), t + ", from behind") for s, t in STATES],

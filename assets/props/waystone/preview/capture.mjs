@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { open } from "./browser.mjs";
 
 const [dir, job] = process.argv.slice(2), out = resolve(dir), b = await open();
-const near = { eye: [1.5, 1.9, 4.6], target: [0.1, 0.68, 1.6], fov: 36 }, back = { eye: [-1.5, 1.7, -1.2], target: [0.1, 0.6, 1.6], fov: 36 };
+const near = { eye: [1.5, 1.9, 4.6], target: [0.1, 0.58, 1.6], fov: 34 }, back = { eye: [-1.5, 1.7, -1.2], target: [0.1, 0.6, 1.6], fov: 36 };
 const row = { eye: [0, 2.3, 7.2], target: [0, 0.5, 1.6], fov: 32 };
 const stage = (o) => b.page.evaluate(async (o) => { window.stage?.dispose(); window.stage = await lib.createStage(renderer, o); stage.draw({ mode: "low" }); await new Promise((r) => setTimeout(r, 300)); }, o);
 /** dressing: one state for all, or "mix" for a third of each. The cube stands only on intact stones, as after a real break. */
@@ -24,6 +24,8 @@ try {
     for (const mode of ["low", "high"]) for (const base of ["plinth", "kit"]) await save(`one-${mode}-${base}`, { mode }, { base });
     for (const base of ["plinth", "kit"]) await save(`near-${base}`, near, { base });
     for (const d of ["intact", "empty", "broken"]) { await save(`state-${d}`, near, { dressing: d }); await save(`back-${d}`, back, { dressing: d }); for (const mode of ["low", "high"]) await save(`game-${mode}-${d}`, { mode }, { dressing: d }); }
+    await stage({ count: 2 });
+    for (const mode of ["low", "high"]) { for (const base of ["plinth", "kit"]) await save(`two-${mode}-${base}`, { mode }, { base }); await save(`two-${mode}-broken`, { mode }, { dressing: "broken" }); }
     await stage({ count: 16 });
     for (const mode of ["low", "high"]) { for (const base of ["plinth", "kit"]) await save(`field-${mode}-${base}`, { mode }, { base }); await save(`field-${mode}-mix`, { mode }, { dressing: "mix" }); }
     for (const [i, seeds] of [[2], [3], [1], [4], [15], [7]].entries()) { await stage({ count: 1, seeds }); for (const d of ["intact", "broken"]) await save(`seed-${d}-${i}`, near, { dressing: d }); }

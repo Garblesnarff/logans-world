@@ -183,10 +183,15 @@ async function browser() {
         }
       }
       stage.ids.forEach((id) => stage.kit.dress(id, "intact"));
-      const cube = stage.cubes[13], view = { mode: "low" }, whole = shot(view);
-      cube.upload(cube.stone.cut(256, 256, 511, 40)); out.cut = shot(view) !== whole && cube.stone.removed > 0;
-      cube.stone.reset(); cube.upload(new Set()); out.reset = shot(view) === whole;
-      cube.mesh.visible = false; out.lifted = shot(view) !== whole;
+      const view = { mode: "low" };
+      out.cut = out.reset = out.lifted = true;
+      for (const cube of [stage.cubes[0], stage.cubes[3]]) { // two in the front row, where no hero stands before them
+        const whole = shot(view);
+        cube.upload(cube.stone.cut(256, 256, 511, 40)); out.cut &&= shot(view) !== whole && cube.stone.removed > 0;
+        cube.stone.reset(); cube.upload(new Set()); out.reset &&= shot(view) === whole;
+        cube.mesh.visible = false; out.lifted &&= shot(view) !== whole;
+        cube.mesh.visible = true;
+      }
       stage.dispose();
       return out;
     });

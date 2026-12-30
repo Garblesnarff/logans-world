@@ -2,7 +2,7 @@ import { T, createStage, facts, look } from "./stage.js";
 
 const canvas = document.querySelector("canvas"), info = document.getElementById("info"), bar = document.querySelector("#bar > div");
 const renderer = new T.WebGLRenderer({ canvas, antialias: false });
-const VIEWS = { "Low camera": { mode: "low" }, "High camera": { mode: "high" }, Close: { eye: [1.5, 1.9, 4.6], target: [0.1, 0.68, 1.6], fov: 36 } };
+const VIEWS = { "Low camera": { mode: "low" }, "High camera": { mode: "high" }, Close: { eye: [1.5, 1.9, 4.6], target: [0.1, 0.58, 1.6], fov: 36 } };
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 let stage = null, view = "Close", dressing = "intact", base = "kit", count = 1, seed = 3, start = performance.now(), busy = false;
 const tick = () => Math.floor((performance.now() - start) * 0.06);

@@ -1,0 +1,22 @@
+{
+ "renderer": "SwiftShader",
+ "size": [
+  640,
+  360
+ ],
+ "frames": 60,
+ "ms": {
+  "empty": {
+   "median": 2.6,
+   "p95": 3.4
+  },
+  "full": {
+   "median": 101.6,
+   "p95": 108.1
+  },
+  "low": {
+   "median": 76.5,
+   "p95": 82
+  }
+ }
+}

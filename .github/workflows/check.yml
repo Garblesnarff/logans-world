@@ -35,8 +35,6 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run build
       - run: bunx playwright install --with-deps chromium
-      # tests/e2e/voxel.spec.ts is left out in playwright.config.ts.
-      # It is under correction in PR #74.
       - run: bun run test:e2e
         env:
           ARENA_SWIFTSHADER: "1"

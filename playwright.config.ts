@@ -6,8 +6,6 @@ const software = process.env.ARENA_SWIFTSHADER === "1";
 
 export default defineConfig({
   testDir: "tests/e2e",
-  // The voxel suite is under correction in PR #74. Remove this line when it merges.
-  testIgnore: "voxel.spec.ts",
   // One game at a time. A software renderer has no room for two.
   workers: 1,
   forbidOnly: !!process.env.CI,

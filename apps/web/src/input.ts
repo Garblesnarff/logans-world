@@ -85,6 +85,7 @@ export class Controls {
           (p.buttons[6].value - p.buttons[7].value) * 0.15,
         );
       }
+      if (edge(3) && !joined.has(slot)) this.pressed.add("swing" + slot);
       if (edge(2) && !joined.has(slot)) this.pressed.add("shot" + slot);
       if (edge(0) && !joined.has(slot)) this.pressed.add("pad" + slot);
     }
@@ -99,6 +100,7 @@ export class Controls {
         x: p ? axis(p, 0) : +this.keys.has(right) - +this.keys.has(left),
         z: p ? axis(p, 1) : +this.keys.has(down) - +this.keys.has(up),
         shootPressed: this.pressed.has(p ? "shot" + i : i ? "KeyL" : "KeyF"),
+        swingPressed: this.pressed.has(p ? "swing" + i : i ? "KeyK" : "KeyE"),
         dodgePressed: this.pressed.has(p ? "pad" + i : dodge),
       };
     });

@@ -18,6 +18,9 @@ import { sameIntent, relative } from "./arena";
 import { createGate } from "../../../assets/environments/blue-entrance/gate.js";
 import { createRoute } from "./route";
 import { routeView } from "./routeView";
+import { roomPlay } from "./roomPlay";
+import { roomView, swingTurn } from "./roomView";
+import { goldCount } from "./goldCount";
 import { Controls } from "./input";
 import { meadow } from "./meadow";
 
@@ -36,6 +39,7 @@ scene.traverse((node) => {
 const scenery = stones(scene, reducedMotion);
 const route = createRoute();
 const gate = createGate({ reduced: reducedMotion });
+const locationHeading = document.querySelector<HTMLElement>("header h1")!;
 const below = document.querySelector<HTMLElement>("#below")!;
 // The practice field has no sky or water to turn into night, so it has no route.
 const passage = env
@@ -44,17 +48,46 @@ const passage = env
         reducedMotion,
       })
     : null;
-let routeReady = false;
-function loadRoute() {
-  passage
-    ?.load()
-    .then(() => (routeReady = true))
-    .catch((error) =>
-      console.error("The blue entrance did not load. The meadow stays closed.", error),
-    );
+const room = roomPlay(route);
+const chamber = passage
+  ? roomView(renderer, scene, room, route, actors, {
+      detail: detail === "full" ? "full" : "low",
+      reducedMotion,
+    })
+  : null;
+const drawGold = goldCount();
+const query = new URLSearchParams(location.search);
+const debug = query.has("debug");
+/** For tests of the room alone: ?debug&pickaxe gives the party the pickaxe. */
+const lent = debug && query.has("pickaxe");
+const hasPickaxe = () => lent || (game?.duel.pickaxe ?? false);
+let routeReady = false,
+  roomReady = false;
+async function loadRoute() {
   window.addEventListener("pagehide", (e) => {
-    if (!e.persisted) passage?.dispose();
+    if (e.persisted) return;
+    passage?.dispose();
+    chamber?.dispose();
   });
+  if (!passage || !chamber) return;
+  try {
+    await passage.load();
+    routeReady = true;
+  } catch (error) {
+    console.error("The blue entrance did not load. The meadow stays closed.", error);
+    return;
+  }
+  try {
+    await chamber.load(passage.lens);
+    const { clearEntrance } = await import(
+      "../../../assets/environments/first-room/first-room.js"
+    );
+    passage.openRoom(clearEntrance);
+    route.setRoom(true);
+    roomReady = true;
+  } catch (error) {
+    console.error("The first room did not load. The stairs end at the rail.", error);
+  }
 }
 const drawTrainer = trainer(scene);
 const tags = document.querySelectorAll<HTMLElement>(".runner");
@@ -85,6 +118,8 @@ let state = createSession(),
   prev = state,
   acc = 0;
 const held = [0, 0];
+/** The way each hero looks: the angle about +Y, 0 looks along +Z. */
+const looks = [0, 0];
 const previousIntent = [
   { x: 0, z: 0 },
   { x: 0, z: 0 },
@@ -101,6 +136,9 @@ window.addEventListener("resize", resize);
 function reset() {
   scenery.reset(!drill && !round);
   gate.reset();
+  room.reset();
+  chamber?.reset();
+  looks.fill(0);
   route.setTree(true);
   treePicture.reset();
   audio.clear();
@@ -197,8 +235,9 @@ function step(pads: readonly (Gamepad | null)[]) {
     const old = prev.players[i];
     Object.assign(p, route.constrain(old, p, open, gate.passable));
     scenery.constrainBase(p);
+    if (route.zone(p) === "room") Object.assign(p, room.keepOut(old, p));
     if (inputs[i].x || inputs[i].z)
-      actors[i].body.rotation.y = Math.atan2(inputs[i].x, inputs[i].z);
+      looks[i] = Math.atan2(inputs[i].x, inputs[i].z);
     if (round) {
       const o = round.sweep.origin;
       const dx = p.x - o.x,
@@ -213,7 +252,8 @@ function step(pads: readonly (Gamepad | null)[]) {
   // The first step onto the road wakes the gate. It then stays open.
   if (open && state.players.some((p) => route.progress(p) > 0.5)) gate.wake();
   gate.step(1 / TICKS_PER_SECOND, state.players);
-  const pressed = inputs.map((x) => x.shootPressed),
+  // Both hands hold the pickaxe, so a hero cannot throw in the middle of a swing.
+  const pressed = inputs.map((x, i) => x.shootPressed && room.swingAge(i) < 0),
     dodging = state.players.map(
       (p, i) => !!(p.dodgeTicks || prev.players[i].dodgeTicks),
     );
@@ -233,22 +273,50 @@ function step(pads: readonly (Gamepad | null)[]) {
     const treePresses = pressed.map((down, i) => down && !scenery.shots[i].age);
     game.step(state.players, treePresses, dodging);
     route.setTree(!game.duel.gone);
-    audio.step(state.tick, game.duel.moments);
   }
+  let changes: ReturnType<typeof room.step> = [];
+  if (open) {
+    changes = room.step(
+      state.tick,
+      state.players,
+      inputs.map((input, i) => ({
+        look: looks[i],
+        swing:
+          input.swingPressed &&
+          !scenery.shots[i].age &&
+          !game?.frame.counter?.age[i],
+        shoot: pressed[i],
+        dodging: dodging[i],
+        pickaxe: hasPickaxe(),
+      })),
+    );
+    if (state.players.some((p) => ["stairs", "room"].includes(route.zone(p))))
+      audio.load();
+  }
+  chamber?.step(state.tick, changes);
+  audio.step(state.tick, ...(game ? [game.duel.moments] : []), room.moments);
   state.players.forEach((p, i) => {
     const old = prev.players[i],
       thrower = scenery.shots[i],
       atTree = game?.frame.counter?.age[i] ?? 0,
-      age = atTree || thrower.age;
+      below = room.shots[i],
+      age = atTree || thrower.age || below.age,
+      swing = room.swingAge(i);
     if (age) {
-      const target = atTree ? tree : scenery.targets[thrower.target];
-      actors[i].body.rotation.y = Math.atan2(target.x - p.x, target.z - p.z);
+      const target = atTree
+        ? tree
+        : thrower.age
+          ? scenery.targets[thrower.target]
+          : room.centres[below.target];
+      looks[i] = Math.atan2(target.x - p.x, target.z - p.z);
     }
+    actors[i].body.rotation.y = looks[i] + swingTurn(i, swing);
     actors[i].motion?.step(
       Math.hypot(p.x - old.x, p.z - old.z),
       old.dodgeTicks,
       p.dodgeTicks,
       age,
+      swing,
     );
   });
 
@@ -332,13 +400,19 @@ function draw(t: number) {
   const labels = controls.pads.map((id, i) =>
     id === null ? (i ? "Arrows + R Shift" : "WASD + Space") : "Pad " + (id + 1),
   );
+  const dig = (i: number) =>
+    !drill && !round && hasPickaxe()
+      ? ` · ${controls.pads[i] === null ? "EK"[i] : "Y"} dig`
+      : "";
   const label =
     "<span><b>P1</b> " +
     labels[0] +
     (!game && !round && controls.pads[0] === null ? " · F throw" : "") +
+    dig(0) +
     "</span> <span><i>P2</i> " +
     labels[1] +
     (!game && !round && controls.pads[1] === null ? " · L throw" : "") +
+    dig(1) +
     "</span>";
   if (playerLabel.innerHTML !== label) playerLabel.innerHTML = label;
 
@@ -364,7 +438,20 @@ function draw(t: number) {
   } else tags.forEach((tag) => (tag.hidden = true));
   drawHearts(game?.duel ?? null, camera);
   below.hidden = !(active && state.players.some((p) => route.atStop(p)));
+  drawGold(room.state.partyGold);
   const sky = scene.background;
+  const zones = state.players.map((p) => route.zone(p));
+  const area = active && zones.includes("room") ? "First Room"
+    : active && zones.some((z) => z === "stairs" || z === "landing") ? "Blue Stairs"
+    : "Windfall Meadow";
+  if (locationHeading.textContent !== area) {
+    locationHeading.textContent = area;
+    document.title = `Logan’s World · ${area}`;
+  }
+  // The room wakes with the way down. Nobody can see it from the meadow.
+  const near = roomReady
+    ? Math.max(...positions.map((p) => route.depth(p))) / -route.place.room.y
+    : 0;
   const under = passage?.draw(
     camera,
     positions,
@@ -372,12 +459,21 @@ function draw(t: number) {
     active,
     dark,
     state.tick / TICKS_PER_SECOND,
+    { near, all: roomReady && zones.every((z) => z === "room") },
   );
   if (under?.started) {
     renderer.autoClear = false;
     scene.background = null;
   }
-  if (under?.meadow ?? true) renderer.render(scene, camera);
+  const showRoom =
+    active &&
+    roomReady &&
+    zones.some((z) => z === "terrace" || z === "stairs" || z === "room");
+  if (showRoom)
+    chamber!.draw(passage!.lens, positions.map(passage!.local), state.tick, near);
+  chamber?.tools(camera, state.tick);
+  const showMeadow = under?.meadow ?? true;
+  if (showMeadow) renderer.render(scene, camera);
 
   renderer.autoClear = false;
   renderer.clearDepth();
@@ -405,7 +501,30 @@ function draw(t: number) {
         gone: game.duel.gone,
         act: treePicture.act()?.act ?? null,
       },
-      party: { pickaxe: game?.duel.pickaxe ?? false },
+      party: { pickaxe: hasPickaxe() },
+      room: {
+        ready: roomReady,
+        zones,
+        drawn: { room: showRoom, meadow: showMeadow, stairs: under?.stairs ?? false },
+        cubes: room.props.map(({ propId, material }, i) => ({
+          propId,
+          material,
+          hp: room.state.breakables.props[i].integrity,
+          broken: room.state.breakables.props[i].broken,
+          removed: room.cores[i].removed,
+        })),
+        gold: { party: room.state.partyGold, players: room.state.goldBySlot },
+        covers: room.state.covers,
+        // The party shares it: each hero has the pickaxe in the hand to swing.
+        holders: hasPickaxe() ? state.players.map((p) => p.slot) : [],
+        takenBy: game?.duel.fight.reward?.takenBy ?? null,
+        swings: room.state.swings,
+        looks,
+        flights: room.shots.map((s) => !!s.flight),
+        look: chamber?.read() ?? null,
+        held: chamber?.held() ?? [],
+        chips: chamber?.activeChips ?? 0,
+      },
       sound: audio.debug(),
       treeLook: look(),
       tick: state.tick,
@@ -460,7 +579,6 @@ function look() {
   });
   return { visible: boss.visible, joints };
 }
-const debug = new URLSearchParams(location.search).has("debug");
 let last = performance.now();
 function frame(now: number) {
   const pads = navigator.getGamepads?.() ?? [];
@@ -487,5 +605,5 @@ function frame(now: number) {
 }
 requestAnimationFrame((now) => {
   frame(now);
-  loadRoute(); // after the first picture, so the meadow never waits for it
+  void loadRoute(); // after the first picture, so the meadow never waits for it
 });

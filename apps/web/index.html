@@ -181,6 +181,26 @@
         color: #ffe196;
         line-height: 1.55;
       }
+      #gold {
+        position: fixed;
+        right: 20px;
+        top: 76px;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        pointer-events: none;
+        font: 800 30px/1 system-ui;
+        color: #ffe27a;
+        -webkit-text-stroke: 5px #201733;
+        paint-order: stroke fill;
+      }
+      #gold[hidden] {
+        display: none;
+      }
+      #gold svg {
+        width: 44px;
+        height: 44px;
+      }
       #hearts {
         position: fixed;
         display: flex;
@@ -259,6 +279,13 @@
     <pre hidden class="panel" id="stats"></pre>
     <div hidden id="casting" class="panel"></div>
     <div hidden id="hearts" role="img"></div>
+    <div hidden id="gold" role="img">
+      <svg viewBox="0 0 32 32" stroke="#201733" stroke-width="2.5">
+        <circle cx="16" cy="16" r="13.5" fill="#ffc531" />
+        <circle cx="16" cy="16" r="8.5" fill="#ffe27a" stroke="#c27a12" />
+      </svg>
+      <span>0</span>
+    </div>
     <div hidden id="below" class="panel" role="status">
       The stairs go on down.<br />More below soon!
     </div>
@@ -283,7 +310,12 @@
       </p>
       <p>
         Walk past the tree, on the right, to follow the pale road. The gate
-        opens by itself. Then go down the stairs together.
+        opens by itself. Then go down the stairs together, into the first room.
+      </p>
+      <p>
+        With the golden pickaxe, press E (P1), K (P2) or the top face button (Y)
+        on a pad to dig. Look at the gold wall or at a pillar and swing. Four
+        hits break a cube. Throws break pillars too, but not the gold wall.
       </p>
       <p>
         <b>Player 1</b> · WASD + Space<br /><i>Player 2</i> · Arrows + right

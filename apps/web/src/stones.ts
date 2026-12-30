@@ -5,17 +5,13 @@ import {
   createBreakables,
   breakableConfig,
 } from "../../../packages/simulation/src/breakable";
-import {
-  stepPropContacts,
-  type PropStrikeSegment,
-} from "../../../packages/simulation/src/propContacts";
-import { type WorldState, TICKS_PER_SECOND } from "@logans-world/simulation";
+import { stepPropContacts } from "../../../packages/simulation/src/propContacts";
+import type { WorldState } from "@logans-world/simulation";
 import { resolveCarvePoint } from "../../../packages/simulation/src/carvePoint";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { createWaystones } from "../../../assets/props/waystone/waystone.js";
-import { timing } from "./shot";
+import { throwing } from "./throws";
 import { height } from "./arena";
-import shot from "./shot.json";
 
 const sizeMm = breakableConfig.materials.stone.sizeMm;
 const targets = [-2.25, 2.25].map((x, i) => ({
@@ -89,26 +85,22 @@ export function stones(scene: T.Scene, reduced: boolean) {
         }
       })
       .catch((error) => console.error("Waystone kit did not load", error));
+  const end = new T.Vector3();
   const travel = new Map<string, { x: number; y: number; z: number }>();
-  const shots = timing.map(() => {
+  const throws = throwing(
+    targets.map(({ x, z }) => ({ x, y: 0.806, z })),
+    (p) => height(p.z),
+    48,
+  );
+  const { shots } = throws;
+  const balls = shots.map(() => {
     const ball = new T.Mesh(
       new T.IcosahedronGeometry(0.09),
       new T.MeshBasicMaterial({ color: 0xffed84 }),
     );
     ball.visible = false;
     root.add(ball);
-    return {
-      ball,
-      age: 0,
-      target: -1,
-      flight: null as null | {
-        strike: PropStrikeSegment;
-        start: T.Vector3;
-        end: T.Vector3;
-        ticks: number;
-        elapsed: number;
-      },
-    };
+    return ball;
   });
   function reset(active: boolean) {
     root.visible = active;
@@ -126,18 +118,13 @@ export function stones(scene: T.Scene, reduced: boolean) {
     travel.clear();
     kit?.clear();
     ids.forEach((id) => kit!.dress(id, "intact"));
-    for (const s of shots) {
-      s.flight = null;
-      s.age = 0;
-      s.ball.visible = false;
-      s.target = -1;
-    }
+    throws.reset();
+    balls.forEach((b) => (b.visible = false));
   }
   function step(world: WorldState, pressed: boolean[], dodging: boolean[]) {
     if (!root.visible) return;
     tick = world.tick;
     kit?.sample(tick);
-    const hits: PropStrikeSegment[] = [];
     for (const p of props)
       if (p.flash > 0) {
         p.flash--;
@@ -159,66 +146,22 @@ export function stones(scene: T.Scene, reduced: boolean) {
         p.ring.scale.setScalar(reduced ? 1 : 1 + p.flash * 0.045);
         if (kit || (!p.flash && !p.mesh.visible)) p.ring.visible = false;
       }
-    shots.forEach((s, i) => {
-      const player = world.players[i];
-      if (s.flight) {
-        const f = s.flight;
-        s.ball.position.lerpVectors(f.start, f.end, ++f.elapsed / f.ticks);
-        if (f.elapsed >= f.ticks) {
-          hits.push(f.strike);
-          travel.set(f.strike.attackId, {
-            x: f.strike.endMm.x - f.strike.startMm.x,
-            y: f.strike.endMm.y - f.strike.startMm.y,
-            z: f.strike.endMm.z - f.strike.startMm.z,
-          });
-          s.ball.visible = false;
-          s.flight = null;
-        }
-      }
-      if (dodging[i] || s.age >= timing[i].duration) s.age = 0;
-      if (s.age) s.age++;
-      else if (pressed[i] && !dodging[i] && !s.flight) {
-        let range = 3.6;
-        s.target = -1;
-        targets.forEach((t, j) => {
-          const d = Math.hypot(t.x - player.x, t.z - player.z);
-          if (d <= range && !state.props[j].broken) {
-            range = d;
-            s.target = j;
-          }
-        });
-        if (s.target >= 0) s.age = 1;
-      }
-      if (s.age === timing[i].release + 1) {
-        const t = targets[s.target];
-        const start = new T.Vector3(
-          player.x,
-          height(player.z) + 1.15,
-          player.z,
-        );
-        const end = new T.Vector3(t.x, 0.806, t.z);
-        const mm = (v: T.Vector3) => ({
-          x: Math.round(v.x * 1000),
-          y: Math.round(v.y * 1000),
-          z: Math.round(v.z * 1000),
-        });
-        const strike = {
-          attackId: player.slot + "-" + world.tick,
-          slot: player.slot,
-          startMm: mm(start),
-          endMm: mm(end),
-          cutRadiusMm: 48,
-        };
-        const ticks = Math.max(
-          1,
-          Math.ceil(
-            (start.distanceTo(end) * TICKS_PER_SECOND) / shot.metresPerSecond,
-          ),
-        );
-        s.flight = { start, end, strike, ticks, elapsed: 0 };
-        s.ball.position.copy(start);
-        s.ball.visible = true;
-      }
+    const hits = throws.step(
+      world.tick,
+      world.players,
+      pressed,
+      dodging,
+      (j) => !state.props[j].broken,
+    );
+    for (const { attackId, startMm, endMm } of hits)
+      travel.set(attackId, {
+        x: endMm.x - startMm.x,
+        y: endMm.y - startMm.y,
+        z: endMm.z - startMm.z,
+      });
+    shots.forEach(({ flight: f }, i) => {
+      balls[i].visible = !!f;
+      if (f) balls[i].position.copy(f.start).lerp(end.copy(f.end), f.elapsed / f.ticks);
     });
     if (!hits.length) return;
     const result = stepPropContacts(state, hits, targets);

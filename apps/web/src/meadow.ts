@@ -266,6 +266,7 @@ export function meadow(
             import.meta.url,
           );
     let motion: ReturnType<typeof bindMotion> | undefined;
+    let hero: T.Object3D | undefined;
     new GLTFLoader().load(url.href, ({ scene: model, animations }) => {
       const profile = metadata.characters[i === 0 ? "player-1" : "player-2"];
       motion = bindMotion(
@@ -277,6 +278,7 @@ export function meadow(
       model.rotation.y = Math.PI;
       model.traverse((node) => node.layers.set(1));
       body.add(model);
+      hero = model;
     });
     const shadow = new T.Mesh(
       new T.CircleGeometry(0.44, 24),
@@ -294,6 +296,10 @@ export function meadow(
       body,
       ring,
       shadow,
+      /** The model with its joints, once it has loaded. */
+      get model() {
+        return hero;
+      },
       get motion() {
         return motion;
       },

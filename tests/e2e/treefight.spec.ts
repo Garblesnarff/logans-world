@@ -50,6 +50,7 @@ interface DebugFrame {
   };
   treeLook: { visible: boolean; joints: Record<string, number[]> };
   route: { ready: boolean; zone: string };
+  room: { holders: number[]; swings: { phase: string }[]; held: boolean[] };
 }
 /** Set by the init script: frames that wait while snap() takes a picture. */
 interface Holder {
@@ -659,6 +660,10 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     const road = await drive(page, [null, [7.4, -13]]);
     expect(road.route.zone).toBe("road");
     expect(road.party.pickaxe).toBe(true);
+    // P2 took it, and it belongs to both heroes: each one can swing it.
+    expect(road.room.holders).toEqual([1, 2]);
+    await page.keyboard.press("KeyE");
+    await until(page, "P1 to swing", (f) => f.room.swings[0].phase !== "idle");
     await page.keyboard.press("Enter");
     const home = await until(page, "the reset", (f) => !f.fight);
     expect(home.players.map((p) => [p.x, p.z])).toEqual([
@@ -666,6 +671,7 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
       [1, 0],
     ]);
     expect(home.party.pickaxe).toBe(false);
+    expect(home.room.holders).toEqual([]);
     expect(home.sound.fired).toEqual([]);
     expectSameTree(await ticks(page, 5), idle);
     expect(errors.get(page)).toEqual([]);

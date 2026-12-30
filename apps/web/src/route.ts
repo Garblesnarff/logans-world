@@ -1,9 +1,10 @@
 /**
- * The walkable route from Windfall Meadow to the bottom of the blue stairs.
+ * The walkable route from Windfall Meadow down the blue stairs to the first room.
  * Pure math: no rendering, no browser, no rounding.
  *
- * Three areas touch: the meadow, a straight road, and the entrance. A step may
- * end in any of them. The entrance kit owns its own floor line and widths.
+ * Four areas touch: the meadow, a straight road, the entrance and the first
+ * room. A step may end in any of them. The entrance kit owns its own floor line
+ * and widths, and the room kit owns its walls.
  */
 import {
   WALK,
@@ -11,6 +12,7 @@ import {
   foot as kitFoot,
   height as kitHeight,
 } from "../../../assets/environments/blue-entrance/gate.js";
+import { layout, walk } from "./roomFloor";
 import {
   constrain as arenaConstrain,
   height as meadowHeight,
@@ -37,9 +39,18 @@ export const PLACE = {
     /** How far the road's walkable strip reaches into both neighbours. */
     overlap: 0.5,
   },
+  /**
+   * The first room, in entrance space: the place that the room publishes. Its
+   * cubes line up with the world, so the entrance must stand at a quarter turn.
+   */
+  room: {
+    x: layout.join.position[0],
+    y: layout.join.position[1],
+    z: layout.join.position[2],
+  },
 };
 export type Place = typeof PLACE;
-export type Zone = "meadow" | "road" | "terrace" | "stairs" | "landing";
+export type Zone = "meadow" | "road" | "terrace" | "stairs" | "landing" | "room";
 type Point = { x: number; z: number };
 
 const NEAR = 1e-9;
@@ -53,7 +64,7 @@ const turn = (p: Point, yaw: number) => {
 };
 
 export function createRoute(place: Place = PLACE) {
-  const { position: at, yaw, join } = place;
+  const { position: at, yaw, join, room } = place;
   /** The tree goes below the ground after its defeat. Then heroes walk there. */
   let solid = [obstacle, tree];
   const meadowConstrain = (ox: number, oz: number, x: number, z: number) =>
@@ -63,6 +74,13 @@ export function createRoute(place: Place = PLACE) {
     const t = turn(p, yaw);
     return { x: t.x + at.x, z: t.z + at.z };
   };
+  /** The room is there. Until then the landing ends at its stone rail. */
+  let below = false;
+  const toRoom = (p: Point) => {
+    const l = toLocal(p);
+    return { x: l.x - room.x, z: l.z - room.z };
+  };
+  const fromRoom = (p: Point) => toWorld({ x: p.x + room.x, z: p.z + room.z });
   const start = join.from,
     end = toWorld(join.to);
   const length = Math.hypot(end.x - start.x, end.z - start.z);
@@ -92,13 +110,21 @@ export function createRoute(place: Place = PLACE) {
     const field = meadow(from, to);
     // The drills, and a route that has not loaded, keep the old meadow edge.
     if (!open || same(field, to)) return field;
-    const entrance = (a: Point, b: Point) =>
-      toWorld(kitConstrain(toLocal(a), toLocal(b), passable));
+    const entrance = (a: Point, b: Point) => {
+      const l = kitConstrain(toLocal(a), toLocal(b), passable);
+      // The floor of the room takes over at the last step.
+      return toWorld(below ? { x: l.x, z: Math.max(l.z, room.z) } : l);
+    };
+    const chamber = (a: Point, b: Point) => fromRoom(walk(toRoom(a), toRoom(b)));
     const road = (_: Point, b: Point) => roadLimit(b);
-    if (same(road(from, to), to) || same(entrance(from, to), to))
+    if (
+      same(road(from, to), to) ||
+      same(entrance(from, to), to) ||
+      (below && same(chamber(from, to), to))
+    )
       return { x: to.x, z: to.z };
     // Slide along the edge of an area the player already stands in.
-    const areas = [meadow, road, entrance];
+    const areas = [meadow, road, entrance, ...(below ? [chamber] : [])];
     const mine = areas.filter((area) => same(area(from, from), from));
     let best = field,
       least = Infinity;
@@ -118,12 +144,14 @@ export function createRoute(place: Place = PLACE) {
     if (same(meadowConstrain(p.x, p.z, p.x, p.z), p)) return "meadow";
     if (onRoad(p).along < length) return "road";
     if (l.z > WALK.ramp[0]) return "terrace";
+    if (below && l.z <= room.z) return "room";
     return l.z > WALK.ramp[1] ? "stairs" : "landing";
   }
 
   function floor(p: Point, line: (z: number) => number) {
     const where = zone(p);
     if (where === "meadow") return meadowHeight(p.z);
+    if (where === "room") return at.y + room.y + layout.floor.y;
     if (where === "road") {
       const a = meadowHeight(start.z),
         u = clamp(onRoad(p).along / length, 0, 1);
@@ -148,6 +176,12 @@ export function createRoute(place: Place = PLACE) {
     setTree(stands: boolean) {
       solid = stands ? [obstacle, tree] : [obstacle];
     },
+    /** Opens the way from the last step into the room. */
+    setRoom(there: boolean) {
+      below = there;
+    },
+    toRoom,
+    fromRoom,
     length,
     start,
     end,
@@ -164,11 +198,11 @@ export function createRoute(place: Place = PLACE) {
     /** Metres below the threshold. */
     depth: (p: Point) => {
       const where = zone(p);
-      return where === "stairs" || where === "landing"
+      return where === "stairs" || where === "landing" || where === "room"
         ? -kitHeight(toLocal(p).z)
         : 0;
     },
-    /** Close enough to the end of the landing to say that more comes later. */
+    /** At the rail of the landing, while there is no room behind it. */
     atStop: (p: Point) => zone(p) === "landing" && toLocal(p).z < WALK.north + 1.8,
   };
 }

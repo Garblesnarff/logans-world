@@ -283,10 +283,13 @@ export function solveCamera(input: SolveCameraInput): CameraSolution {
   };
   // Get below the arch before mid-flight. Fade the spatial boundaries
   // as well so a split party crossing them cannot snap the camera.
+  // The first room (z < -40.6) is wider than the stairs. Its side walls
+  // must not tilt the camera, so the x range opens with depth there.
+  const roomWide = 6 * smooth((-40 - midZ) / 2);
   const enclosure =
     smooth((1.5 - midY) / 1.6) *
     smooth((-20 - midZ) / 6) *
-    smooth(Math.min(midX - 4, 11 - midX));
+    smooth(Math.min(midX - 4, 11 - midX) + roomWide);
   if (input.mode !== "low") target.z -= STAIRS_LOOK_AHEAD_M * enclosure;
 
   const aspect =

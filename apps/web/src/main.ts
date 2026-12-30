@@ -143,19 +143,30 @@ function step(pads: readonly (Gamepad | null)[]) {
         p.z = o.z + 0.82 * Math.sin(a);
       }
     }
+  });
+  game?.step(
+    state.players,
+    inputs.map((x) => x.shootPressed),
+    state.players.map((p, i) => !!(p.dodgeTicks || prev.players[i].dodgeTicks)),
+  );
+  state.players.forEach((p, i) => {
+    const old = prev.players[i],
+      age = game?.frame.counter?.age[i] ?? 0;
+    if (age) actors[i].body.rotation.y = Math.atan2(tree.x - p.x, tree.z - p.z);
     actors[i].motion?.step(
       Math.hypot(p.x - old.x, p.z - old.z),
       old.dodgeTicks,
       p.dodgeTicks,
+      age,
     );
   });
-  game?.step(state.players);
+
   if (round) round = stepTraining(round, state);
 }
 const ray = new T.Raycaster();
 const aim = new T.Vector3();
 function draw(t: number) {
-  drawTree(game, state.players);
+  drawTree(game, state.players, controls.pads);
   drawTrainer(round, inspect);
   if (round?.finished) t = 1;
   const positions = state.players.map((p, i) => {
@@ -207,7 +218,7 @@ function draw(t: number) {
     obj.traverse((node) => {
       if (node instanceof T.Mesh && node.material.transparent !== blocked) {
         node.material.transparent = blocked;
-        node.material.opacity = blocked ? 0.22 : 1;
+        node.material.opacity = blocked ? (obj === boss ? 0.58 : 0.22) : 1;
         node.material.needsUpdate = true;
       }
     });
@@ -260,6 +271,7 @@ function draw(t: number) {
   if (debug) {
     canvas.dataset.frame = JSON.stringify({
       environment: { detail, reducedMotion, mood: env?.mood?.state },
+      reacting: boss.userData.reacting,
       casting: game?.frame,
       tick: state.tick,
       training: round && {

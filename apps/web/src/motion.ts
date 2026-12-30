@@ -15,6 +15,9 @@ export function bindMotion(
     if (!clip) throw new Error("Missing adventurer clip: " + name);
     return mixer.clipAction(clip);
   }
+  const shoot = action("Shoot");
+  shoot.setLoop(T.LoopOnce, 1);
+  shoot.clampWhenFinished = true;
   const idle = action("Idle"),
     walk = action("Walk"),
     dodge = action("Dodge");
@@ -34,14 +37,26 @@ export function bindMotion(
       current = idle.reset().play();
       mixer.update(0);
     },
-    step(distance: number, previous: number, remaining: number) {
+    step(distance: number, previous: number, remaining: number, shootAge = 0) {
       const next =
-        remaining > 0 || previous > 0 ? dodge : distance > 1e-7 ? walk : idle;
+        remaining > 0 || previous > 0
+          ? dodge
+          : shootAge
+            ? shoot
+            : distance > 1e-7
+              ? walk
+              : idle;
+      if (next === shoot && shootAge === 1 && current === shoot)
+        shoot.reset().play();
       if (next !== current) {
         next
           .reset()
           .play()
-          .crossFadeFrom(current, next === dodge ? 0.033 : 0.08, false);
+          .crossFadeFrom(
+            current,
+            next === dodge || next === shoot ? 0.03 : 0.08,
+            false,
+          );
         current = next;
       }
       if (next === dodge) {
@@ -50,6 +65,10 @@ export function bindMotion(
         if (elapsed === 1) dodge.paused = false;
         dodge.time = ((elapsed - 1) * dodge.getClip().duration) / dodgeDuration;
         dodge.timeScale = dodge.getClip().duration / (dodgeDuration * dt);
+      }
+      if (next === shoot) {
+        shoot.time = (shootAge - 1) * dt;
+        shoot.paused = true;
       }
       if (next === walk) walk.timeScale = distance / (dt * walkMps);
       mixer.update(dt);

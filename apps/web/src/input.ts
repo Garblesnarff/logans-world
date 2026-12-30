@@ -85,6 +85,7 @@ export class Controls {
           (p.buttons[6].value - p.buttons[7].value) * 0.15,
         );
       }
+      if (edge(2) && !joined.has(slot)) this.pressed.add("shot" + slot);
       if (edge(0) && !joined.has(slot)) this.pressed.add("pad" + slot);
     }
     const result = ([1, 2] as const).map((slot, i) => {
@@ -97,6 +98,7 @@ export class Controls {
         slot,
         x: p ? axis(p, 0) : +this.keys.has(right) - +this.keys.has(left),
         z: p ? axis(p, 1) : +this.keys.has(down) - +this.keys.has(up),
+        shootPressed: this.pressed.has(p ? "shot" + i : i ? "KeyL" : "KeyF"),
         dodgePressed: this.pressed.has(p ? "pad" + i : dodge),
       };
     });

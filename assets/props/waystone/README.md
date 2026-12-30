@@ -1,6 +1,6 @@
 # Waystone kit
 
-A weathered stone base with an open socket for the 512 mm editable rune cube. It includes the grass round it, three states and a burst of stone chips. Nothing in the game uses it yet.
+A weathered stone base with an open socket for the 512 mm editable rune cube. It includes the grass round it, three states and a burst of stone chips. Windfall free play uses it through `apps/web/src/stones.ts`.
 
 ![Before and after](previews/before-after.webp)
 
@@ -41,6 +41,7 @@ const stones = await createWaystones(T, GLTFLoader, { capacity: 16, reducedMotio
 scene.add(stones.root);
 const id = stones.add({ x: 2, y: 0, z: 1, yaw: 0.3, seed: 7 });
 stones.coreMatrix(id, matrix);                       // place your own cube here
+// If you write into cube.matrix, set cube.matrixAutoUpdate = false first, or Three.js overwrites it.
 stones.burst(id, { tick, pointMm: { x, y, z } });    // chips from a hit on the cube, in its colour
 stones.dress(id, "broken");                          // "intact", "empty" or "broken"
 stones.burst(id, { tick });                          // chips from the rim

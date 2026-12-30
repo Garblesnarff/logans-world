@@ -97,7 +97,8 @@ export async function createWaystones(T, GLTFLoader, options = {}) {
   if (!Number.isInteger(capacity) || capacity < 1 || capacity > 256) throw new RangeError("capacity must be 1 to 256");
   const loader = new GLTFLoader(), source = {}, loose = [];
   let map = null;
-  const files = await Promise.all(["stone.glb", "grass.glb"].map((f) => loader.loadAsync(new URL(f, import.meta.url).href)));
+  // Literal addresses: a bundler only emits a file when it can read its name here.
+  const files = await Promise.all([new URL("./stone.glb", import.meta.url), new URL("./grass.glb", import.meta.url)].map((u) => loader.loadAsync(u.href)));
   for (const { scene } of files) scene.traverse((n) => {
     if (!n.isMesh) return;
     source[n.name] = n.geometry;
@@ -125,6 +126,7 @@ export async function createWaystones(T, GLTFLoader, options = {}) {
     const mesh = new T.BatchedMesh(capacity, sum((g) => g.attributes.position.count), sum((g) => g.index.count), material);
     mesh.receiveShadow = true;
     mesh.sortObjects = false;
+    mesh.frustumCulled = false; // the whole-batch sphere is stale after add(). Each stone is still culled by perObjectFrustumCulled
     const ids = Object.fromEntries(names.map((k) => [k, mesh.addGeometry(source[k])]));
     return { mesh, ids };
   }

@@ -26,7 +26,7 @@ GitHub runs both checks on every pull request.
 The web workspace imports the simulation directly. Keep game rules free of browser APIs.
 Press H for controls. Move together with WASD and arrows. Dodge with Space and right Shift. Drag to orbit, scroll to zoom, C to cycle locks, R to recenter and Enter to reset. Standard gamepads join with A. The first takes player two, the second takes player one. V passes camera control. A disconnected pad pauses play.
 
-[Playtest evidence](docs/playtests/arena/README.md) · The tree is a visual landmark. Combat comes later.
+[Playtest evidence](docs/playtests/arena/README.md) · The tree has its own fight, see below.
 
 [Design direction](docs/design.md)
 
@@ -35,5 +35,7 @@ Press H for controls. Move together with WASD and arrows. Dodge with Space and r
 See [architecture and balance settings](docs/architecture.md). Run `bun run validate:content` to check the game data.
 
 **Sweep drill** · T enters or leaves practice. F3 toggles trainer details. Enter resets both players. See [controls and evidence](docs/playtests/trainer/README.md).
+
+**Beat the tree** · Press B, or throw at the tree in the meadow from near. Three team hits win the golden pickaxe. M mutes. See [rules and evidence](docs/playtests/treefight/README.md).
 
 **Blue stairs** · Walk past the tree on the right and follow the pale road. The gate opens by itself. See [route and evidence](docs/playtests/route/README.md).

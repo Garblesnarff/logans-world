@@ -150,7 +150,8 @@
       }
       @media (max-width: 820px) {
         #practice,
-        #casting {
+        #casting,
+        #below {
           top: 73px;
           font-size: 12px;
         }
@@ -164,6 +165,16 @@
         #players {
           max-width: 43%;
         }
+      }
+      #below {
+        position: fixed;
+        top: 20px;
+        left: 50%;
+        transform: translateX(-50%);
+        pointer-events: none;
+        text-align: center;
+        font-size: 17px;
+        color: #ffe196;
       }
       #casting {
         white-space: pre;
@@ -204,6 +215,9 @@
     </div>
     <pre hidden class="panel" id="stats"></pre>
     <div hidden id="casting" class="panel"></div>
+    <div hidden id="below" class="panel" role="status">
+      The stairs go on down.<br />More below soon!
+    </div>
     <div class="panel runner" hidden><b>P1</b></div>
     <div class="panel runner" hidden><i>P2</i></div>
     <footer>
@@ -221,6 +235,10 @@
         pillar. Press T to enter or leave the sweep drill. Move and dodge before
         the white arc reaches the edge. Enter retries together. F3 toggles
         combat details.
+      </p>
+      <p>
+        Walk past the tree, on the right, to follow the pale road. The gate
+        opens by itself. Then go down the stairs together.
       </p>
       <p>
         <b>Player 1</b> · WASD + Space<br /><i>Player 2</i> · Arrows + right

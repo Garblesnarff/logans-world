@@ -2,7 +2,13 @@
 import { DECK, ROLL, SLOPE, STRANDS, WALK, height, hub, pose, slab, track } from "./gate.js";
 export * from "./gate.js";
 
-const FILES = Object.fromEntries(["gate.glb", "land.glb", "life.glb", "manifest.json"].map((f) => [f, new URL("./" + f, import.meta.url).href]));
+// Written out one by one, so that a production build finds and copies the files.
+const FILES = {
+  "gate.glb": new URL("./gate.glb", import.meta.url).href,
+  "land.glb": new URL("./land.glb", import.meta.url).href,
+  "life.glb": new URL("./life.glb", import.meta.url).href,
+  "manifest.json": new URL("./manifest.json", import.meta.url).href,
+};
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const mix = (a, b, t) => a + (b - a) * t;
 const ease = (a, b, x) => ((x = clamp((x - a) / (b - a))), x * x * (3 - 2 * x));

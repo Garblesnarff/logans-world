@@ -1,6 +1,7 @@
 import player from "../data/movement.json";
 import sweep from "../data/trainer-sweep.json";
 import miningData from "../data/mining.json";
+import fight from "../data/tree-fight.json";
 
 function readNumbers<K extends string>(
   name: string, input: unknown, fields: readonly K[],
@@ -134,6 +135,46 @@ export function readMining(input: unknown) {
   return Object.freeze(g);
 }
 
+const MAX_REWARD_COORD_METRES = 1000;
+const MAX_REWARD_RADIUS_METRES = 100;
+
+export function readTreeFight(input: unknown) {
+  const f = readNumbers("tree-fight", input, [
+    "version",
+    "maxHealth",
+    "damagePerShot",
+    "staggerTicks",
+    "defeatedTicks",
+    "rewardXMetres",
+    "rewardZMetres",
+    "rewardPickupRadiusMetres",
+  ]);
+  integer(f.maxHealth, "maxHealth");
+  integer(f.damagePerShot, "damagePerShot");
+  if (f.damagePerShot > f.maxHealth) {
+    throw new Error("damagePerShot cannot exceed maxHealth");
+  }
+  integer(f.staggerTicks, "staggerTicks");
+  integer(f.defeatedTicks, "defeatedTicks", 0);
+  if (f.staggerTicks > MAX_ACTION_TICKS || f.defeatedTicks > MAX_ACTION_TICKS) {
+    throw new Error("Tree fight phase exceeds one minute");
+  }
+  if (
+    Math.abs(f.rewardXMetres) > MAX_REWARD_COORD_METRES ||
+    Math.abs(f.rewardZMetres) > MAX_REWARD_COORD_METRES
+  ) {
+    throw new Error("Reward position exceeds arena bounds");
+  }
+  if (
+    f.rewardPickupRadiusMetres <= 0 ||
+    f.rewardPickupRadiusMetres > MAX_REWARD_RADIUS_METRES
+  ) {
+    throw new Error("rewardPickupRadiusMetres must be positive and bounded");
+  }
+  return Object.freeze(f);
+}
+
 export const movement = readMovement(player);
 export const trainerSweep = readSweep(sweep);
 export const mining = readMining(miningData);
+export const treeFight = readTreeFight(fight);

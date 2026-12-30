@@ -5,18 +5,18 @@ import { stepMovement } from "@logans-world/simulation";
 import movement from "../../../../packages/content/data/movement.json";
 import { solveCamera } from "../../../../apps/web/src/camera/index.ts";
 import { bindMotion } from "../../../../apps/web/src/motion.ts";
-import { WALK, constrain, createBlueEntrance, createGate, height, side, track } from "../blue-entrance.js";
+import { WALK, constrain, createBlueEntrance, createGate, foot, height, side, track } from "../blue-entrance.js";
 import { START, direct } from "./show.js";
 export { T, GLTFLoader, createBlueEntrance, track, height };
 export * from "./show.js";
 
 const heroFiles = [1, 2].map((n) => new URL(`../../../models/adventurers/player-${n}.glb`, import.meta.url).href);
 
-export async function createStage(renderer, { reducedMotion = false, detail = "full", way = "down" } = {}) {
+export async function createStage(renderer, { reducedMotion = false, detail = "full" } = {}) {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = T.PCFShadowMap;
   const scene = new T.Scene();
-  const env = await createBlueEntrance(T, GLTFLoader, { reducedMotion, detail, way });
+  const env = await createBlueEntrance(T, GLTFLoader, { reducedMotion, detail });
   env.mount(scene);
   const loader = new GLTFLoader();
   const extra = [];
@@ -75,9 +75,7 @@ export async function createStage(renderer, { reducedMotion = false, detail = "f
     if (size) renderer.setSize(...size, false);
     const at = state.players.map((p, i) => {
       const o = last.players[i], x = o.x + (p.x - o.x) * blend, z = o.z + (p.z - o.z) * blend, y = height(z);
-      const slope = (height(z - 0.1) - height(z + 0.1)) / 0.2;
-      actors[i].g.position.set(x, y, z);
-      actors[i].ring.rotation.x = actors[i].shadow.rotation.x = -Math.PI / 2 + Math.atan(slope);
+      actors[i].g.position.set(x, foot(z), z); // the camera glides, the feet take the stairs
       return { x, y, z };
     });
     const px = renderer.getSize(new T.Vector2());

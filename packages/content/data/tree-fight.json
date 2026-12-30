@@ -3,8 +3,8 @@
   "maxHealth": 3,
   "damagePerShot": 1,
   "staggerTicks": 90,
-  "defeatedTicks": 30,
-  "rewardXMetres": 0,
-  "rewardZMetres": 2,
+  "defeatedTicks": 200,
+  "rewardXMetres": 2.3,
+  "rewardZMetres": -5.7,
   "rewardPickupRadiusMetres": 1.25
 }

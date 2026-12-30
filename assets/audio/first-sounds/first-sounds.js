@@ -34,7 +34,7 @@ const FILES = {
   "tree-land": new URL("./sounds/tree-land.mp3", import.meta.url).href,
   "tree-tada": new URL("./sounds/tree-tada.mp3", import.meta.url).href,
 };
-const LATE = 12, VOICES = 16, SAME = 3, KEEP = 512;
+const LATE = 12, VOICES = 16, SAME = 3;
 const fail = (text) => { throw new Error("first-sounds: " + text); };
 /** A number from 0 to 1 that depends only on the text. */
 const hash = (text) => { let h = 2166136261; for (const c of String(text)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); h = Math.imul(h ^ (h >>> 15), 2246822507); return ((h ^ (h >>> 13)) >>> 0) / 4294967296; };
@@ -83,7 +83,7 @@ export async function createFirstSounds({ output = null, fetch: get = (...a) => 
     /** Starts the sounds of one act. id: the ID of the event in the simulation; the same ID never sounds twice. */
     start(act, { id, tick, gain = 1, pan = 0 } = {}) {
       if (!Object.hasOwn(facts.acts, act)) fail(`no act "${act}"`); if (id === undefined || id === null) fail("start() needs the id of the event"); if (!Number.isFinite(tick)) fail("start() needs a tick"); if (!Number.isFinite(gain) || !Number.isFinite(pan)) fail("gain and pan must be numbers");
-      if (seen.has(id)) return false; seen.add(id); if (seen.size > KEEP) seen.delete(seen.values().next().value);
+      if (seen.has(id)) return false; seen.add(id);
       running.set(id, { act: facts.acts[act], tick, gain, pan, next: tick }); return true;
     },
     /** Plays each cue up to this tick, one time. A cue that is more than 12 ticks late (a sleeping tab) is left out. */
@@ -104,7 +104,7 @@ export async function createFirstSounds({ output = null, fetch: get = (...a) => 
     /** Silence, and no memory of an event. For a new round. */
     clear() { running.clear(); seen.clear(); for (const v of [...live]) end(v); last = null; },
     read() { return { tick: last, state: context?.state ?? "locked", acts: running.size, sounding: [...live].map((v) => v.name), volumes: { ...groups } }; },
-    async dispose() { if (dead) return; dead = true; running.clear(); for (const v of [...live]) end(v); try { await ready; } catch { /* the load failed: there is nothing to free */ } limit?.disconnect(); top?.disconnect(); bytes.clear(); buffers.clear(); if (own) await context.close(); },
+    async dispose() { if (dead) return; dead = true; running.clear(); seen.clear(); for (const v of [...live]) end(v); try { await ready; } catch { /* the load failed: there is nothing to free */ } limit?.disconnect(); top?.disconnect(); bytes.clear(); buffers.clear(); if (own) await context.close(); },
   };
   return kit;
 }

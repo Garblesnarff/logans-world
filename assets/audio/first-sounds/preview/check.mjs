@@ -47,6 +47,11 @@ if (!part) {
     const r = await page.evaluate(async () => {
       const out = {}, k = await lib.createFirstSounds(); out.locked = k.read().state;
       const go = (from, to, by = 1) => { const l = []; for (let t = from; t <= to; t += by) l.push(...k.sample(t).map((n) => t + n)); return l; };
+      for (let id = 0; id <= 512; id++) { k.start("Hop", { id, tick: id }); k.stop(id); }
+      out.replayed = k.start("Hop", { id: 0, tick: 520 });
+      k.clear();
+      out.newRound = k.start("Hop", { id: 0, tick: 0 });
+      k.clear();
       out.first = k.start("Hop", { id: "a", tick: 10 }); out.again = k.start("Hop", { id: "a", tick: 10 }); out.once = go(0, 60).length; out.after = k.start("Hop", { id: "a", tick: 10 }); out.back = go(0, 60).length;
       k.clear(); k.start("Hop", { id: "a", tick: 10 }); out.steps = go(0, 60, 5).length; k.clear(); k.start("defeat", { id: "a", tick: 0 }); out.asleep = k.sample(200); k.clear();
       k.start("Hidden", { id: "h", tick: 0 }); out.loop = go(0, 719).length; k.stop("h"); out.stopped = go(720, 1200).length;
@@ -56,6 +61,7 @@ if (!part) {
       const mute = await lib.render((q, t) => { if (t === 0) q.start("SafeHit", { id: 1, tick: 0 }); return q.sample(t); }, 60, { setup: (q) => ["voice", "effect", "music"].forEach((g) => q.volume(g, 0)) }); out.mute = mute.left.slice(22050).every((v) => Math.abs(v) < 1e-3);
       const many = await lib.render((q, t) => { for (let i = 0; i < 4; i++) q.start("RedHit", { id: t + "," + i, tick: t }); q.sample(t); out.most = Math.max(out.most ?? 0, q.read().sounding.length); return []; }, 40); out.top = lib.pack(many).top; return out;
     });
+    ok(!r.replayed && r.newRound, "old event IDs stay consumed until the next round");
     ok(r.locked === "locked", "no AudioContext before unlock()"); ok(r.first && !r.again && r.once === 2 && !r.after && r.back === 0, "the same event ID sounds one time, also when the ticks go back"); ok(r.steps === 2, "a slow page that samples each fifth tick still plays each cue one time");
     ok(r.asleep.length === 1 && r.asleep[0] === "tree-flag", "after a sleep of 200 ticks only the cue of now sounds: " + r.asleep); ok(r.loop === 6 && r.stopped === 0, "a loop repeats its cues, and stop() ends it"); ok(r.bad === 8, "eight wrong calls are refused"); ok(r.dead, "dispose() is safe twice, and unlock() after it is refused");
     ok(r.same, "the same events give the same samples"); ok(r.mute, "volume 0 gives silence"); ok(r.most <= 16 && r.top < 1, `160 red hits in 40 ticks: ${r.most} voices, peak ${r.top.toFixed(2)}`);

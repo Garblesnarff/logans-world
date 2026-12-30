@@ -32,6 +32,17 @@
             0.05,
             0.1833
           ]
+        },
+        "Shoot": {
+          "duration": 0.5,
+          "loop": false,
+          "releaseAt": 0.2,
+          "socket": "ShotSocket",
+          "socketAtRelease": [
+            -0.408,
+            0.919,
+            -0.861
+          ]
         }
       }
     },
@@ -64,6 +75,17 @@
           "strongestPose": [
             0.05,
             0.1833
+          ]
+        },
+        "Shoot": {
+          "duration": 0.5,
+          "loop": false,
+          "releaseAt": 0.2,
+          "socket": "ShotSocket",
+          "socketAtRelease": [
+            -0.186,
+            1.076,
+            -0.709
           ]
         }
       }

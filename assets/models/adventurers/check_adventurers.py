@@ -1,6 +1,6 @@
 """Reimport the adventurers, check the models and clips, and render previews.
 
-    python check_adventurers.py [--no-render | sheets | wide | orbit | idle | walk | dodge]
+    python check_adventurers.py [--no-render | sheets | wide | orbit | idle | walk | dodge | shoot]
     (pip install bpy==5.3.1 pillow==13.0.0)
 
 All renders use one sample per pixel, flat suns and no smoothing, so they show
@@ -146,6 +146,8 @@ def check_clips(name, doc, objs):
                         slips.append(abs(now[i] - planted[k][i]))
                     planted[k] = now
                     assert abs(shoes[k][i].z) < .003, "planted foot height"
+        if clip == "Shoot":
+            check_shoot(name, objs, fact, contacts)
         jump = max(abs(a - b) for a, b in zip(poses[0], poses[-1]))
         print(f"  {clip}: {fact['duration']} s, sole height {min(soles):.3f} to {max(soles):.3f} m, slip per frame {max(slips) * 1000:.1f} mm, "
               f"end joins start within {jump:.4f}, cloth contacts legs {touch[0]} (rest {rest[0]}), hands {touch[1]} (rest {rest[1]})")
@@ -154,6 +156,39 @@ def check_clips(name, doc, objs):
         assert jump < 1e-3, "clip must return to its start"
         assert max(slips) < .005, "foot slip"
         assert touch == [0, 0], "cloth intersection"
+
+
+def check_shoot(name, objs, fact, contacts):
+    """The hand socket must be in front, clear of the body and moving forward when the shot leaves."""
+    part = {o.data.name.split(".")[0]: o for o in objs}
+    hand = next(o for o in bpy.data.objects if o.name.split(".")[0] == fact["socket"])
+    assert hand.parent == part["ArmL"], "the socket belongs to the free hand"
+    frame = round(fact["releaseAt"] * FPS)
+    at = []
+    for f in (frame - 1, frame, frame + 1):
+        play(objs, "Shoot", f)
+        at.append(hand.matrix_world.translation.copy())
+    ahead = (at[1] - at[0]) * FPS
+    tip = max((v for v in world(part["ArmL"])[1]), key=lambda v: v.y).y
+    front = max(v.y for k in ("Body", "Head") for v in world(part[k])[1])
+    print(f"    release: socket (glTF) {at[1].x:.3f}, {at[1].z:.3f}, {-at[1].y:.3f}, {ahead.y:.1f} m/s forward, "
+          f"{at[1].y - front:.2f} m ahead of the face, {at[1].y - tip:.2f} m ahead of the fist")
+    facts = [at[1].x, at[1].z, -at[1].y]
+    assert max(abs(a - b) for a, b in zip(facts, fact["socketAtRelease"])) < .001, "clips.json socket position"
+    assert abs(at[1].x) < .45 and at[1].y > front and 0 < at[1].y - tip < .12 and ahead.y > 1
+    # Shooting on the run: the legs may keep Walk while the other parts play Shoot.
+    worst = [0, 0]
+    walk = round(CLIPS["characters"][name]["clips"]["Walk"]["duration"] * FPS)
+    for f in range(0, round(fact["duration"] * FPS) + 1, 3):
+        for step in range(0, walk, 5):
+            play(objs, "Walk", step)
+            legs = {k: part[k].matrix_world.copy() for k in ("LegL", "LegR")}
+            play(objs, "Shoot", f)
+            for k, m in legs.items():
+                part[k].matrix_world = m
+            bpy.context.view_layer.update()
+            worst = [max(a, b) for a, b in zip(worst, contacts())]
+    print(f"    with Walk legs: cloth contacts legs {worst[0]}, hands {worst[1]}")
 
 
 # --- Rendering ------------------------------------------------------------
@@ -352,7 +387,7 @@ def clip_loop(clip, fps, names):
             im.paste(row, (0, size[1] * r))
         out.append(im)
     times = [round(1000 / fps)] * len(out)
-    if clip == "Dodge":  # full speed, pause, quarter speed, pause
+    if clip in ("Dodge", "Shoot"):  # full speed, pause, quarter speed, pause
         times[-1] = 500
         out, times = out * 2, times + [4 * t for t in times[:-1]] + [500]
     sheet = Image.new("RGB", (out[0].width, out[0].height * len(out)))
@@ -389,10 +424,14 @@ def dodge():
     clip_loop("Dodge", 50, NAMES)
 
 
+def shoot_clip():
+    clip_loop("Shoot", 30, NAMES)
+
+
 todo = [a for a in sys.argv[1:] if not a.startswith("--")]
 check()
 if "--no-render" not in sys.argv:
     OUT.mkdir(exist_ok=True)
-    for job in (sheets, wide, orbit, idle, walk, dodge):
-        if not todo or job.__name__ in todo:
+    for job in (sheets, wide, orbit, idle, walk, dodge, shoot_clip):
+        if not todo or job.__name__.split("_")[0] in todo:
             job()

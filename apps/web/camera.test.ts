@@ -844,3 +844,21 @@ test("free view eye stays under the roof near the landing (issue #95)", () => {
   });
   expect(meadow.eye.y).toBeGreaterThan(4.5);
 });
+
+test("free orbit keeps a split party inside the frame even under the roof", () => {
+  const players = [
+    { x: 7.4, z: -6, y: 1.5 },
+    { x: 7.4, z: -43, y: -2.28 },
+  ];
+  for (const yaw of [4.2, 0, 1.4, 3, 5.6]) {
+    for (const aspect of [16 / 9, 390 / 844]) {
+      expectFramed(players, { mode: "free", aspect, yaw, pitch: 1.2, distance: 9 });
+    }
+  }
+});
+
+test("high view is below the arch by the middle of the descent", () => {
+  const players = [6.8, 8].map(x => ({ x, y: -0.35, z: -34.2 }));
+  const { eye, target } = expectFramed(players, { mode: "high" });
+  expect(eyePitch(eye, target)).toBeCloseTo(28 * DEG, 6);
+});

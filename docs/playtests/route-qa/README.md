@@ -7,24 +7,16 @@ Camera on the blue stairs and route test gaps, against main
 
 ## Camera change
 
-Enclosed-descent blend in `solveCamera`: when both players are
-far north (z < −20), in the stairs x-range (4 < x < 11), and
-below the meadow reference (mean foot elevation < 0.5 m,
-falling to −2.28 m at the landing), an enclosure factor
-(smoothstep of mean elevation) blends the high view toward
-the low view: pitch 55° → 28°, base distance 14 → 9 m, target
-looking 2.5 m ahead down the stairs. Framing still wins — the
-look-ahead target is framed around, so full bodies stay inside
-the 0.88 margin (unit-tested, and heads asserted on every
-route stop). In free view the same enclosure caps eye height
-at mean foot elevation + 4.5 m by flattening the eye, so the
-eye stays out of the tunnel roof near the landing.
+The high camera lowers from 55° to 28° over the first 1.6 m of descent,
+shortens its base distance from 14 to 9 m and looks up to 2.5 m ahead.
+The final high view shows the lit steps through the arch halfway down.
+Low view keeps its original target. In free view the eye gradually comes
+under a ceiling 4.5 m above mean foot height. Each pitch candidate gets
+its own framing calculation so a split party stays inside the 0.88 margin.
+The blend also fades at the sides of the stair corridor.
 
-Before/after captures in `captures/` (threshold, mid-stairs,
-landing, high view). Before: mid-stairs the roof covers the
-lower half of the picture and the way down is a dithered
-window. After: stairs ahead are visible, heroes lower in
-frame, roof window larger.
+![Midway before](captures/before-high-stairs.png)
+![Midway after](captures/after-high-stairs.png)
 
 ## Split party (measure and propose, not built)
 

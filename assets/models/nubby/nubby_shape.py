@@ -5,7 +5,7 @@ The lights of the game do the shading. nubby.js gives the parts round normals, s
 import math
 
 BASE = {"pink": "ff5a9a", "rose": "e0337c", "belly": "ffc2d6", "horn": "f7dc9a", "glove": "ffcc38", "cuff": "fff6dc", "shoe": "5a2a6e", "ink": "2a1238", "white": "ffffff", "eye": "ffffff",
-        "tongue": "ff8a8a", "blush": "ff86ae", "gold": "ffd030", "rim": "de8212", "mark": "784418", "sack": "a8683a", "rope": "ffe2a0", "wing": "8c3aa8", "pure": "ffffff"}
+        "tongue": "ff8a8a", "blush": "ff86ae", "gold": "ffcc46", "rim": "e69a2e", "shine": "ffee7c", "mark": "784418", "sack": "a8683a", "rope": "ffe2a0", "wing": "8c3aa8", "pure": "ffffff"}
 
 
 def tone(hex_, k):
@@ -81,12 +81,13 @@ def head(horns=True, ears=True):
 EYES = {  # his left eye. The right one is the mirror picture, so that both look a little inward
     "Open": [" www ", "wwwww", "wwkkw", "wwkkw", "wwkkw", " www "],
     "Happy": ["     ", "  k  ", " kkk ", "kk kk", "k   k", "     "],
-    "Scared": ["wwwww", "wwwww", "wwkww", "wwkww", "wwwww", " www "],
+    "Scared": ["    kk", "  kkk ", "kkwwww", "wwwwww", "wwwkww", "wwwkww", " wwww "],  # worried brows, high in the middle
     "Fierce": ["kk   ", "wkkk ", "wwwkk", "wwkkw", "wwkkw", " www "],
 }
 MOUTHS = {
     "Grin": ["k     k", "kkkkkkk", " kwttk ", "  kkk  "],
     "Oh": ["  kkk  ", "  ktk  ", "  kkk  "],
+    "Wobble": ["  kkkkk  ", " kwkwkwk ", "kwkwkwkwk", " kk   kk "],  # his teeth chatter
     "Grit": [" kkkkk ", " wkwkw ", " kkkkk "],
 }
 INKS = {"w": "white", "k": "ink", "t": "tongue", "T": "tongue", "v": "white"}
@@ -123,7 +124,7 @@ def star(points=4, long=8):
 
 
 def coin(r=4.4, thick=1):
-    """The coin of the HUD: a dark gold edge, a light face and a brown pickaxe."""
+    """The coin of the HUD: a darker edge, a light face and a brown pickaxe. gold, rim and shine are the colours of the ore as the player sees it."""
     out = {}
     mark = {(0, k) for k in (-2, -1, 0, 1)} | {(-1, 2), (0, 2), (1, 2), (-2, 1), (2, 1)}
     for x in range(-6, 7):
@@ -131,7 +132,7 @@ def coin(r=4.4, thick=1):
             d = math.hypot(x, z)
             if d <= r:
                 for y in range(thick + 1):
-                    out[(x, y, z)] = "rim" if d > r - 1.15 else "mark" if (x, z) in mark and r > 4 else "gold"
+                    out[(x, y, z)] = "rim" if d > r - 1.15 else "mark" if (x, z) in mark and r > 4 else "shine" if z - x > 3 else "gold"
     return out
 
 

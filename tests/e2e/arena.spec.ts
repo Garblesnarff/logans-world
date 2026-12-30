@@ -1,15 +1,10 @@
 /**
  * Windfall Meadow arena end-to-end tests (issue #21).
  *
- * Run with Playwright, which is deliberately NOT in the tracked
- * manifests yet (Codex owns package changes). Temporary install:
+ * Run with Playwright, a root devDependency:
  *
- *   mkdir -p /tmp/arena-e2e && cd /tmp/arena-e2e
- *   npm init -y && npm install @playwright/test
- *   cd <repo> && bun install --frozen-lockfile && bun run build
- *   NODE_PATH=/tmp/arena-e2e/node_modules \
- *     /tmp/arena-e2e/node_modules/.bin/playwright test \
- *     tests/e2e/arena.spec.ts --workers=1
+ *   bun install --frozen-lockfile && bun run build
+ *   bun run test:e2e tests/e2e/arena.spec.ts
  *
  * The spec serves apps/web/dist itself on an ephemeral port, or uses
  * ARENA_URL when set (e.g. a Vite dev server). Set CHROME_PATH to use
@@ -22,11 +17,9 @@
  * time, so the tests mean the same thing at 60 fps on a GPU and at
  * software-rendering frame rates.
  *
- * NOTE: `bun test` discovers *.spec.ts files, and Playwright is not
- * a tracked dependency, so this file must stay inert under Bun. The
- * suite registers only when the Bun runtime is absent. If Codex adds
- * Playwright to the manifests, keep this guard or exclude tests/e2e
- * from `bun test`.
+ * NOTE: bunfig.toml excludes tests/e2e from `bun test`. As a second
+ * guard this file stays inert under Bun: the suite registers only
+ * when the Bun runtime is absent.
  */
 import { createServer, type Server } from "node:http";
 import { readFile } from "node:fs/promises";
@@ -776,7 +769,8 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     // x 3.4, z 0). Direct east at z 0 is blocked by pillar collision.
     await driveTo(page, 1, 1, -1.4, 0.45);
     let f = await driveTo(page, 1, 3.4, -1.4, 0.45);
-    expect(f.players[1].x).toBeGreaterThan(3);
+    // Same tolerance as the drive above: 3.4 - 0.45.
+    expect(f.players[1].x).toBeGreaterThanOrEqual(2.95);
     for (const mode of ["low", "high"] as const) {
       f = await pressCycleView(page);
       expect(f.mode).toBe(mode);

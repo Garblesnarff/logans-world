@@ -10,11 +10,13 @@
     "validate:content": "bun packages/content/src/index.ts",
     "build": "bun run validate:content && bun run --cwd apps/web vite build",
     "test": "bun test",
+    "test:e2e": "playwright test",
     "typecheck": "tsc --noEmit",
     "check": "bun run typecheck && bun run test && bun run build",
     "dev": "bun run --cwd apps/web vite --host 127.0.0.1"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "typescript": "^7.1.2"
   }
 }

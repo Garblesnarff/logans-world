@@ -1,6 +1,7 @@
 import player from "../data/movement.json";
 import sweep from "../data/trainer-sweep.json";
 import miningData from "../data/mining.json";
+import slimeData from "../data/slime.json";
 import fight from "../data/tree-fight.json";
 
 function readNumbers<K extends string>(
@@ -174,7 +175,80 @@ export function readTreeFight(input: unknown) {
   return Object.freeze(f);
 }
 
+export function readSlime(input: unknown) {
+  const s = readNumbers("slime", input, [
+    "version",
+    "spawnXMetres",
+    "spawnZMetres",
+    "wakeRadiusMetres",
+    "wakeTicks",
+    "bodyRadiusMetres",
+    "bodyHeightMetres",
+    "redArcDegrees",
+    "turnRateDegPerTick",
+    "hopDistanceMetres",
+    "hopHeightMetres",
+    "hopWindupTicks",
+    "hopAirTicks",
+    "hopLandTicks",
+    "hopCooldownTicks",
+    "safeHitTicks",
+    "redHitCueTicks",
+    "dropGold",
+  ]);
+  if (
+    Math.abs(s.spawnXMetres) > MAX_REWARD_COORD_METRES ||
+    Math.abs(s.spawnZMetres) > MAX_REWARD_COORD_METRES
+  ) {
+    throw new Error("Slime spawn position exceeds arena bounds");
+  }
+  if (s.wakeRadiusMetres <= 0 || s.wakeRadiusMetres > MAX_REWARD_RADIUS_METRES) {
+    throw new Error("wakeRadiusMetres must be positive and bounded");
+  }
+  if (s.bodyRadiusMetres <= 0 || s.bodyRadiusMetres > 10) {
+    throw new Error("bodyRadiusMetres must be in (0, 10]");
+  }
+  if (s.bodyHeightMetres <= 0 || s.bodyHeightMetres > 10) {
+    throw new Error("bodyHeightMetres must be in (0, 10]");
+  }
+  if (s.redArcDegrees <= 0 || s.redArcDegrees > 360) {
+    throw new Error("redArcDegrees must be in (0, 360]");
+  }
+  if (s.turnRateDegPerTick <= 0 || s.turnRateDegPerTick > 180) {
+    throw new Error("turnRateDegPerTick must be in (0, 180]");
+  }
+  if (s.hopDistanceMetres < 0 || s.hopDistanceMetres > 20) {
+    throw new Error("hopDistanceMetres must be in [0, 20]");
+  }
+  if (s.hopHeightMetres < 0 || s.hopHeightMetres > 10) {
+    throw new Error("hopHeightMetres must be in [0, 10]");
+  }
+  for (const key of [
+    "wakeTicks",
+    "hopWindupTicks",
+    "hopAirTicks",
+    "hopLandTicks",
+    "safeHitTicks",
+    "redHitCueTicks",
+  ] as const) {
+    integer(s[key], key);
+  }
+  integer(s.hopCooldownTicks, "hopCooldownTicks", 0);
+  integer(s.dropGold, "dropGold", 0);
+  if (
+    s.wakeTicks > MAX_ACTION_TICKS ||
+    s.hopWindupTicks + s.hopAirTicks + s.hopLandTicks > MAX_ACTION_TICKS ||
+    s.hopCooldownTicks > MAX_ACTION_TICKS ||
+    s.safeHitTicks > MAX_ACTION_TICKS ||
+    s.redHitCueTicks > MAX_ACTION_TICKS
+  ) {
+    throw new Error("Slime phase duration exceeds one minute");
+  }
+  return Object.freeze(s);
+}
+
 export const movement = readMovement(player);
 export const trainerSweep = readSweep(sweep);
 export const mining = readMining(miningData);
 export const treeFight = readTreeFight(fight);
+export const slime = readSlime(slimeData);

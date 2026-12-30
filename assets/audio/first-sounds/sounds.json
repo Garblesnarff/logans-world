@@ -1,0 +1,264 @@
+{
+ "version": 1,
+ "ticksPerSecond": 60,
+ "acts": {
+  "defeat": {
+   "ticks": 340,
+   "cues": [
+    [0, "tree-bonk"],
+    [46, "tree-ahh"],
+    [97, "tree-choo"],
+    [145, "reward-land"],
+    [168, "tree-gasp"],
+    [200, "tree-flag"],
+    [222, "tree-chuckle"]
+   ]
+  },
+  "pickup": {
+   "ticks": 48,
+   "cues": [
+    [0, "reward-take"]
+   ]
+  },
+  "leave": {
+   "ticks": 176,
+   "cues": [
+    [26, "tree-bye"],
+    [88, "tree-drill"],
+    [172, "tree-flower"]
+   ]
+  },
+  "return": {
+   "ticks": 138,
+   "cues": [
+    [0, "tree-flower"],
+    [24, "tree-burst"],
+    [84, "tree-land"],
+    [98, "tree-tada"]
+   ]
+  },
+  "Hidden": {
+   "ticks": 240,
+   "loop": true,
+   "cues": [
+    [144, "slime-peek"],
+    [206, "slime-shut"]
+   ]
+  },
+  "Wake": {
+   "ticks": 54,
+   "cues": [
+    [0, "slime-rattle"],
+    [12, "slime-out"],
+    [34, "slime-land"],
+    [42, "slime-crumble"]
+   ]
+  },
+  "Hop": {
+   "ticks": 42,
+   "cues": [
+    [13, "slime-hop"],
+    [30, "slime-land"]
+   ]
+  },
+  "Turn": {
+   "ticks": 24,
+   "cues": [
+    [5, "slime-turn"]
+   ]
+  },
+  "SafeHit": {
+   "ticks": 28,
+   "cues": [
+    [0, "slime-bounce"],
+    [8, "slime-laugh"]
+   ]
+  },
+  "RedHit": {
+   "ticks": 90,
+   "cues": [
+    [0, "slime-eep"],
+    [0, "slime-swell"],
+    [30, "slime-pop"],
+    [38, "slime-win"],
+    [42, "slime-drops"]
+   ]
+  }
+ },
+ "sounds": {
+  "tree-bonk": {
+   "seconds": 0.8,
+   "attack": 0.0001,
+   "level": -13,
+   "group": "effect"
+  },
+  "tree-ahh": {
+   "seconds": 0.85,
+   "attack": 0.002,
+   "level": -19,
+   "group": "voice"
+  },
+  "tree-choo": {
+   "seconds": 2.07,
+   "attack": 0.0021,
+   "level": -10,
+   "group": "voice"
+  },
+  "tree-gasp": {
+   "seconds": 0.678,
+   "attack": 0.0013,
+   "level": -14,
+   "group": "voice"
+  },
+  "tree-flag": {
+   "seconds": 0.61,
+   "attack": 0.0017,
+   "level": -18,
+   "group": "effect"
+  },
+  "tree-chuckle": {
+   "seconds": 1.36,
+   "attack": 0.0015,
+   "level": -17,
+   "group": "voice"
+  },
+  "tree-bye": {
+   "seconds": 1.054,
+   "attack": 0.0023,
+   "level": -15,
+   "group": "voice"
+  },
+  "tree-drill": {
+   "seconds": 1.086,
+   "attack": 0.0021,
+   "level": -16,
+   "group": "effect"
+  },
+  "tree-flower": {
+   "seconds": 0.478,
+   "attack": 0.0013,
+   "level": -16,
+   "group": "effect"
+  },
+  "tree-burst": {
+   "seconds": 1.131,
+   "attack": 0.0009,
+   "level": -11,
+   "group": "effect"
+  },
+  "tree-land": {
+   "seconds": 1.319,
+   "attack": 0.0009,
+   "level": -11,
+   "group": "effect"
+  },
+  "tree-tada": {
+   "seconds": 1.75,
+   "attack": 0.0034,
+   "level": -15,
+   "group": "music"
+  },
+  "reward-land": {
+   "seconds": 2.15,
+   "attack": 0.0001,
+   "level": -13,
+   "group": "music"
+  },
+  "reward-take": {
+   "seconds": 2.65,
+   "attack": 0.0003,
+   "level": -11,
+   "group": "music"
+  },
+  "slime-peek": {
+   "seconds": 0.95,
+   "attack": 0.0058,
+   "level": -22,
+   "group": "effect"
+  },
+  "slime-shut": {
+   "seconds": 0.403,
+   "attack": 0.0035,
+   "level": -19,
+   "group": "effect"
+  },
+  "slime-rattle": {
+   "seconds": 0.221,
+   "attack": 0.001,
+   "level": -15,
+   "group": "effect"
+  },
+  "slime-out": {
+   "seconds": 0.435,
+   "attack": 0.0018,
+   "level": -13,
+   "group": "effect"
+  },
+  "slime-hop": {
+   "seconds": 0.466,
+   "attack": 0.0025,
+   "level": -16,
+   "group": "effect"
+  },
+  "slime-land": {
+   "seconds": 0.475,
+   "attack": 0.0003,
+   "level": -17,
+   "group": "effect"
+  },
+  "slime-crumble": {
+   "seconds": 0.766,
+   "attack": 0.0014,
+   "level": -15,
+   "group": "effect"
+  },
+  "slime-turn": {
+   "seconds": 0.297,
+   "attack": 0.0019,
+   "level": -21,
+   "group": "effect"
+  },
+  "slime-bounce": {
+   "seconds": 0.567,
+   "attack": 0.0017,
+   "level": -14,
+   "group": "effect"
+  },
+  "slime-laugh": {
+   "seconds": 1.171,
+   "attack": 0.002,
+   "level": -16,
+   "group": "voice"
+  },
+  "slime-eep": {
+   "seconds": 0.276,
+   "attack": 0.0014,
+   "level": -14,
+   "group": "voice"
+  },
+  "slime-swell": {
+   "seconds": 0.5,
+   "attack": 0.001,
+   "level": -15,
+   "group": "effect"
+  },
+  "slime-pop": {
+   "seconds": 0.687,
+   "attack": 0.0004,
+   "level": -10,
+   "group": "effect"
+  },
+  "slime-drops": {
+   "seconds": 0.732,
+   "attack": 0.0002,
+   "level": -20,
+   "group": "effect"
+  },
+  "slime-win": {
+   "seconds": 1.45,
+   "attack": 0.0001,
+   "level": -15,
+   "group": "music"
+  }
+ }
+}

@@ -1,0 +1,98 @@
+{
+ "maker": "ElevenLabs sound effects",
+ "model": "eleven_text_to_sound_v3",
+ "takes": {
+  "tree-inhale": {
+   "generation": "8kRwM41h6XPUZzSCvRub",
+   "prompt": "Deep friendly wooden giant about to sneeze, three rising funny inhales, \"ah... aah... AAAH...\", no sneeze at the end, short, dry, no music"
+  },
+  "tree-sneeze": {
+   "generation": "KyX4eLU8CnufLHrG9DJB",
+   "prompt": "One explosive funny sneeze by a friendly giant, \"CHOO!\", starts at once, with a big burst of rustling dry leaves flying away, no music"
+  },
+  "tree-bonk": {
+   "generation": "EPqqdbjXf8GZMLHznWpu",
+   "prompt": "Cartoon bonk on hollow wood, then a dizzy wobbling warble that falls in pitch, comic, short, dry, no music"
+  },
+  "tree-leaves": {
+   "generation": "kDGuPjWawt7TFNE3sWHL",
+   "prompt": "Many dry leaves flutter down and settle on grass, soft, short, no music"
+  },
+  "tree-gasp": {
+   "generation": "7d6JhcV2wOlK3MJsbHMk",
+   "prompt": "Deep friendly giant gasps in comic surprise, \"Ooh?!\", one short voice sound, dry, no music"
+  },
+  "tree-chuckle": {
+   "generation": "Nr3hA3Ekr5efPrInCRcO",
+   "prompt": "A kind big man chuckles softly and shyly, \"heh heh heh\", warm human laughter, close, dry, no music"
+  },
+  "tree-bye": {
+   "generation": "kVX934K4hfHHEJxqYNOl",
+   "prompt": "A kind man with a deep voice says \"Bye-bye!\", slow, warm and friendly, cartoon tree character, close, dry"
+  },
+  "tree-burst": {
+   "generation": "TKeTWqLkd9HzkIEToxZN",
+   "prompt": "Big wooden tree bursts up out of the ground, earth and small stones fly, upward whoosh, joyful, short, no music"
+  },
+  "tree-drill": {
+   "generation": "7KOhiphSDBXgu9OjDwmw",
+   "prompt": "Comic wooden drill spins down into soil, creaking wood and crumbling dirt, gets faster, ends with an earthy plop, short, no music"
+  },
+  "tree-flower": {
+   "generation": "Xc4iSpRHJ2SjSDaSIGgp",
+   "prompt": "Tiny plant pops out of soil, cork pop with a small springy boing, very short, dry"
+  },
+  "tree-land": {
+   "generation": "tcrYUViUgYwxSsmjDnJH",
+   "prompt": "Heavy wooden thud on grass followed by a shake of leaves, short, dry"
+  },
+  "reward-clang": {
+   "generation": "ukTlRqSt2mTVfxZGWQH9",
+   "prompt": "Heavy golden metal tool lands on stone, bright ringing magical clang with shimmer, short"
+  },
+  "slime-stone": {
+   "generation": "LXu6HhVJliJboZf8o1XY",
+   "prompt": "Heavy stone slab lifts a little with a gritty scrape, then drops shut with a soft thud, short, dry"
+  },
+  "slime-out": {
+   "generation": "mes2YznQKsEWnJ2TTlZz",
+   "prompt": "Stone lid rattles twice, then a jelly creature pops out, wet pop and springy boing, comic, short, no music"
+  },
+  "slime-crumble": {
+   "generation": "lMN4k4MvVDytcQJhFbhN",
+   "prompt": "Stone slab breaks into small pieces on a stone floor, light crumble, short, dry"
+  },
+  "slime-hop": {
+   "generation": "4bq34prFSfccRRcegIBw",
+   "prompt": "Jelly creature jumps, springy wet boing going up, very short, dry"
+  },
+  "slime-splat": {
+   "generation": "oHd2fMP3NZLjBfoHd1Xk",
+   "prompt": "Jelly blob lands on stone, soft wet squelch splat, very short, dry"
+  },
+  "slime-turn": {
+   "generation": "IDg7ll6LuG27Km61FSK9",
+   "prompt": "Rubbery wet squeak of a jelly creature twisting round, very short, dry"
+  },
+  "slime-bounce": {
+   "generation": "VB0qYBOa5qFTUmpF9o4l",
+   "prompt": "Small ball bounces off thick jelly, rubbery boing with a wobble, comic, very short, dry"
+  },
+  "slime-laugh": {
+   "generation": "XLdQRmZcgCRPS9wk3Igy",
+   "prompt": "Small cute slime creature giggles, bubbly gurgling high laugh, cheeky, short, dry, no music"
+  },
+  "slime-eep": {
+   "generation": "XnxEafjlkzsn3WUkUVWS",
+   "prompt": "Cute small slime creature yelps in surprise, \"eep!\", with a punchy hit, very short, dry"
+  },
+  "slime-swell": {
+   "generation": "NxnPiLC50scGd1vYQFdR",
+   "prompt": "Balloon inflates fast, rubber stretch squeak rising in pitch, half a second, dry"
+  },
+  "slime-pop": {
+   "generation": "DTllxHMVrmLPYkfpK43y",
+   "prompt": "Big cartoon balloon pop with a wet splat and a party popper with confetti, cheerful, short, no music"
+  }
+ }
+}

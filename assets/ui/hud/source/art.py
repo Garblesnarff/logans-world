@@ -7,7 +7,8 @@ from PIL import Image, ImageDraw
 HERE = Path(__file__).parent
 INK, WHITE, CREAM = (24, 18, 44), (255, 255, 255), (255, 246, 220)
 HERO = {1: (255, 90, 40), 2: (176, 108, 255)}  # the colours of the rings under the heroes
-RED, DARKRED, GOLD, AMBER, BROWN = (255, 62, 84), (176, 22, 66), (255, 208, 48), (222, 130, 18), (120, 68, 24)
+RED, DARKRED, BROWN = (255, 62, 84), (176, 22, 66), (120, 68, 24)
+GOLD, AMBER, SHINE = (255, 204, 70), (230, 154, 46), (255, 238, 124)  # the one gold: base, edge and shine of the ore as the player sees it in the first room
 GREEN, DEEP = (104, 206, 72), (34, 122, 66)
 
 
@@ -105,12 +106,13 @@ def grey(im, share=1.0, dark=1.0):
     return Image.fromarray(a.round().clip(0, 255).astype("u1"))
 
 
+HOLLOW = (22, 14, 40)  # a hole in the shape of a heart
 HEART = [" oOo oOo ", "oRRRoRRRo", "oRwRRRRRo", "oRRRRRRRo", " oRRRRRo ", "  oRRRo  ", "   oRo   ", "    o    "]
 
 
 def heart(full=True):
     rows = ["  RRR   RRR  ", " RRRRR RRRRR ", "RRwwRRRRRRRRR", "RRwRRRRRRRRRR", "RRRRRRRRRRRRD", "RRRRRRRRRRRRD", " RRRRRRRRRRD ", "  RRRRRRRRD  ", "   RRRRRRD   ", "    RRRRD    ", "     RRD     ", "      D      "]
-    return chars(rows, {"R": RED, "D": DARKRED, "w": WHITE} if full else {"R": (70, 62, 96), "D": (52, 44, 76), "w": (104, 96, 134)})
+    return chars(rows, {"R": RED, "D": DARKRED, "w": WHITE} if full else {"R": HOLLOW, "D": HOLLOW, "w": HOLLOW})
 
 
 def leaf(full=True):
@@ -127,7 +129,7 @@ def leaf(full=True):
 
 def coin(size=22):
     r = size - 1
-    im = poly(size, size, (AMBER, "ellipse", (0, 0, r, r)), (GOLD, "ellipse", (0, 0, r - 1, r - 2)), (AMBER, "ellipse", (3, 3, r - 4, r - 4)), ((255, 226, 96), "ellipse", (4, 4, r - 4, r - 4)))
+    im = poly(size, size, (AMBER, "ellipse", (0, 0, r, r)), (GOLD, "ellipse", (0, 0, r - 1, r - 2)), (AMBER, "ellipse", (3, 3, r - 4, r - 4)), (SHINE, "ellipse", (4, 4, r - 4, r - 4)), (GOLD, "ellipse", (6, 6, r - 4, r - 4)))
     m = size // 2 - 1  # a small pickaxe as the picture on the coin
     d = ImageDraw.Draw(im)
     d.line([(m, m - 3), (m, m + 5)], fill=(*BROWN, 255), width=2)

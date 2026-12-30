@@ -8,7 +8,7 @@ export interface NubbyFacts {
   version: number; ticksPerSecond: number; units: string;
   bounds: { min: number[]; max: number[]; height: number; radius: number; note: string };
   /** Drawing only. point: from his feet, with his face along -Z. */
-  punch: { reach: number; point: number[]; hit: number; recovered: number; note: string };
+  punch: { reach: number; point: number[]; hit: number; recovered: number; mesh: { atHit: number; farthest: number; tick: number }; note: string };
   clips: Record<Clip, { ticks: number; loop: boolean; next: string | null; reduced: string }>;
   stride: { Walk: number; Run: number; note: string };
   cues: {

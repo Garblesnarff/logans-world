@@ -11,7 +11,7 @@ Issue #106, from Logan's idea. Nubby is a friend. He is 0.96 m high, a little mo
 3. **He carries his coin on the end of his tail.** To drop it he spins, and the coin flies off. A new coin grows at once.
 4. **He lives in the gold ore of the first room.** The players meet him when they mine the ore for the first time: he falls out with the gold.
 5. **He follows the party, not one hero.** He stays near the middle of the two heroes, so that no child loses him to the other one.
-6. **He sits down while the heroes mine**, and he hides his mouth behind his gloves when he is scared. He never gets hurt.
+6. **He sits down while the heroes mine**, and he ducks and holds his head when he is scared. He never gets hurt.
 
 Logan only said the name, the coins and the punches. All the rest is a proposal.
 
@@ -51,11 +51,18 @@ Reduced motion has the same ticks and the same cues, with small movements: no sp
 
 ![Reduced motion](captures/reduced-motion.webp)
 
+## After the review (#114)
+
+![Before and after](captures/review-114.webp)
+
+- The coin of the tail is gone on tick 24, the tick on which the thrown coin appears.
+- "Scared": he ducks, holds his head, and his teeth chatter.
+
 ## The coin
 
 ![The coin](captures/coin.webp)
 
-It has the gold, the dark edge and the brown pickaxe of the gold picture in the HUD kit (issue #105). It gives its own light, so it is gold in the dark room too. It touches the floor 30 ticks after its cue and lies still after 62. There is a pool of 24 coins. When it is full, the oldest coin makes room.
+It has the three gold tones and the brown pickaxe of the gold picture in the HUD kit (issue #105): base `#ffcc46`, edge `#e69a2e`, shine `#ffee7c`. They are the tones of the ore on the screen. It gives its own light, so it is gold in the dark room too. It touches the floor 30 ticks after its cue and lies still after 62. There is a pool of 24 coins. When it is full, the oldest coin makes room.
 
 ## Use
 
@@ -76,7 +83,7 @@ nubby.view(camera); nubby.sample(tick);                 // each frame
 
 - The kit has no clock, no random number and no game state. The same calls and the same tick give the same picture.
 - **The drawing decides nothing.** The game decides if a punch hits, what it does, who gets a coin and how much gold it is.
-- `nubby.json` has the bounds, the punch reach (1.06 m from the middle, 0.54 m high), the cues and the coin numbers. The collision radius of 0.34 m is a proposal.
+- `nubby.json` has the bounds, the punch reach (1.06 m from his middle to the middle of the glove front, 0.54 m high; the outermost corner of the round glove is at 1.11 m), the cues and the coin numbers. The collision radius of 0.34 m is a proposal.
 
 ## Cost
 
@@ -84,10 +91,10 @@ nubby.view(camera); nubby.sample(tick);                 // each frame
 |---|---|---|
 | Idle | 13 | 2,122 |
 | Punch with stars | 14 | 2,616 |
-| Drop with one coin | 14 | 2,368 |
-| Idle and 24 coins | 14 | 7,474 |
+| Drop with one coin | 14 | 2,376 |
+| Idle and 24 coins | 14 | 7,666 |
 
-`nubby.glb` is 421 KB and `coin.glb` is 21 KB.
+`nubby.glb` is 447 KB and `coin.glb` is 22 KB.
 
 ## Make and check
 
@@ -102,7 +109,6 @@ node preview/capture.mjs RAW && python preview/captures.py RAW
 ## Not tested
 
 - Logan has not seen Nubby. Only Logan can say "that is Nubby".
-- "Scared" is the weakest clip: in a still picture two reviewers did not see fear at once. The shaking shows only in motion.
 - No real phone or tablet, and no sound.
 - He is not in the game: following, punching and gold are not wired.
 - In the high camera his face is small. The colours and the gloves carry him there, not the smile.

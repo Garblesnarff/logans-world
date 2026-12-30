@@ -26,7 +26,12 @@
   ],
   "hit": 16,
   "recovered": 38,
-  "note": "the front of the fist on the tick of the hit. Drawing only: the game decides what a punch does"
+  "mesh": {
+   "atHit": 1.1142,
+   "farthest": 1.1142,
+   "tick": 16
+  },
+  "note": "point and reach: the middle of the front of the glove on the tick of the hit. Use them. mesh: the outermost corner of the glove, which is round and tilted, so it goes a little farther. Drawing only: the game decides what a punch does"
  },
  "clips": {
   "Idle": {

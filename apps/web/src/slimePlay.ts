@@ -28,15 +28,15 @@ type Point = { x: number; z: number };
  * and the wake follow.
  */
 export const HIDEOUT = {
-  /** The corner of the lower meadow that is farthest from the road, the tree and the stones. */
-  position: { x: -6.8, z: 3.1 },
+  /** In the grass on the left, away from the road, the tree and the stones. */
+  position: { x: -6.2, z: 3.1 },
   /** The way it peeks out: to the locked cameras. */
   yaw: Math.PI,
   /**
    * Where the body may be. The meadow is walkable to x -8.7 and z 5.7. The rest
    * is room for a hero, so the slime never presses one against the edge.
    */
-  bounds: { minX: -8.4, maxX: -4.4, minZ: 1.2, maxZ: 5.4 },
+  bounds: { minX: -7.9, maxX: -4.4, minZ: 1.2, maxZ: 5.4 },
   /** Metres. The balance record of the slime owns it. */
   wakeRadius: slime.wakeRadiusMetres,
   /** A hero who is farther from the slime than this is not there to help. Metres. */

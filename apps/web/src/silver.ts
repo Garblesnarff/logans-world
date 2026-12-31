@@ -11,7 +11,7 @@ const CSS = `
 .lw-silver{position:absolute;top:var(--top);left:50%;translate:-50% 0;display:flex;align-items:center;gap:calc(var(--s)*2)}
 .lw-silver.beside{translate:calc(var(--s)*54) 0}
 .lw-tall .lw-silver.beside{top:calc(var(--top) + var(--s)*36);translate:-50% 0}
-.lw-silver .coin,.lw-gain .coin{filter:grayscale(1) brightness(1.25) contrast(1.1)}
+.lw-silver i,.lw-gain .coin,.lw-gain .coin~i{filter:grayscale(1) brightness(1.08)}
 .lw-gain .coin{margin-right:calc(var(--s)*2)}`;
 
 /** One picture of the atlas. It follows the size of the kit by itself. */

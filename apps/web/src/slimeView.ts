@@ -72,8 +72,8 @@ export function slimeView(
   // Only with ?debug and F3: where the rules see the red side.
   const arc = new T.Mesh(
     new T.RingGeometry(
-      0.75,
-      1.15,
+      0.95,
+      1.5,
       40,
       1,
       // The ring lies on the floor. Its angle grows from +X to -Z, and the back of yaw 0 is +Z.

@@ -266,8 +266,6 @@ export interface JourneyPortalSpec {
 
 export interface JourneyResetOnHome {
   readonly runBosses: boolean;
-  readonly portalHold: boolean;
-  readonly homeHold: boolean;
 }
 
 export interface JourneyKeepAcrossRuns {
@@ -288,6 +286,7 @@ export interface JourneyConfig {
   readonly raidBossId: string;
   readonly secretDoorPlace: string;
   readonly leaderRule: JourneyLeaderRule;
+  readonly soloPortalAllowed: boolean;
   readonly portalHoldTicks: number;
   readonly homeHoldTicks: number;
   readonly homeTrigger: JourneyHomeTrigger;
@@ -309,6 +308,7 @@ const JOURNEY_FIELDS = [
   "raidBossId",
   "secretDoorPlace",
   "leaderRule",
+  "soloPortalAllowed",
   "portalHoldTicks",
   "homeHoldTicks",
   "homeTrigger",
@@ -371,6 +371,8 @@ export function readJourney(input: unknown): JourneyConfig {
     throw new Error("journey.leaderRule must be pickaxe_holder, take_turns, or lower_slot");
   }
 
+  const soloPortalAllowed = booleanField(record, "soloPortalAllowed", "journey");
+
   const homeTrigger = record.homeTrigger;
   if (
     homeTrigger !== "both_on_arrival_pad" &&
@@ -425,6 +427,7 @@ export function readJourney(input: unknown): JourneyConfig {
   }
   const placeIds = new Set<string>();
   const rawPlaces: { id: string; links: string[] }[] = [];
+  const linksByPlace = new Map<string, Set<string>>();
   for (let i = 0; i < record.places.length; i++) {
     const p = record.places[i];
     if (!p || typeof p !== "object" || Array.isArray(p)) {
@@ -444,6 +447,7 @@ export function readJourney(input: unknown): JourneyConfig {
     const links = pr.links.map((l, j) => nonEmptyString(l, `journey.places[${i}].links[${j}]`));
     placeIds.add(id);
     rawPlaces.push({ id, links });
+    linksByPlace.set(id, new Set(links));
   }
   for (const p of rawPlaces) {
     for (const target of p.links) {
@@ -463,6 +467,33 @@ export function readJourney(input: unknown): JourneyConfig {
       throw new Error(`journey.${label} references unknown place ${placeId}`);
     }
   }
+
+  // Every place must have a way home along walking links.
+  const reverseLinks = new Map<string, string[]>();
+  for (const p of rawPlaces) {
+    for (const target of p.links) {
+      const list = reverseLinks.get(target) ?? [];
+      list.push(p.id);
+      reverseLinks.set(target, list);
+    }
+  }
+  const canReachHome = new Set<string>([homePlace]);
+  const queue: string[] = [homePlace];
+  while (queue.length > 0) {
+    const curr = queue.shift()!;
+    for (const prev of reverseLinks.get(curr) ?? []) {
+      if (!canReachHome.has(prev)) {
+        canReachHome.add(prev);
+        queue.push(prev);
+      }
+    }
+  }
+  for (const p of rawPlaces) {
+    if (!canReachHome.has(p.id)) {
+      throw new Error(`Place ${p.id} has no way home to ${homePlace}`);
+    }
+  }
+
   const places: readonly JourneyPlaceSpec[] = Object.freeze(
     rawPlaces.map((p) => Object.freeze({ id: p.id, links: Object.freeze([...p.links]) })),
   );
@@ -471,7 +502,9 @@ export function readJourney(input: unknown): JourneyConfig {
     throw new Error("journey.portals must be a non-empty array");
   }
   const portalIds = new Set<string>();
+  const portalDestinations = new Set<string>();
   const portals: JourneyPortalSpec[] = [];
+  let hasRaidPortal = false;
   for (let i = 0; i < record.portals.length; i++) {
     const raw = record.portals[i];
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
@@ -494,12 +527,26 @@ export function readJourney(input: unknown): JourneyConfig {
     if (!placeIds.has(fromPlace) || !placeIds.has(toPlace)) {
       throw new Error(`journey.portals[${i}] references unknown place`);
     }
+    if (linksByPlace.get(fromPlace)?.has(toPlace)) {
+      throw new Error(`Walking link ${fromPlace} -> ${toPlace} duplicates portal ${id}`);
+    }
+    if (portalDestinations.has(toPlace)) {
+      throw new Error(`Duplicate portal destination: ${toPlace}`);
+    }
     const req = pr.requires;
     if (req !== "always" && req !== "all_solo_bosses" && req !== "raid_beaten") {
       throw new Error(`journey.portals[${i}].requires is invalid`);
     }
+    if (req === "all_solo_bosses") {
+      hasRaidPortal = true;
+    }
     portalIds.add(id);
+    portalDestinations.add(toPlace);
     portals.push(Object.freeze({ id, fromPlace, toPlace, requires: req }));
+  }
+
+  if (soloBossIds.length > 1 && !hasRaidPortal) {
+    throw new Error("Journey with multiple solo bosses requires a raid portal");
   }
 
   const rawReset = record.resetOnHome;
@@ -507,13 +554,11 @@ export function readJourney(input: unknown): JourneyConfig {
     throw new Error("journey.resetOnHome must be an object");
   }
   const rr = rawReset as Record<string, unknown>;
-  if (Object.keys(rr).length !== 3) {
+  if (Object.keys(rr).length !== 1) {
     throw new Error("Unknown journey.resetOnHome field");
   }
   const resetOnHome: JourneyResetOnHome = Object.freeze({
     runBosses: booleanField(rr, "runBosses", "journey.resetOnHome"),
-    portalHold: booleanField(rr, "portalHold", "journey.resetOnHome"),
-    homeHold: booleanField(rr, "homeHold", "journey.resetOnHome"),
   });
 
   const rawKeep = record.keepAcrossRuns;
@@ -542,6 +587,7 @@ export function readJourney(input: unknown): JourneyConfig {
     raidBossId,
     secretDoorPlace,
     leaderRule,
+    soloPortalAllowed,
     portalHoldTicks: record.portalHoldTicks,
     homeHoldTicks: record.homeHoldTicks,
     homeTrigger,

@@ -36,17 +36,19 @@ export interface JourneyStandingInput {
 }
 
 export interface JourneyTickInput {
+  /** Number of heroes in the session (1 or 2; defaults to 2). */
+  readonly sessionHeroCount?: 1 | 2;
   /** Direct non-portal transition to a linked place id (e.g. hut -> road -> stairs -> portalRoom). */
   readonly moveToPlace?: string | null;
   /** Which spot each hero stands on (a portal id, `"arrival_pad"`, or null). */
   readonly standingOn?: JourneyStandingInput;
-  /** Boss IDs beaten on this tick (alternative to calling `bossBeaten(state, id)`). */
+  /** Boss IDs beaten on this tick (processed inside the normal tick without resetting holds). */
   readonly bossesBeaten?: readonly string[];
   /** Optional update to who holds the golden pickaxe (`1`, `2`, or `null`). */
   readonly pickaxeHolder?: Slot | null;
-  /** Optional gold delta earned on this tick (clamped >= 0 total). */
+  /** Optional gold delta earned on this tick (clamped to `[0, Number.MAX_SAFE_INTEGER]`). */
   readonly goldDelta?: number;
-  /** Optional silver delta earned on this tick (clamped >= 0 total). */
+  /** Optional silver delta earned on this tick (clamped to `[0, Number.MAX_SAFE_INTEGER]`). */
   readonly silverDelta?: number;
   /** Optional damage pips applied to each slot on this tick (0 health => knockedOut). */
   readonly damageBySlot?: Readonly<Partial<Record<Slot, number>>>;
@@ -81,6 +83,17 @@ export interface JourneyBossBeatenEvent {
   readonly firstTimeEver: boolean;
 }
 
+export type JourneyBossRejectReason =
+  | "unknown_boss"
+  | "raid_not_awake"
+  | "not_in_raid_place";
+
+export interface JourneyBossRejectedEvent {
+  readonly type: "bossRejected";
+  readonly bossId: string;
+  readonly reason: JourneyBossRejectReason;
+}
+
 export interface JourneyRaidAwakeEvent {
   readonly type: "raidAwake";
 }
@@ -101,6 +114,7 @@ export type JourneyEvent =
   | JourneyPortalChosenEvent
   | JourneyPortalEnteredEvent
   | JourneyBossBeatenEvent
+  | JourneyBossRejectedEvent
   | JourneyRaidAwakeEvent
   | JourneySecretDoorOpenedEvent
   | JourneyHealedEvent;
@@ -136,6 +150,17 @@ function otherSlot(slot: Slot): Slot {
   return slot === 1 ? 2 : 1;
 }
 
+function clampCurrency(current: number, delta: number): number {
+  const sum = current + delta;
+  if (!Number.isFinite(sum)) {
+    return delta > 0 ? Number.MAX_SAFE_INTEGER : 0;
+  }
+  const rounded = Math.round(sum);
+  if (rounded <= 0) return 0;
+  if (rounded >= Number.MAX_SAFE_INTEGER) return Number.MAX_SAFE_INTEGER;
+  return rounded;
+}
+
 function resolveLeader(
   pickaxeHolder: Slot | null,
   turnLeader: Slot,
@@ -156,6 +181,10 @@ function computeRaidAwake(
 ): boolean {
   const beatenSet = new Set(beatenBossesForever);
   return config.soloBossIds.every((id) => beatenSet.has(id));
+}
+
+function getKnownBossIds(config: JourneyConfig): Set<string> {
+  return new Set<string>([...config.soloBossIds, config.raidBossId]);
 }
 
 function isValidSlotOrNull(value: unknown): value is Slot | null {
@@ -249,6 +278,9 @@ export function stepJourney(
   input: JourneyTickInput = {},
   config: JourneyConfig = journey,
 ): JourneyStepResult {
+  const sessionHeroCount: 1 | 2 = input.sessionHeroCount === 1 ? 1 : 2;
+  const soloSessionActive = sessionHeroCount === 1 && config.soloPortalAllowed;
+
   let place = state.place;
   let turnLeader: Slot = state.turnLeader;
   let pickaxeHolder: Slot | null = state.pickaxeHolder;
@@ -270,15 +302,15 @@ export function stepJourney(
 
   const events: JourneyEvent[] = [];
 
-  // 1. Apply pickaxe holder, currency deltas, and hero damage.
+  // 1. Apply pickaxe holder, clamped currency deltas, and hero damage.
   if (input.pickaxeHolder !== undefined && isValidSlotOrNull(input.pickaxeHolder)) {
     pickaxeHolder = input.pickaxeHolder;
   }
   if (typeof input.goldDelta === "number" && Number.isFinite(input.goldDelta)) {
-    gold = Math.max(0, Math.round(gold + input.goldDelta));
+    gold = clampCurrency(gold, input.goldDelta);
   }
   if (typeof input.silverDelta === "number" && Number.isFinite(input.silverDelta)) {
-    silver = Math.max(0, Math.round(silver + input.silverDelta));
+    silver = clampCurrency(silver, input.silverDelta);
   }
   if (input.damageBySlot) {
     for (const slot of [1, 2] as const) {
@@ -301,15 +333,11 @@ export function stepJourney(
     hutVisitCount += 1;
     healedThisVisit = false;
     chosenPortalId = null;
+    portalHoldTicks = 0;
+    homeHoldTicks = 0;
 
     if (config.resetOnHome.runBosses) {
       beatenBossesThisRun = [];
-    }
-    if (config.resetOnHome.portalHold) {
-      portalHoldTicks = 0;
-    }
-    if (config.resetOnHome.homeHold) {
-      homeHoldTicks = 0;
     }
     if (!config.keepAcrossRuns.gold) gold = 0;
     if (!config.keepAcrossRuns.silver) silver = 0;
@@ -325,14 +353,50 @@ export function stepJourney(
     events.push({ type: "placeChanged", fromPlace, toPlace: config.homePlace });
   };
 
-  // 2. Record beaten bosses (this run + forever), wake raid, and open secret door.
+  // 2. Record beaten bosses (validated against known boss ids; raid requires raidAwake + in raidPlace).
   if (Array.isArray(input.bossesBeaten) && input.bossesBeaten.length > 0) {
+    const knownBossIds = getKnownBossIds(config);
     const runSet = new Set(beatenBossesThisRun);
     const foreverSet = new Set(beatenBossesForever);
 
     for (const rawId of input.bossesBeaten) {
-      if (typeof rawId !== "string" || rawId.trim().length === 0) continue;
+      if (typeof rawId !== "string" || rawId.trim().length === 0) {
+        events.push({
+          type: "bossRejected",
+          bossId: typeof rawId === "string" ? rawId : "",
+          reason: "unknown_boss",
+        });
+        continue;
+      }
       const bossId = rawId.trim();
+      if (!knownBossIds.has(bossId)) {
+        events.push({
+          type: "bossRejected",
+          bossId,
+          reason: "unknown_boss",
+        });
+        continue;
+      }
+
+      if (bossId === config.raidBossId) {
+        if (!raidAwake) {
+          events.push({
+            type: "bossRejected",
+            bossId,
+            reason: "raid_not_awake",
+          });
+          continue;
+        }
+        if (place !== config.raidPlace) {
+          events.push({
+            type: "bossRejected",
+            bossId,
+            reason: "not_in_raid_place",
+          });
+          continue;
+        }
+      }
+
       const firstTimeEver = !foreverSet.has(bossId);
       const newlyRecorded = firstTimeEver || !runSet.has(bossId);
 
@@ -363,7 +427,7 @@ export function stepJourney(
     }
   }
 
-  // 3. Handle direct linked place transitions (non-portal travel like hut -> road -> stairs -> portalRoom).
+  // 3. Handle direct linked place transitions (non-portal walking links only).
   let transitionedThisTick = false;
   if (typeof input.moveToPlace === "string" && input.moveToPlace !== place) {
     const currentSpec = findPlace(config, place);
@@ -394,9 +458,9 @@ export function stepJourney(
       transitionedThisTick = true;
     } else {
       const homePadActive =
-        config.homeTrigger === "both_on_arrival_pad"
-          ? spot1 === ARRIVAL_PAD_SPOT && spot2 === ARRIVAL_PAD_SPOT
-          : spotBySlot[leader] === ARRIVAL_PAD_SPOT;
+        soloSessionActive || config.homeTrigger === "leader_on_arrival_pad"
+          ? spotBySlot[leader] === ARRIVAL_PAD_SPOT
+          : spot1 === ARRIVAL_PAD_SPOT && spot2 === ARRIVAL_PAD_SPOT;
 
       if (homePadActive) {
         homeHoldTicks += 1;
@@ -412,10 +476,13 @@ export function stepJourney(
     homeHoldTicks = 0;
   }
 
-  // 5. Handle portals: leader chooses an awake portal; both heroes must stand on it for portalHoldTicks.
+  // 5. Handle portals: awake portal, leader on their feet chooses; partner on their feet (unless solo session allowed) holds.
   if (!transitionedThisTick) {
-    const leaderSpot = spotBySlot[leader];
-    const partnerSpot = spotBySlot[otherSlot(leader)];
+    const partner = otherSlot(leader);
+    const leaderOnFeet = !heroes[leader].knockedOut;
+    const partnerOnFeet = !heroes[partner].knockedOut;
+    const leaderSpot = leaderOnFeet ? spotBySlot[leader] : null;
+    const partnerSpot = partnerOnFeet ? spotBySlot[partner] : null;
     const candidatePortal =
       leaderSpot !== null ? findPortal(config, leaderSpot) : null;
 
@@ -436,7 +503,10 @@ export function stepJourney(
         });
       }
 
-      if (partnerSpot === candidatePortal.id) {
+      const holdSatisfied =
+        soloSessionActive || partnerSpot === candidatePortal.id;
+
+      if (holdSatisfied) {
         portalHoldTicks += 1;
         if (portalHoldTicks >= config.portalHoldTicks) {
           const fromPlace = place;
@@ -513,17 +583,6 @@ export function stepJourney(
 }
 
 /**
- * Convenience helper matching the issue specification: records `bossId` as beaten.
- */
-export function bossBeaten(
-  state: JourneyState,
-  bossId: string,
-  config: JourneyConfig = journey,
-): JourneyStepResult {
-  return stepJourney(state, { bossesBeaten: [bossId] }, config);
-}
-
-/**
  * Replays a recorded sequence of per-tick inputs from the initial journey state.
  */
 export function replayJourney(
@@ -547,6 +606,8 @@ export function replayJourney(
 
 /**
  * Serializes journey state into a plain JSON object with a version number.
+ * Save note: in-progress portal/home hold timers are intentionally not persisted;
+ * restoring a save always starts holds at 0 (`portalHoldTicks: 0`, `homeHoldTicks: 0`, `chosenPortalId: null`).
  * Uses no storage APIs.
  */
 export function toSave(
@@ -613,107 +674,131 @@ function readStringArray(raw: unknown): string[] | null {
 
 /**
  * Restores a journey state from a plain JSON object (or JSON string) produced by `toSave`,
- * or rejects it with a structured reason. Uses no storage APIs.
+ * or rejects it with a structured reason. Never throws.
+ * Restored states always start portal and home holds at 0. Uses no storage APIs.
  */
 export function fromSave(
   input: unknown,
   config: JourneyConfig = journey,
 ): JourneyRestoreResult {
-  let raw: unknown = input;
-  if (typeof input === "string") {
-    try {
-      raw = JSON.parse(input);
-    } catch {
-      return { ok: false, reason: "invalid_json" };
+  try {
+    let raw: unknown = input;
+    if (typeof input === "string") {
+      try {
+        raw = JSON.parse(input);
+      } catch {
+        return { ok: false, reason: "invalid_json" };
+      }
     }
-  }
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-    return { ok: false, reason: "save_must_be_object" };
-  }
-  const rec = raw as Record<string, unknown>;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      return { ok: false, reason: "save_must_be_object" };
+    }
+    const rec = raw as Record<string, unknown>;
 
-  if (rec.version !== config.saveVersion) {
+    if (rec.version !== config.saveVersion) {
+      const versionLabel =
+        typeof rec.version === "number" || typeof rec.version === "string"
+          ? String(rec.version)
+          : typeof rec.version;
+      return {
+        ok: false,
+        reason: `unsupported_save_version:${versionLabel}`,
+      };
+    }
+    if (typeof rec.place !== "string" || !findPlace(config, rec.place)) {
+      return { ok: false, reason: "unknown_place" };
+    }
+    if (rec.turnLeader !== 1 && rec.turnLeader !== 2) {
+      return { ok: false, reason: "invalid_turn_leader" };
+    }
+    if (!isValidSlotOrNull(rec.pickaxeHolder)) {
+      return { ok: false, reason: "invalid_pickaxe_holder" };
+    }
+    if (
+      typeof rec.gold !== "number" ||
+      !Number.isSafeInteger(rec.gold) ||
+      rec.gold < 0
+    ) {
+      return { ok: false, reason: "invalid_gold" };
+    }
+    if (
+      typeof rec.silver !== "number" ||
+      !Number.isSafeInteger(rec.silver) ||
+      rec.silver < 0
+    ) {
+      return { ok: false, reason: "invalid_silver" };
+    }
+    if (!rec.heroes || typeof rec.heroes !== "object" || Array.isArray(rec.heroes)) {
+      return { ok: false, reason: "invalid_heroes" };
+    }
+    const rawHeroes = rec.heroes as Record<string, unknown>;
+    const hero1 = readHeroSave(rawHeroes[1] ?? rawHeroes["1"], 1, config.maxHealthPips);
+    const hero2 = readHeroSave(rawHeroes[2] ?? rawHeroes["2"], 2, config.maxHealthPips);
+    if (!hero1 || !hero2) {
+      return { ok: false, reason: "invalid_hero_state" };
+    }
+    const beatenBossesThisRun = readStringArray(rec.beatenBossesThisRun);
+    if (!beatenBossesThisRun) {
+      return { ok: false, reason: "invalid_beaten_bosses_this_run" };
+    }
+    const beatenBossesForever = readStringArray(rec.beatenBossesForever);
+    if (!beatenBossesForever) {
+      return { ok: false, reason: "invalid_beaten_bosses_forever" };
+    }
+
+    const knownBossIds = getKnownBossIds(config);
+    for (const id of [...beatenBossesThisRun, ...beatenBossesForever]) {
+      if (!knownBossIds.has(id)) {
+        return { ok: false, reason: "unknown_boss_id" };
+      }
+    }
+
+    if (typeof rec.secretDoorOpen !== "boolean") {
+      return { ok: false, reason: "invalid_secret_door_open" };
+    }
+    const raidAwake = computeRaidAwake(beatenBossesForever, config);
+    if (
+      rec.secretDoorOpen &&
+      (!raidAwake || !beatenBossesForever.includes(config.raidBossId))
+    ) {
+      return { ok: false, reason: "secret_door_requires_beaten_raid" };
+    }
+
+    if (
+      typeof rec.hutVisitCount !== "number" ||
+      !Number.isSafeInteger(rec.hutVisitCount) ||
+      rec.hutVisitCount < 0
+    ) {
+      return { ok: false, reason: "invalid_hut_visit_count" };
+    }
+    if (typeof rec.healedThisVisit !== "boolean") {
+      return { ok: false, reason: "invalid_healed_this_visit" };
+    }
+
+    const leader = resolveLeader(rec.pickaxeHolder, rec.turnLeader, config);
+
     return {
-      ok: false,
-      reason: `unsupported_save_version:${String(rec.version)}`,
+      ok: true,
+      state: {
+        place: rec.place,
+        leader,
+        turnLeader: rec.turnLeader,
+        pickaxeHolder: rec.pickaxeHolder,
+        gold: rec.gold,
+        silver: rec.silver,
+        heroes: { 1: hero1, 2: hero2 },
+        beatenBossesThisRun,
+        beatenBossesForever,
+        raidAwake,
+        secretDoorOpen: rec.secretDoorOpen,
+        chosenPortalId: null,
+        portalHoldTicks: 0,
+        homeHoldTicks: 0,
+        hutVisitCount: rec.hutVisitCount,
+        healedThisVisit: rec.healedThisVisit,
+      },
     };
+  } catch {
+    return { ok: false, reason: "malformed_save" };
   }
-  if (typeof rec.place !== "string" || !findPlace(config, rec.place)) {
-    return { ok: false, reason: "unknown_place" };
-  }
-  if (rec.turnLeader !== 1 && rec.turnLeader !== 2) {
-    return { ok: false, reason: "invalid_turn_leader" };
-  }
-  if (!isValidSlotOrNull(rec.pickaxeHolder)) {
-    return { ok: false, reason: "invalid_pickaxe_holder" };
-  }
-  if (
-    typeof rec.gold !== "number" ||
-    !Number.isSafeInteger(rec.gold) ||
-    rec.gold < 0
-  ) {
-    return { ok: false, reason: "invalid_gold" };
-  }
-  if (
-    typeof rec.silver !== "number" ||
-    !Number.isSafeInteger(rec.silver) ||
-    rec.silver < 0
-  ) {
-    return { ok: false, reason: "invalid_silver" };
-  }
-  if (!rec.heroes || typeof rec.heroes !== "object" || Array.isArray(rec.heroes)) {
-    return { ok: false, reason: "invalid_heroes" };
-  }
-  const rawHeroes = rec.heroes as Record<string, unknown>;
-  const hero1 = readHeroSave(rawHeroes[1] ?? rawHeroes["1"], 1, config.maxHealthPips);
-  const hero2 = readHeroSave(rawHeroes[2] ?? rawHeroes["2"], 2, config.maxHealthPips);
-  if (!hero1 || !hero2) {
-    return { ok: false, reason: "invalid_hero_state" };
-  }
-  const beatenBossesThisRun = readStringArray(rec.beatenBossesThisRun);
-  if (!beatenBossesThisRun) {
-    return { ok: false, reason: "invalid_beaten_bosses_this_run" };
-  }
-  const beatenBossesForever = readStringArray(rec.beatenBossesForever);
-  if (!beatenBossesForever) {
-    return { ok: false, reason: "invalid_beaten_bosses_forever" };
-  }
-  if (typeof rec.secretDoorOpen !== "boolean") {
-    return { ok: false, reason: "invalid_secret_door_open" };
-  }
-  if (
-    typeof rec.hutVisitCount !== "number" ||
-    !Number.isSafeInteger(rec.hutVisitCount) ||
-    rec.hutVisitCount < 0
-  ) {
-    return { ok: false, reason: "invalid_hut_visit_count" };
-  }
-  if (typeof rec.healedThisVisit !== "boolean") {
-    return { ok: false, reason: "invalid_healed_this_visit" };
-  }
-
-  const raidAwake = computeRaidAwake(beatenBossesForever, config);
-  const leader = resolveLeader(rec.pickaxeHolder, rec.turnLeader, config);
-
-  return {
-    ok: true,
-    state: {
-      place: rec.place,
-      leader,
-      turnLeader: rec.turnLeader,
-      pickaxeHolder: rec.pickaxeHolder,
-      gold: rec.gold,
-      silver: rec.silver,
-      heroes: { 1: hero1, 2: hero2 },
-      beatenBossesThisRun,
-      beatenBossesForever,
-      raidAwake,
-      secretDoorOpen: rec.secretDoorOpen,
-      chosenPortalId: null,
-      portalHoldTicks: 0,
-      homeHoldTicks: 0,
-      hutVisitCount: rec.hutVisitCount,
-      healedThisVisit: rec.healedThisVisit,
-    },
-  };
 }

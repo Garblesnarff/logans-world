@@ -8,6 +8,7 @@
   "raidBossId": "raid",
   "secretDoorPlace": "deep1",
   "leaderRule": "pickaxe_holder",
+  "soloPortalAllowed": true,
   "portalHoldTicks": 45,
   "homeHoldTicks": 30,
   "homeTrigger": "both_on_arrival_pad",
@@ -17,17 +18,7 @@
     { "id": "hut", "links": ["road"] },
     { "id": "road", "links": ["hut", "stairs"] },
     { "id": "stairs", "links": ["road", "portalRoom"] },
-    {
-      "id": "portalRoom",
-      "links": [
-        "stairs",
-        "treeDungeon",
-        "marsDungeon",
-        "iceDungeon",
-        "raid",
-        "deep1"
-      ]
-    },
+    { "id": "portalRoom", "links": ["stairs"] },
     { "id": "treeDungeon", "links": ["portalRoom"] },
     { "id": "marsDungeon", "links": ["portalRoom"] },
     { "id": "iceDungeon", "links": ["portalRoom"] },
@@ -69,9 +60,7 @@
     }
   ],
   "resetOnHome": {
-    "runBosses": true,
-    "portalHold": true,
-    "homeHold": true
+    "runBosses": true
   },
   "keepAcrossRuns": {
     "gold": true,

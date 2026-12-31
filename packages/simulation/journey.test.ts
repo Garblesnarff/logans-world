@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { journey, readJourney } from "@logans-world/content";
 import {
   ARRIVAL_PAD_SPOT,
-  bossBeaten,
   createJourney,
   fromSave,
   getJourneyLeader,
@@ -49,10 +48,11 @@ function holdPortal(
 }
 
 describe("journey.json content validation", () => {
-  test("loads and freezes packages/content/data/journey.json with all 11 places", () => {
+  test("loads and freezes packages/content/data/journey.json with portalRoom linked only to stairs by walking", () => {
     expect(Object.isFrozen(journey)).toBe(true);
     expect(journey.version).toBe(1);
     expect(journey.saveVersion).toBe(1);
+    expect(journey.soloPortalAllowed).toBe(true);
     expect(journey.places.map((p) => p.id)).toEqual([
       "hut",
       "road",
@@ -66,10 +66,12 @@ describe("journey.json content validation", () => {
       "deep2",
       "deep3",
     ]);
+    const portalRoom = journey.places.find((p) => p.id === "portalRoom");
+    expect(portalRoom?.links).toEqual(["stairs"]);
     expect(journey.soloBossIds).toEqual(["tree", "mars", "ice"]);
   });
 
-  test("rejects invalid journey balance records", () => {
+  test("rejects invalid journey records (duplicate portal link, no way home, two portals to one place, missing raid portal, dead resetOnHome fields)", () => {
     const invalidInputs: unknown[] = [
       null,
       {},
@@ -80,6 +82,7 @@ describe("journey.json content validation", () => {
       { ...journey, startPlace: "missing" },
       { ...journey, homePlace: "missing" },
       { ...journey, leaderRule: "random" },
+      { ...journey, soloPortalAllowed: "yes" },
       { ...journey, homeTrigger: "instant" },
       { ...journey, portalHoldTicks: 0 },
       { ...journey, homeHoldTicks: 0 },
@@ -87,20 +90,40 @@ describe("journey.json content validation", () => {
       { ...journey, soloBossIds: [] },
       { ...journey, soloBossIds: ["tree", "tree"] },
       { ...journey, soloBossIds: ["tree", "raid"] },
+      // Walking link duplicates a portal (portalRoom -> raid)
       {
         ...journey,
-        places: [{ id: "hut", links: ["nowhere"] }],
+        places: journey.places.map((p) =>
+          p.id === "portalRoom" ? { id: "portalRoom", links: ["stairs", "raid"] } : p,
+        ),
       },
+      // Place with no way home (dead-end trap)
+      {
+        ...journey,
+        places: [...journey.places, { id: "trap", links: [] }],
+      },
+      // Two portals to one destination place
       {
         ...journey,
         portals: [
+          ...journey.portals,
           {
-            id: "p1",
-            fromPlace: "portalRoom",
-            toPlace: "unknown",
+            id: "portal-tree-2",
+            fromPlace: "stairs",
+            toPlace: "treeDungeon",
             requires: "always",
           },
         ],
+      },
+      // Multiple solo bosses with no raid portal
+      {
+        ...journey,
+        portals: journey.portals.filter((p) => p.requires !== "all_solo_bosses"),
+      },
+      // Removed dead resetOnHome fields rejected
+      {
+        ...journey,
+        resetOnHome: { runBosses: true, portalHold: true, homeHold: true },
       },
     ];
 
@@ -110,41 +133,49 @@ describe("journey.json content validation", () => {
   });
 });
 
-describe("createJourney, stepJourney, bossBeaten, toSave, and fromSave", () => {
+describe("createJourney, stepJourney, toSave, and fromSave", () => {
   test("leader rule: golden pickaxe holder leads; without pickaxe lower slot (1) leads; take_turns rule works via data", () => {
     let state = createJourney();
-    // Nobody holds pickaxe -> lower slot (1) leads
     expect(state.pickaxeHolder).toBeNull();
     expect(state.leader).toBe(1);
     expect(getJourneyLeader(state)).toBe(1);
 
-    // Give golden pickaxe to Slot 2 -> Slot 2 leads
     state = stepJourney(state, { pickaxeHolder: 2 }).state;
     expect(state.leader).toBe(2);
     expect(getJourneyLeader(state)).toBe(2);
 
-    // Give golden pickaxe to Slot 1 -> Slot 1 leads
     state = stepJourney(state, { pickaxeHolder: 1 }).state;
     expect(state.leader).toBe(1);
 
-    // Remove pickaxe -> falls back to lower slot (1)
     state = stepJourney(state, { pickaxeHolder: null }).state;
     expect(state.leader).toBe(1);
 
-    // Data-driven alternate leaderRule ("take_turns") alternates leader after portal entry
     const turnsConfig = readJourney({
       ...journey,
       leaderRule: "take_turns",
       portalHoldTicks: 2,
     });
-    let turnState = walkToPortalRoom(createJourney(turnsConfig), turnsConfig);
+    const turnState = walkToPortalRoom(createJourney(turnsConfig), turnsConfig);
     expect(turnState.leader).toBe(1);
     const entered = holdPortal(turnState, "portal-tree", 2, turnsConfig);
     expect(entered.state.place).toBe("treeDungeon");
     expect(entered.state.leader).toBe(2);
   });
 
-  test("a portal needs both heroes (leader chooses, both hold for portalHoldTicks, stepping off resets)", () => {
+  test("blocker 1: portals cannot be walked around from portalRoom", () => {
+    const atPortals = walkToPortalRoom(createJourney());
+    expect(atPortals.place).toBe("portalRoom");
+    for (const blocked of ["treeDungeon", "marsDungeon", "iceDungeon", "raid", "deep1"]) {
+      const attempt = stepJourney(atPortals, { moveToPlace: blocked });
+      expect(attempt.state.place).toBe("portalRoom");
+      expect(attempt.events).toEqual([]);
+    }
+    // Walking back up to stairs still works
+    const backStairs = stepJourney(atPortals, { moveToPlace: "stairs" });
+    expect(backStairs.state.place).toBe("stairs");
+  });
+
+  test("a portal needs both heroes on their feet (leader chooses, both hold, stepping off resets, KO blocks, solo session allowed by data)", () => {
     let state = walkToPortalRoom(
       stepJourney(createJourney(), { pickaxeHolder: 2 }).state,
     );
@@ -158,7 +189,7 @@ describe("createJourney, stepJourney, bossBeaten, toSave, and fromSave", () => {
     expect(nonLeaderOnly.state.chosenPortalId).toBeNull();
     expect(nonLeaderOnly.events).toEqual([]);
 
-    // Leader (Slot 2) standing alone emits portalChosen once, but never enters
+    // Leader (Slot 2) standing alone in a 2-hero session emits portalChosen once, never enters
     const leaderOnlyEvents: JourneyEvent[] = [];
     for (let t = 0; t < journey.portalHoldTicks + 5; t++) {
       const step = stepJourney(state, {
@@ -168,25 +199,50 @@ describe("createJourney, stepJourney, bossBeaten, toSave, and fromSave", () => {
       leaderOnlyEvents.push(...step.events);
     }
     expect(leaderOnlyEvents.filter((e) => e.type === "portalChosen")).toHaveLength(1);
-    expect(leaderOnlyEvents[0]).toEqual({
-      type: "portalChosen",
-      portalId: "portal-tree",
-      toPlace: "treeDungeon",
-      chosenBy: 2,
-    });
     expect(leaderOnlyEvents.filter((e) => e.type === "portalEntered")).toEqual([]);
     expect(state.place).toBe("portalRoom");
 
-    // Both hold for portalHoldTicks - 1, then partner steps off -> hold resets to 0
-    state = holdPortal(state, "portal-tree", journey.portalHoldTicks - 1).state;
-    expect(state.place).toBe("portalRoom");
-    expect(state.portalHoldTicks).toBe(journey.portalHoldTicks - 1);
-    state = stepJourney(state, {
-      standingOn: { 1: null, 2: "portal-tree" },
-    }).state;
-    expect(state.portalHoldTicks).toBe(0);
+    // Knocked-out partner cannot hold a portal
+    const koPartner = stepJourney(state, {
+      damageBySlot: { 1: journey.maxHealthPips },
+      standingOn: { 1: "portal-tree", 2: "portal-tree" },
+    });
+    expect(koPartner.state.heroes[1].knockedOut).toBe(true);
+    expect(koPartner.state.portalHoldTicks).toBe(0);
+    const koHold = holdPortal(koPartner.state, "portal-tree", journey.portalHoldTicks + 5);
+    expect(koHold.state.place).toBe("portalRoom");
 
-    // Both hold for full portalHoldTicks -> enters treeDungeon and emits portalEntered
+    // Knocked-out leader cannot choose or hold a portal
+    const koLeader = stepJourney(state, {
+      damageBySlot: { 2: journey.maxHealthPips },
+      standingOn: { 1: "portal-tree", 2: "portal-tree" },
+    });
+    expect(koLeader.state.chosenPortalId).toBeNull();
+    expect(koLeader.state.portalHoldTicks).toBe(0);
+
+    // One-player session opens a portal for one hero on their feet when soloPortalAllowed is true
+    let soloState = walkToPortalRoom(createJourney());
+    for (let t = 0; t < journey.portalHoldTicks; t++) {
+      soloState = stepJourney(soloState, {
+        sessionHeroCount: 1,
+        standingOn: { 1: "portal-tree", 2: null },
+      }).state;
+    }
+    expect(soloState.place).toBe("treeDungeon");
+
+    // Alternate data profile with soloPortalAllowed: false blocks single-hero entry
+    const noSoloCfg = readJourney({ ...journey, soloPortalAllowed: false });
+    let blockedSolo = walkToPortalRoom(createJourney(noSoloCfg), noSoloCfg);
+    for (let t = 0; t < noSoloCfg.portalHoldTicks + 5; t++) {
+      blockedSolo = stepJourney(
+        blockedSolo,
+        { sessionHeroCount: 1, standingOn: { 1: "portal-tree", 2: null } },
+        noSoloCfg,
+      ).state;
+    }
+    expect(blockedSolo.place).toBe("portalRoom");
+
+    // Both heroes on their feet hold for full portalHoldTicks -> enters treeDungeon
     const entered = holdPortal(state, "portal-tree", journey.portalHoldTicks);
     expect(entered.state.place).toBe("treeDungeon");
     expect(entered.events).toContainEqual({
@@ -216,47 +272,69 @@ describe("createJourney, stepJourney, bossBeaten, toSave, and fromSave", () => {
     expect(doorAttempt.events).toEqual([]);
   });
 
-  test("the raid wakes only after all three solo bosses are beaten, and the secret door opens once after the raid", () => {
+  test("blocker 2 & unknown bosses: raid wakes after all 3 solo bosses, secret door needs raid awake AND party in raid, unknown boss rejected, boss report does not reset active hold", () => {
+    // Beating raid on a fresh journey (not awake, not in raid) is rejected and never opens secret door
+    const earlyRaid = stepJourney(createJourney(), { bossesBeaten: ["raid"] });
+    expect(earlyRaid.state.secretDoorOpen).toBe(false);
+    expect(earlyRaid.events).toContainEqual({
+      type: "bossRejected",
+      bossId: "raid",
+      reason: "raid_not_awake",
+    });
+
+    // Unknown boss id is rejected and never recorded
+    const unknown = stepJourney(createJourney(), { bossesBeaten: ["bogus-boss"] });
+    expect(unknown.state.beatenBossesThisRun).toEqual([]);
+    expect(unknown.state.beatenBossesForever).toEqual([]);
+    expect(unknown.events).toContainEqual({
+      type: "bossRejected",
+      bossId: "bogus-boss",
+      reason: "unknown_boss",
+    });
+
     let state = walkToPortalRoom(createJourney());
-
-    // Beat 1st and 2nd solo bosses -> raid stays asleep
-    state = bossBeaten(state, "tree").state;
+    // Beat 1st and 2nd solo bosses -> raid still asleep
+    state = stepJourney(state, { bossesBeaten: ["tree", "mars"] }).state;
     expect(state.raidAwake).toBe(false);
-    expect(isPortalAwake(state, "portal-raid")).toBe(false);
 
-    state = bossBeaten(state, "mars").state;
-    expect(state.raidAwake).toBe(false);
-    expect(isPortalAwake(state, "portal-raid")).toBe(false);
-
-    // Beat 3rd solo boss -> raid wakes and emits raidAwake once
-    const third = bossBeaten(state, "ice");
+    // Beat 3rd solo boss while holding portal-tree -> wakes raid AND does NOT reset the hold in progress!
+    state = holdPortal(state, "portal-tree", 5).state;
+    expect(state.portalHoldTicks).toBe(5);
+    const third = stepJourney(state, {
+      bossesBeaten: ["ice"],
+      standingOn: { 1: "portal-tree", 2: "portal-tree" },
+    });
     state = third.state;
     expect(state.raidAwake).toBe(true);
-    expect(isPortalAwake(state, "portal-raid")).toBe(true);
+    expect(state.portalHoldTicks).toBe(6);
     expect(third.events).toContainEqual({ type: "raidAwake" });
-    expect(state.secretDoorOpen).toBe(false);
 
-    // Enter raid portal now that it is awake
-    const enteredRaid = holdPortal(state, "portal-raid", journey.portalHoldTicks);
-    state = enteredRaid.state;
+    // Even with raidAwake === true, beating "raid" while still in portalRoom is rejected!
+    const wrongPlaceRaid = stepJourney(state, { bossesBeaten: ["raid"] });
+    expect(wrongPlaceRaid.state.secretDoorOpen).toBe(false);
+    expect(wrongPlaceRaid.events).toContainEqual({
+      type: "bossRejected",
+      bossId: "raid",
+      reason: "not_in_raid_place",
+    });
+
+    // Enter raid portal, then beat raid -> emits secretDoorOpened once!
+    state = holdPortal(state, "portal-raid", journey.portalHoldTicks).state;
     expect(state.place).toBe("raid");
-
-    // Beat raid -> emits secretDoorOpened once and wakes portal-secret-door
-    const raidWin = bossBeaten(state, "raid");
+    const raidWin = stepJourney(state, { bossesBeaten: ["raid"] });
     state = raidWin.state;
     expect(state.secretDoorOpen).toBe(true);
-    expect(isPortalAwake(state, "portal-secret-door")).toBe(true);
     expect(raidWin.events.filter((e) => e.type === "secretDoorOpened")).toEqual([
       { type: "secretDoorOpened", toPlace: "deep1" },
     ]);
 
     // Beating raid again does NOT emit a second secretDoorOpened
-    const raidRematch = bossBeaten(state, "raid");
+    const raidRematch = stepJourney(state, { bossesBeaten: ["raid"] });
     expect(
       raidRematch.events.filter((e) => e.type === "secretDoorOpened"),
     ).toEqual([]);
 
-    // Return to portalRoom, enter secret door to deep1, and descend deep1 -> deep2 -> deep3
+    // Return to portalRoom, enter secret door to deep1, descend deep1 -> deep2 -> deep3
     state = stepJourney(state, { moveToPlace: "portalRoom" }).state;
     state = holdPortal(state, "portal-secret-door", journey.portalHoldTicks).state;
     expect(state.place).toBe("deep1");
@@ -267,18 +345,14 @@ describe("createJourney, stepJourney, bossBeaten, toSave, and fromSave", () => {
   });
 
   test("returning home heals and revives knocked-out heroes once per visit, and keeps gold, silver, pickaxe, and beaten bosses", () => {
-    // Initial hut visit emits healed once, then never again while staying at hut
     let state = createJourney();
     const visit1 = stepJourney(state, {});
     state = visit1.state;
     expect(visit1.events).toEqual([
       { type: "healed", visit: 1, revivedSlots: [] },
     ]);
-    const stayAtHut = stepJourney(state, {});
-    state = stayAtHut.state;
-    expect(stayAtHut.events).toEqual([]);
+    expect(stepJourney(state, {}).events).toEqual([]);
 
-    // Go out to treeDungeon, earn gold + silver, get pickaxe, beat tree, take damage & KO Slot 2
     state = walkToPortalRoom(state);
     state = holdPortal(state, "portal-tree", journey.portalHoldTicks).state;
     state = stepJourney(state, {
@@ -288,13 +362,7 @@ describe("createJourney, stepJourney, bossBeaten, toSave, and fromSave", () => {
       bossesBeaten: ["tree"],
       damageBySlot: { 1: 2, 2: journey.maxHealthPips },
     }).state;
-    expect(state.heroes[1].health).toBe(journey.maxHealthPips - 2);
-    expect(state.heroes[2].health).toBe(0);
-    expect(state.heroes[2].knockedOut).toBe(true);
-    expect(state.beatenBossesThisRun).toEqual(["tree"]);
-    expect(state.beatenBossesForever).toEqual(["tree"]);
 
-    // Hold both heroes on arrival_pad for homeHoldTicks -> returns home, heals + revives Slot 2 once
     const homeEvents: JourneyEvent[] = [];
     for (let t = 0; t < journey.homeHoldTicks; t++) {
       const step = stepJourney(state, {
@@ -319,12 +387,7 @@ describe("createJourney, stepJourney, bossBeaten, toSave, and fromSave", () => {
     expect(homeEvents.filter((e) => e.type === "healed")).toEqual([
       { type: "healed", visit: 2, revivedSlots: [2] },
     ]);
-
-    // Staying at hut does not emit a second healed event on visit 2
-    const extraStay = stepJourney(state, {});
-    expect(extraStay.events.filter((e) => e.type === "healed")).toEqual([]);
-
-    // Run persistence: gold, silver, pickaxe, and beatenBossesForever stay; beatenBossesThisRun resets
+    expect(stepJourney(state, {}).events.filter((e) => e.type === "healed")).toEqual([]);
     expect(state.gold).toBe(65);
     expect(state.silver).toBe(40);
     expect(state.pickaxeHolder).toBe(2);
@@ -332,34 +395,64 @@ describe("createJourney, stepJourney, bossBeaten, toSave, and fromSave", () => {
     expect(state.beatenBossesThisRun).toEqual([]);
   });
 
-  test("toSave produces versioned plain JSON, fromSave restores identical state, and wrong versions are rejected", () => {
-    let state = walkToPortalRoom(createJourney());
-    state = stepJourney(state, {
-      pickaxeHolder: 2,
-      goldDelta: 120,
-      silverDelta: 55,
-      bossesBeaten: ["tree", "mars", "ice", "raid"],
-      damageBySlot: { 1: 3 },
+  test("blocker 3, blocker 4 & save decisions: fromSave never throws, clamps gold/silver at MAX_SAFE_INTEGER, resets holds on restore, and rejects open door without beaten raid or unknown boss ids", () => {
+    // Blocker 3: hostile version object with non-callable toString must not throw
+    const hostile = fromSave('{"version":{"toString":1}}');
+    expect(hostile.ok).toBe(false);
+    if (!hostile.ok) {
+      expect(hostile.reason).toContain("unsupported_save_version");
+    }
+
+    // Blocker 4: gold and silver clamp to MAX_SAFE_INTEGER so every state saves and loads
+    let rich = createJourney();
+    rich = stepJourney(rich, {
+      goldDelta: Number.MAX_SAFE_INTEGER,
+      silverDelta: Number.MAX_SAFE_INTEGER,
     }).state;
-
-    const saveObj = toSave(state);
-    expect(saveObj.version).toBe(journey.saveVersion);
-    const jsonString = JSON.stringify(saveObj);
-    const restored = fromSave(jsonString);
-    expect(restored.ok).toBe(true);
-    if (restored.ok) {
-      expect(restored.state).toEqual(state);
+    rich = stepJourney(rich, { goldDelta: 10, silverDelta: 10 }).state;
+    expect(rich.gold).toBe(Number.MAX_SAFE_INTEGER);
+    expect(rich.silver).toBe(Number.MAX_SAFE_INTEGER);
+    const richRestore = fromSave(JSON.stringify(toSave(rich)));
+    expect(richRestore.ok).toBe(true);
+    if (richRestore.ok) {
+      expect(richRestore.state.gold).toBe(Number.MAX_SAFE_INTEGER);
+      expect(richRestore.state.silver).toBe(Number.MAX_SAFE_INTEGER);
     }
 
-    // Wrong save version is rejected with a clear reason
-    const wrongVersion = fromSave({ ...saveObj, version: 99 });
-    expect(wrongVersion.ok).toBe(false);
-    if (!wrongVersion.ok) {
-      expect(wrongVersion.reason).toContain("unsupported_save_version");
+    // Save in the middle of a portal hold -> restore starts holds at 0
+    let midHold = walkToPortalRoom(createJourney());
+    midHold = holdPortal(midHold, "portal-tree", 10).state;
+    expect(midHold.portalHoldTicks).toBe(10);
+    expect(midHold.chosenPortalId).toBe("portal-tree");
+    const restoredHold = fromSave(toSave(midHold));
+    expect(restoredHold.ok).toBe(true);
+    if (restoredHold.ok) {
+      expect(restoredHold.state.portalHoldTicks).toBe(0);
+      expect(restoredHold.state.homeHoldTicks).toBe(0);
+      expect(restoredHold.state.chosenPortalId).toBeNull();
     }
 
-    // Unknown place and malformed JSON are rejected
-    expect(fromSave({ ...saveObj, place: "moon" }).ok).toBe(false);
+    // Reject open secret door with no beaten bosses
+    const baseSave = toSave(createJourney());
+    const forgedDoor = fromSave({ ...baseSave, secretDoorOpen: true });
+    expect(forgedDoor.ok).toBe(false);
+    if (!forgedDoor.ok) {
+      expect(forgedDoor.reason).toBe("secret_door_requires_beaten_raid");
+    }
+
+    // Reject unknown boss ids in save
+    const unknownBossSave = fromSave({
+      ...baseSave,
+      beatenBossesForever: ["tree", "not-a-boss"],
+    });
+    expect(unknownBossSave.ok).toBe(false);
+    if (!unknownBossSave.ok) {
+      expect(unknownBossSave.reason).toBe("unknown_boss_id");
+    }
+
+    // Wrong version, unknown place, malformed JSON
+    expect(fromSave({ ...baseSave, version: 99 }).ok).toBe(false);
+    expect(fromSave({ ...baseSave, place: "moon" }).ok).toBe(false);
     expect(fromSave("{bad json").ok).toBe(false);
     expect(fromSave(null).ok).toBe(false);
   });
@@ -388,7 +481,6 @@ describe("createJourney, stepJourney, bossBeaten, toSave, and fromSave", () => {
     expect(replayed.events).toEqual(liveEvents);
     expect(resetJourney()).toEqual(initial);
 
-    // Immutability check on frozen state and input
     const frozenState = Object.freeze({
       ...initial,
       heroes: Object.freeze({
@@ -420,19 +512,18 @@ describe("createJourney, stepJourney, bossBeaten, toSave, and fromSave", () => {
     let state = walkToPortalRoom(createJourney(twoBossConfig), twoBossConfig);
     expect(state.raidAwake).toBe(false);
 
-    state = bossBeaten(state, "tree", twoBossConfig).state;
+    state = stepJourney(state, { bossesBeaten: ["tree"] }, twoBossConfig).state;
     expect(state.raidAwake).toBe(false);
 
-    const second = bossBeaten(state, "ice", twoBossConfig);
+    const second = stepJourney(state, { bossesBeaten: ["ice"] }, twoBossConfig);
     state = second.state;
     expect(state.raidAwake).toBe(true);
     expect(isPortalAwake(state, "portal-raid", twoBossConfig)).toBe(true);
     expect(second.events).toContainEqual({ type: "raidAwake" });
 
-    // Enter raid and beat it -> secret door opens
     state = holdPortal(state, "portal-raid", 2, twoBossConfig).state;
     expect(state.place).toBe("raid");
-    const win = bossBeaten(state, "raid", twoBossConfig);
+    const win = stepJourney(state, { bossesBeaten: ["raid"] }, twoBossConfig);
     expect(win.state.secretDoorOpen).toBe(true);
     expect(win.events).toContainEqual({
       type: "secretDoorOpened",

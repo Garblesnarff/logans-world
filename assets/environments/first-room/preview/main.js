@@ -13,6 +13,8 @@ const actions = {
   "Camera (C)": () => { mode = mode === "low" ? "high" : "low"; orbit = null; },
   "Hit the nearest pillar (E)": () => { const i = near(), now = stage.room.read().pillars[i].state; stage.dress(i, next(R.layout.pillar.states, now), { tick: stage.tick }); },
   "Door (O)": () => stage.room.door(next(R.layout.door.states, stage.room.read().door), { tick: stage.tick }),
+  "Portals (T)": () => { const s = R.layout.portals.states, now = stage.room.read().portals[0].state; for (const { id } of R.layout.portals.list) stage.room.portal(id, next(s, now), { tick: stage.tick, leader: stage.tick % 2 }); },
+  "Marks (M)": () => { const m = stage.room.read().marks, i = m.indexOf(false); if (i < 0) for (const { id } of R.layout.portals.list) stage.room.mark(id, false); else stage.room.mark(R.layout.portals.list[i].id, true, { tick: stage.tick }); },
   "Ore chips (G)": () => stage.room.burst("ore-" + (stage.tick % 4), { tick: stage.tick, pointMm: { x: 250, y: 260, z: 511 }, seed: stage.tick }),
   "Reduced motion": () => { reduced = !reduced; build(); },
   "Detail": () => { detail = detail === "full" ? "low" : "full"; build(); },
@@ -25,7 +27,7 @@ addEventListener("keydown", (e) => {
   keys.add(e.code);
   if (/^(Arrow|Space)/.test(e.code)) e.preventDefault();
   if (e.repeat || !stage || e.target.tagName === "BUTTON") return;
-  const key = { KeyC: "Camera (C)", KeyE: "Hit the nearest pillar (E)", KeyO: "Door (O)", KeyG: "Ore chips (G)", KeyP: "Pause (P)", Enter: "Restart (Enter)" }[e.code];
+  const key = { KeyC: "Camera (C)", KeyE: "Hit the nearest pillar (E)", KeyO: "Door (O)", KeyT: "Portals (T)", KeyM: "Marks (M)", KeyG: "Ore chips (G)", KeyP: "Pause (P)", Enter: "Restart (Enter)" }[e.code];
   if (key) actions[key](); if (e.code === "KeyH") $("#panel").hidden = !$("#panel").hidden;
 });
 addEventListener("keyup", (e) => keys.delete(e.code)); addEventListener("blur", () => keys.clear());

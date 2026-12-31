@@ -54,6 +54,10 @@ export async function createStage(renderer, options = {}) {
     get tick() { return tick; }, set tick(t) { tick = t; }, get players() { return state.players; },
     /** Cube states that go with the pillars. */
     dress(i, to, at) { room.pillar(i, to, at); cubes[i].mesh.visible = to !== "collapsed"; },
+    /** All portals at once: states, the leader and the marks. age: ticks since the change. */
+    gates({ p = ["awake", "awake", "awake"], from = "asleep", age = null, leader = 0, marks = [] } = {}) {
+      R.layout.portals.list.forEach(({ id }, i) => { room.portal(id, from); room.portal(id, p[i], { leader, ...(age === null ? {} : { tick: tick - age }) }); room.mark(id, !!marks[i]); });
+    },
     step(inputs = []) {
       last = state; tick++;
       state = stepMovement(state, inputs.map((input, i) => ({ ...input, slot: i + 1, dodgePressed: !!input.dodge })));
@@ -67,9 +71,9 @@ export async function createStage(renderer, options = {}) {
     },
     draw(view = {}, { gray = false, depth = false } = {}) {
       const at = state.players.map((p) => ({ x: p.x, y: 0, z: p.z })), px = renderer.getSize(new T.Vector2());
-      at.forEach((p, i) => actors[i].g.position.set(p.x, 0, p.z));
+      at.forEach((p, i) => { actors[i].g.position.set(p.x, 0, p.z); actors[i].g.visible = !view.gone?.[i]; });
       camera.aspect = px.x / px.y; camera.fov = view.fov ?? 50; camera.updateProjectionMatrix();
-      const { eye, target } = view.eye ? { eye: new T.Vector3(...view.eye), target: new T.Vector3(...view.target) } : solveCamera({ players: view.focus ?? at, yaw: 0, pitch: 0.35, distance: 12, ...view, aspect: camera.aspect });
+      const { eye, target } = view.eye ? { eye: new T.Vector3(...view.eye), target: new T.Vector3(...view.target) } : solveCamera({ players: view.look ? [...at, ...R.layout.portals.look.map(([x, z]) => ({ x, y: 0, z }))] : view.focus ?? at, yaw: 0, pitch: 0.35, distance: 12, ...view, aspect: camera.aspect });
       camera.position.copy(eye); camera.lookAt(target.x, target.y, target.z);
       room?.sample(tick); room?.view(camera, at);
       if (room) room.cover.visible = !view.one;

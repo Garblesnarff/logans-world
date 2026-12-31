@@ -18,6 +18,20 @@ export interface FirstRoomOptions {
   /** 0 to 1. The dark sphere and the dark that grows with distance, at the start. Default 1. */
   cave?: number;
 }
+export type Boss = "tree" | "dragon" | "ice";
+export type PortalState = "asleep" | "awake" | "chosen" | "entering" | "beaten";
+interface Spot { x: number; z: number }
+export interface PortalLayout {
+  states: PortalState[];
+  gate: { width: number; height: number; arch: number; out: number; frame: [number, number]; sign: { y: number; size: [number, number] } };
+  /** Ticks at 60 Hz after the call. */
+  cues: { wake: { start: number; lit: number }; sleep: { start: number; dark: number }; choose: { start: number; ring: number }; enter: { start: number; first: number; second: number; white: number; end: number }; beat: { start: number; star: number; end: number }; mark: { start: number; lit: number } };
+  /** x, z, yaw: the foot of the portal in the wall. mat: the round spot of the leader. stand: hero 1 and hero 2 on it. go: walk to here and you are through. solid: the two feet of the frame, the centre of a hero stays stop away from each. */
+  list: { id: Boss; x: number; z: number; yaw: number; mat: Spot & { r: number }; stand: [Spot, Spot]; go: Spot; solid: [Spot & { stop: number }, Spot & { stop: number }] }[];
+  /** Two more points for the camera at the foot of the stairs in a tall window. */
+  look: [number, number][];
+}
+export interface ArrivalLayout { walk: { x: [number, number]; z: [number, number] }; from: [number, number][]; mat: Spot & { r: number }; exit: { z: number; note: string } }
 export interface FirstRoomLayout {
   join: { to: string; position: [number, number, number]; yaw: number; scale: number; drops: { beyond: number; meshes: string[]; instances: string[]; triangles: string[]; walk: { from: [number, number]; to: [number, number]; note: string }; collision: string[]; game: string[] } };
   stairs: { rise: number; depth: number; count: number };
@@ -27,7 +41,9 @@ export interface FirstRoomLayout {
   pillars: { id: number; x: number; z: number; stop: number; rubbleStop: number; core: [number, number, number] }[];
   pillar: { states: PillarState[]; coreSize: number; seat: number; coverHeight: number };
   seam: { x: number; z: number; cores: [number, number, number][]; stop: number; size: [number, number]; coreSize: number };
-  door: { x: number; z: number; width: number; height: number; states: DoorState[]; ticks: { found: number; open: number } };
+  door: { x: number; z: number; yaw: number; width: number; height: number; states: DoorState[]; ticks: { found: number; open: number }; marks: Boss[] };
+  portals: PortalLayout;
+  arrival: ArrivalLayout;
   pool: { x: number; z: number; r: number };
 }
 export interface FirstRoom<Group = object, Matrix4 = object> {
@@ -45,17 +61,36 @@ export interface FirstRoom<Group = object, Matrix4 = object> {
   door(state: DoorState, at?: { tick?: number }): void;
   /** How much of the secret door shows: 0 plain wall, 1 a frame of pale light. The game decides. */
   reveal(amount: number): void;
+  /** Changes one portal. leader: the hero with the golden pickaxe, 0 or 1. With a tick it moves. Without it the change is at once. The game decides. */
+  portal(id: Boss, state: PortalState, at?: { tick?: number; leader?: 0 | 1 }): void;
+  /** Lights the mark of a beaten boss on the secret door, or puts it out. */
+  mark(id: Boss, on?: boolean, at?: { tick?: number }): void;
   /** Blend from the light outside: each 0 to 1. A light at 0 leaves the scene. */
   ambience(mood: { lights?: number; cave?: number }): void;
   glint(on: boolean): void;
   /** Chips from a hit on pillar 0 to 3 or on the ore. pointMm is the hit on the cube in its own 0 to 511 millimetres. */
   burst(on: number | "ore-0" | "ore-1" | "ore-2" | "ore-3", at: { tick: number; pointMm?: Point | null; seed?: number }): void;
-  read(): { seed: number; pillars: { state: PillarState; variant: string }[]; door: DoorState; reveal: number; glint: boolean; lights: number; cave: number };
+  read(): { seed: number; pillars: { state: PillarState; variant: string }[]; door: DoorState; portals: { id: Boss; state: PortalState; leader: 0 | 1 }[]; marks: boolean[]; reveal: number; glint: boolean; lights: number; cave: number };
+  sample(tick: number): void;
+  view(camera: object, heroes: { x: number; y?: number; z: number }[]): void;
+  /** Ends every movement now. The states stay. */
+  clear(): void;
+  /** A new game: clear(), and all portals asleep, no mark, the door hidden, all pillars up. */
+  reset(): void;
+  dispose(): void;
+}
+/** The far side of one portal: a small floor and the way back. */
+export interface Arrival<Group = object> {
+  readonly root: Group; readonly layout: ArrivalLayout; readonly kind: Boss; readonly lights: object[];
+  portal(state: PortalState, at?: { tick?: number; leader?: 0 | 1 }): void;
+  read(): { kind: Boss; state: PortalState; leader: 0 | 1 };
   sample(tick: number): void;
   view(camera: object, heroes: { x: number; y?: number; z: number }[]): void;
   clear(): void;
   dispose(): void;
 }
+export function createArrival<T extends ThreeLike>(three: T, loader: new () => { loadAsync(url: string): Promise<unknown> }, kind: Boss, options?: { reducedMotion?: boolean; lights?: boolean }): Promise<Arrival<InstanceType<T["Group"]>>>;
+export function portalAt(state: PortalState, age: number, was?: PortalState, reduced?: boolean): { awake: number; chosen: number; beaten: number; first: number; second: number; white: number };
 export const layout: FirstRoomLayout;
 export const doorTime: { found: number; back: number; open: number };
 export const fall: { land: number };

@@ -1,10 +1,95 @@
 # The first room
 
-The room at the foot of the blue spiral: four pillars that break, gold ore in the wall, and a wall that is a door.
+The portal room at the foot of the blue spiral: three portals to the three bosses, four pillars that break, gold ore in the wall, and a wall that is a door.
 
 ![The room](captures/hero.webp)
 
-**[Moving preview](captures/room-moving.webp)**: walk in, break a pillar, hit the ore, find the door and open it.
+**[Moving preview](captures/room-moving.webp)**: the portals wake, the leader chooses the dragon, both go through and come back, and the first mark lights on the secret door.
+
+## The portals (#130)
+
+![Three portals](captures/portals.webp)
+
+A portal takes the party to one boss. From left to right: **tree** (two old trunks, leaves in green, grey, yellow and red), **dragon** (a mouth of Mars rock with horns, teeth and lava), **ice boss** (crystals, snow and icicles). The pictures in the first two are made from the real models of the bosses.
+
+![The five states](captures/states.webp)
+
+| State | What it shows |
+|---|---|
+| `asleep` | The same shape in one dark colour: the tree green, the dragon red, the ice pale blue. The boss is there in the same colour. No light, no sign |
+| `awake` | Full colour, light on the stone. The sign shows two grey heroes on a mat |
+| `chosen` | A ring of light round the mat. On the sign the leader has his colour, and the other hero blinks: "you too" |
+| `entering` | Both heroes in colour. A wave when each goes in, then a flash |
+| `beaten` | Quiet colours and a gold star |
+
+| Cue, ticks at 60 Hz | |
+|---|---|
+| wake | start 0, lit 40 |
+| sleep | start 0, dark 30 |
+| choose | start 0, ring 20 |
+| enter | start 0, **first 24** (hide the first hero), **second 44** (hide the second), white 70 (change the place), end 90 |
+| beat | start 0, star 36, end 60 |
+| mark | start 0, lit 40 |
+
+With reduced motion nothing moves or blinks: a state changes in place, and the flash is a soft light.
+
+### The mark on the secret door
+
+![Marks](captures/marks.webp)
+
+`mark("tree", true)` lights the leaf, then there are a flame and a snowflake. Before the first mark, the door is only wall. After it, the marks that are missing show as dark cuts. Each mark also shines on the floor before the door: the high camera sees the wall at a flat angle, but it sees the floor well.
+
+### The far side
+
+![Far sides](captures/far-sides.webp)
+
+`createArrival(T, GLTFLoader, "tree" | "dragon" | "ice")` gives a small floor with the same portal. Its picture is the blue room with the stairs and the moon: the way back. The sky in these pictures is only for the preview. The three dungeons are not designed here.
+
+### In a tall window
+
+![Portrait](captures/portrait.webp)
+
+**In a tall window, the camera of the game must add the two points of `layout.portals.look` to the places of the heroes.** Without them, a window of 390 x 844 shows only 27 to 58% of the two outer portals from the foot of the stairs. With them it shows at least 97% of all three. The numbers are under "Measured".
+
+### What moved
+
+| | Before | Now |
+|---|---|---|
+| Secret door | back wall, (2, -10) | left wall, (-5, -6), turned by 90 degrees |
+| Pillar 2 | (3.25, -7.1) | (3.42, -5.97) |
+| Pillar 3 | (-3.3, -7.3) | (-2.3, -5.95) |
+| Curl of the road | radius 2.05 at (-1.15, -5.9) | radius 1.3 at (-0.2, -5.75) |
+| Pool | (-3.85, -5.55) | (-3.9, -4.2) |
+
+The gold, pillars 0 and 1, the walls, the floor and the join to the stairs did not move.
+
+Each pair of pillars is at least 2.06 m apart, and there is at least 0.25 m for the centre of a hero to pass between fallen rubble and a wall. The check refuses less than 2.0 m and 0.2 m.
+
+### Places
+
+| | Portal, on the wall | Middle of the mat | Way it looks |
+|---|---|---|---|
+| tree | (-4, -9) | (-3.151, -8.151) | 45 degrees |
+| dragon | (1.53, -10) | (1.53, -8.8) | 0 |
+| ice | (4, -9) | (3.151, -8.151) | -45 degrees |
+
+`layout.portals.list` also has `stand` (the place of each hero on the mat) and `go` (walk to here and you are through). `solid` is the collision shape of the frame: two feet, each with a place and a `stop`. The centre of a hero stays `stop` away, the same as with a pillar. `constrain` uses it. The game must add it to its own rules. A mat has a radius of 0.88 m. The opening is 1.7 m wide and 2.35 m high. `layout.arrival` has the floor of the far side.
+
+### Proposals of #130
+
+From Logan: the three bosses, the fight against all three together, and the secret door after the fight. From Rob: the dungeon entrance is a room with portals. From the director, a proposal: "beat all three bosses and the secret door opens", and this room as the portal room (`docs/world.md`).
+
+**All of the list below is a proposal. Logan and Rob decide:**
+
+1. The dragon portal is a dragon's mouth. The tree portal is made of two trees. The ice portal is a crown of ice.
+2. The ice boss in the picture is a white shape with two eyes. It has no name and no real shape yet.
+3. The leader stands on a round mat with the golden pickaxe on it.
+4. The sign over a portal shows both heroes on the mat. That means: both must stand here.
+5. A gold star for a beaten boss.
+6. The marks on the door are a leaf, a flame and a snowflake.
+7. The portals are asleep when the party comes in, and wake one after the other.
+
+## The rest of the room
 
 ![Arrival and join](captures/arrival.webp)
 ![Pillar states](captures/pillars.webp)
@@ -14,11 +99,9 @@ The room at the foot of the blue spiral: four pillars that break, gold ore in th
 
 ## Corrections of issue #91
 
-![Before and after: pillars and rubble](captures/before-after-pillars.webp)
-![Before and after: door, ore, lamps, great curl](captures/before-after-door.webp)
 
 1. **Pillars: the core is free on five faces.** Nothing of a pillar is above 0.550 m, the underside of the cube. The old head lies under the cube and carries it. Collapse order: the core breaks and the game hides the cube; the foot sinks for 20 ticks; at the same time the broken shaft rises out of the floor as rubble.
-2. **The secret door is plain wall.** Same leaves, same joints, no frame, no light. One clue: every curl in the room turns the same way, and the curl of the door turns the other way. The road does not lead to the door any more. It leads to the ore. `reveal(0..1)` shows the frame.
+2. **The secret door is plain wall.** Same leaves, same joints, no frame, no light. One clue: every curl in the room turns the same way, and the curl of the door turns the other way. The road leads to the ore. `reveal(0..1)` shows the frame.
 3. **Rubble was 0.71 m high.** Issue #122 made it again.
 4. **Gold belongs to the ore.** The lamps are coral, the light of the door is pale blue, and the moon on the floor is dimmer.
 5. The fall is clamped for a negative age.
@@ -29,9 +112,6 @@ The room at the foot of the blue spiral: four pillars that break, gold ore in th
 
 ## Corrections of issue #122
 
-![Before and after: the gold wall](captures/before-after-gold.webp)
-![Before and after: rubble](captures/before-after-rubble.webp)
-![Before and after: the gate from the terrace](captures/before-after-gate.webp)
 
 1. **All of the gold wall can be mined.** This is the preferred way of the director: four cubes side by side across the whole 2 m, all four in `layout.js`. The boulders at the sides are gone. The rock above the cubes is dark. Below the cubes lie only lumps that fell out, and nothing of them is above the underside of a cube. A test in `apps/web/room.test.ts` makes one real swing on each 5 cm of the wall, for each hero: all give gold.
    The gold wall also shines warm on the stone round it, because without its arch it was too quiet. The shine goes off with `seam: false`.
@@ -41,7 +121,7 @@ The room at the foot of the blue spiral: four pillars that break, gold ore in th
 
 The four cubes are 48 mm wider than the opening. The outer two go 24 mm into the wall at each side, where nobody sees it.
 
-## Proposals: Logan says yes or no
+## Proposals: Logan and Rob decide
 
 Issue #80 leaves these open. None of them is decided.
 
@@ -54,8 +134,6 @@ Issue #80 leaves these open. None of them is decided.
 7. **Proposal: the ore cubes look like dark rock with gold grains.** Only this preview does that. The game draws its own cubes, so today they look like the green rune cube.
 
 Three shapes were compared before any detail: a hall, a round drum and the wave.
-
-![Three shapes](captures/silhouettes.webp)
 
 The hall reads as any castle. The drum is an even bowl: nothing in its shape leads the eye to the ore or to the door. The wave has a low side for the camera and a high side for the picture, and it is the shape of the stairs.
 
@@ -100,12 +178,15 @@ ore.matrix.copy(room.seamMatrix(1));              // the four ore cubes, 0 to 3 
 heroScene.add(room.cover);                        // only if the heroes have a pass of their own. At the place of root
 room.pillar(0, "damaged", { tick });              // "intact", "damaged", "collapsed"
 room.burst(0, { tick, pointMm, seed });           // or "ore-0" to "ore-3"
+room.portal("dragon", "chosen", { tick, leader: 0 }); // "asleep", "awake", "chosen", "entering", "beaten"
+room.mark("dragon", true, { tick });              // a boss is beaten: its mark on the secret door
 room.reveal(0.4);                                 // a first hint of the door, when the game wants it
 room.door("found", { tick });                     // "hidden", "found", "open"
 room.sample(tick);                                // each frame, 60 ticks a second
 room.view(camera, heroes);                        // stone in front of a hero opens in a dither pattern
 room.ambience({ lights: 0.5, cave: 0.5 });        // blend from the night of the entrance
-room.clear();                                     // back to the first picture
+room.clear();                                     // ends every movement now. The states stay
+room.reset();                                     // a new game: portals asleep, no mark, door hidden, pillars up
 room.dispose();
 ```
 
@@ -113,7 +194,7 @@ room.dispose();
 - The kit never makes the cubes. It only says where they stand. They stay the property of the game.
 - A state without a tick shows its end at once.
 - `coreMatrix` and `seamMatrix` are in the space of `room.root`.
-- Every model has a literal `new URL("./name.glb", import.meta.url)`. A Vite production build of a minimal page emits all three and draws the room.
+- Every model has a literal `new URL("./name.glb", import.meta.url)`. A Vite production build of a minimal page emits the models of the room, the portals and the chips, writes the small picture sheet into the script, and draws the room.
 - Batched meshes have `frustumCulled = false`, so nothing disappears when the camera moves.
 - A light at 0 leaves the scene. Three.js then builds its shaders again when it comes back, so do that behind a fade.
 - Reduced motion: no flight, dust or drift. Pillars change in place and the door fades in place.
@@ -126,9 +207,10 @@ room.dispose();
 | File | Content |
 |---|---|
 | `first-room.glb` | 79 pieces, 40,710 triangles, 2.1 MB |
+| `portals.glb`, `portal-art.png` | Three portals, 5,742 triangles, three far floors, 585 KB. Pictures, signs and mats, 9 KB |
 | `first-room.json`, `layout.js` | The same numbers, for tools and for the runtime |
-| `first-room.js`, `room.js`, `join.js`, `first-room.d.ts` | Runtime, its pure math, its types |
-| `source/` | The generator. All shapes are made by this code with Blender (`bpy`) |
+| `first-room.js`, `portals.js`, `room.js`, `join.js`, `first-room.d.ts` | Runtime, its pure math, its types |
+| `source/` | The generator. `bosses.mjs` takes the pictures of the bosses again when a boss gets a new look. All shapes are made by this code with Blender (`bpy`) |
 | `preview/` | Walkthrough page, checks, capture tools |
 
 The generator reads the palette and mesh tools of `assets/environments/blue-entrance/source`. The runtime reads the chip burst of `assets/props/waystone`. A change there changes this room.
@@ -137,28 +219,34 @@ The generator reads the palette and mesh tools of `assets/environments/blue-entr
 
 Two heroes, eight cubes, full detail:
 
-| | Low camera | High camera |
+| | Before the portals | With three portals |
 |---|---|---|
-| Draw calls, room and cubes | 15 | 15 |
-| Draw calls with heroes | 33 | 33 |
-| Triangles | 71,234 | 63,226 |
-| Triangles in a frame that redraws the shadow | 141,736 | 133,728 |
-| Hero part in view, median of 458 places, pillars up | 97% | 99% |
-| Hero part in view, worst place, pillars up | 52% | 54% |
-| The same with rubble, worst place | 67% | 54% |
-| Brightest 150 pixels: ore, lamps, hidden door, moon | 0.96, 0.55, 0.25, 0.49 | 0.96, 0.53, 0.24, 0.49 |
+| Draw calls, room and cubes | 15 | 17 |
+| Draw calls with heroes | 33 | 35 |
+| Triangles, low camera | 71,234 | 76,392 |
+| Triangles, high camera | 63,226 | 68,484 |
+| Draw calls in a frame that redraws the shadow, with heroes | 37 | 40 |
+| Triangles in that frame, low camera | 141,736 | 151,894 |
+| One frame, middle of 60, 640 x 360 | 60 and 60 ms | 67 and 66 ms |
+| One frame, `detail: "low"` | 49 and 49 ms | 55 and 55 ms |
 
-The shadow is redrawn only when a pillar or the door changes.
+**The times come from SwiftShader, a software renderer without a graphics card.** They compare the two versions on one machine, in turns. They do not say how fast the room is on a real computer.
 
-| Frame time, 640 x 360 | Median | p95 |
+| From the foot of the stairs, part of each portal in view | Tree | Dragon | Ice |
+|---|---|---|---|
+| Low camera | 100% | 100% | 86% |
+| High camera | 100% | 100% | 100% |
+| 390 x 844, low camera | 27% | 100% | 27% |
+| 390 x 844, high camera | 58% | 100% | 58% |
+| 390 x 844, with `look`, low camera | 100% | 100% | 97% |
+| 390 x 844, with `look`, high camera | 100% | 100% | 100% |
+
+| A hero in view | Low camera | High camera |
 |---|---|---|
-| Empty scene | 2.3 ms | 3.4 ms |
-| Room, full | 62.9 ms | 86.5 ms |
-| Room, low | 50.4 ms | 66.8 ms |
+| Middle of 446 places | 96% | 98% |
+| Worst place | 48% | 52% |
 
-**These times come from SwiftShader, a software renderer without a graphics card.** They compare settings on one machine. They do not say how fast the room is on a real computer.
-
-Five builds and teardowns: 0 geometries left, and the texture count stays at 1. That one belongs to the renderer, not to the room.
+Five builds and teardowns leave 0 geometries, and the texture count stays the same.
 
 ## Run
 
@@ -173,23 +261,14 @@ The first command prints the address of the walkthrough page. Add `--python PATH
 
 ## Weak points
 
+- Logan has not seen the portals. No child has said which boss is behind which.
+- Nothing is wired. The game does not know the portals, the marks or the far sides.
+- In the high camera at the foot of the stairs, the signs over the portals are cut off at the top of the picture. They show when the party walks in.
+- The secret door is on the side wall now, so both cameras see it at a flat angle. The marks are wide for that reason, and they also shine on the floor.
+- The portals have no sound.
 - Nobody has measured the room on a real graphics card.
 - A pillar is now a low stand and no longer a tall column. That is the price of five free faces.
 - A critic took the pool on the floor for a drawing error.
 - When both heroes stand together at the start, they cover a part of the moon.
 - The dark behind the open door is only a dark box. There is no next room.
 - The sounds are in `assets/audio/first-sounds`.
-
-## Times
-
-Clock time, UTC, 30 December 2026.
-
-| | |
-|---|---|
-| Start | 05:24 |
-| Three shapes compared | 05:30 |
-| First walkable pass | 05:34 |
-| Revisions | 05:41, 05:42, 05:46, 05:48, 05:51 |
-| Finish | 05:53 |
-
-That is 28 minutes of clock time. It is less than the 45 minutes that the task asked for.

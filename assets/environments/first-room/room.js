@@ -37,15 +37,16 @@ export function wallDistance(x, z) {
   return inside ? best : -best;
 }
 
-/** Keeps the centre of a hero on the floor: inside the walls, outside standing pillars, rubble and the ore. A helper for previews. The game has its own rules. */
+/** Keeps the centre of a hero on the floor: inside the walls, outside standing pillars, rubble, the frames of the portals and the ore. A helper for previews. The game has its own rules. */
 export function constrain(p, states = []) {
   let { x, z } = p;
   const m = layout.walk.margin, d = Math.SQRT1_2;
-  for (let pass = 0; pass < 3; pass++) {
+  for (let pass = 0; pass < 40; pass++) {
     layout.pillars.forEach((o, i) => {
       const r = states[i] === "collapsed" ? o.rubbleStop : o.stop, dx = x - o.x, dz = z - o.z, l = Math.hypot(dx, dz);
       if (l < r) { const k = r / (l || 1); x = o.x + (l ? dx * k : r); z = o.z + dz * k; }
     });
+    for (const g of layout.portals.list) for (const o of g.solid) { const dx = x - o.x, dz = z - o.z, l = Math.hypot(dx, dz); if (l < o.stop) { const k = o.stop / (l || 1); x = o.x + dx * k; z = o.z + dz * k; } }
     const s = layout.seam;
     if (Math.abs(x - s.x) < 1 && z < s.z + s.stop) z = s.z + s.stop;
     z = clamp(z, -10 + m, -m * 0);
@@ -97,14 +98,14 @@ export function plan(seed = 1, stairs = true) {
   const D = layout.door, S = layout.seam;
   segments.forEach((w, i) => {
     const kind = w.slope ? "slope-" : "", sin = Math.sin(w.yaw), cos = Math.cos(w.yaw);
-    const special = w.z === D.z && (Math.abs(w.x - D.x) < 1 || Math.abs(w.x - S.x) < 1);
+    const special = Math.hypot(w.x - D.x, w.z - D.z) < 1 || w.z === S.z && Math.abs(w.x - S.x) < 1;
     let k = 0;
     if (special) k = 5;
     else if (w.courses >= 3) { put(`wall-${kind}${pick("abc", "wall" + kind)}`, w.x, 0, w.z, w.yaw, 0.94 + 0.08 * r()); k = 3; }
     for (; k < w.courses; k++) put(`course-${kind}${Math.min(3, Math.floor((k + 1) / 2.6))}${pick("abc", "course")}`, w.x, k * H, w.z, w.yaw, 0.94 + 0.08 * r());
     put(w.courses >= 8 ? `crest-${kind}${pick("ab")}` : `cap-${kind}${w.courses < 3 ? "a" : pick("bc")}`, w.x, w.courses * H, w.z, w.yaw, 0.95 + 0.07 * r());
     const m = w.courses > 6 ? "c" : w.courses > 2 ? "b" : "a", high = { a: 1.25, b: 2.4, c: 3.9 }[m];
-    for (const [o, down] of [[1.3, 0.3], [2.7, 0.75]]) if (Math.hypot(w.x - sin * o - D.x, w.z - cos * o - D.z + 1.2) > 2.3) put("mass-" + m, w.x - sin * o, w.courses * H - high - down + 0.2 * r(), w.z - cos * o, w.yaw, 0.85 + 0.15 * r());
+    for (const [o, down] of [[w.z === S.z ? 1.5 : 1.3, 0.3], [2.7, 0.75]]) if (Math.hypot(w.x - sin * o - D.x + Math.sin(D.yaw) * 1.2, w.z - cos * o - D.z + Math.cos(D.yaw) * 1.2) > 2.3) put("mass-" + m, w.x - sin * o, w.courses * H - high - down + 0.2 * r(), w.z - cos * o, w.yaw, 0.85 + 0.15 * r());
   });
   layout.walls.path.forEach(([x, z], s) => {
     if (s === 0 || s === layout.walls.path.length - 1) return;
@@ -113,8 +114,8 @@ export function plan(seed = 1, stairs = true) {
     put("pier-cap", x, n * H, z, r());
   });
   put("seam", S.x, 0, S.z);
-  put("gate", D.x, 0, D.z);
-  const spots = [[-2.45, -9.93, 0], [0.7, -9.93, 0], [4.93, -5.1, -TAU / 4], [-4.93, -7.2, TAU / 4], [-3.6, -9.35, 0.7], [3.45, -2.53, -2.35]];
+  put("gate", D.x, 0, D.z, D.yaw);
+  const spots = [[-2.45, -9.93, 0], [2.93, -9.75, -0.4], [4.93, -5.1, -TAU / 4], [-4.93, -7.6, TAU / 4], [4.93, -7.3, -TAU / 4], [3.45, -2.53, -2.35]];
   for (const [x, z, yaw] of spots) put("tuft-" + pick("ab"), x, 0, z, yaw, 1);
   layout.lanterns.forEach(([x, y, z, yaw, s], i) => put("snail", x, y, z, yaw, 1) && (out.at(-1).scale = s, out.at(-1).lantern = i));
   if (stairs) for (let j = 0; j < layout.stairs.count; j++) {

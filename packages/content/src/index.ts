@@ -1,6 +1,7 @@
 import player from "../data/movement.json";
 import sweep from "../data/trainer-sweep.json";
 import miningData from "../data/mining.json";
+import journeyData from "../data/journey.json";
 import slimeData from "../data/slime.json";
 import fight from "../data/tree-fight.json";
 
@@ -247,8 +248,315 @@ export function readSlime(input: unknown) {
   return Object.freeze(s);
 }
 
+export type JourneyLeaderRule = "pickaxe_holder" | "take_turns" | "lower_slot";
+export type JourneyHomeTrigger = "both_on_arrival_pad" | "leader_on_arrival_pad";
+export type JourneyPortalRequirement = "always" | "all_solo_bosses" | "raid_beaten";
+
+export interface JourneyPlaceSpec {
+  readonly id: string;
+  readonly links: readonly string[];
+}
+
+export interface JourneyPortalSpec {
+  readonly id: string;
+  readonly fromPlace: string;
+  readonly toPlace: string;
+  readonly requires: JourneyPortalRequirement;
+}
+
+export interface JourneyResetOnHome {
+  readonly runBosses: boolean;
+  readonly portalHold: boolean;
+  readonly homeHold: boolean;
+}
+
+export interface JourneyKeepAcrossRuns {
+  readonly gold: boolean;
+  readonly silver: boolean;
+  readonly pickaxeHolder: boolean;
+  readonly beatenBossesForever: boolean;
+  readonly secretDoorOpen: boolean;
+}
+
+export interface JourneyConfig {
+  readonly version: 1;
+  readonly saveVersion: number;
+  readonly startPlace: string;
+  readonly homePlace: string;
+  readonly portalRoomPlace: string;
+  readonly raidPlace: string;
+  readonly raidBossId: string;
+  readonly secretDoorPlace: string;
+  readonly leaderRule: JourneyLeaderRule;
+  readonly portalHoldTicks: number;
+  readonly homeHoldTicks: number;
+  readonly homeTrigger: JourneyHomeTrigger;
+  readonly maxHealthPips: number;
+  readonly soloBossIds: readonly string[];
+  readonly places: readonly JourneyPlaceSpec[];
+  readonly portals: readonly JourneyPortalSpec[];
+  readonly resetOnHome: JourneyResetOnHome;
+  readonly keepAcrossRuns: JourneyKeepAcrossRuns;
+}
+
+const JOURNEY_FIELDS = [
+  "version",
+  "saveVersion",
+  "startPlace",
+  "homePlace",
+  "portalRoomPlace",
+  "raidPlace",
+  "raidBossId",
+  "secretDoorPlace",
+  "leaderRule",
+  "portalHoldTicks",
+  "homeHoldTicks",
+  "homeTrigger",
+  "maxHealthPips",
+  "soloBossIds",
+  "places",
+  "portals",
+  "resetOnHome",
+  "keepAcrossRuns",
+] as const;
+
+function nonEmptyString(value: unknown, field: string): string {
+  if (typeof value !== "string" || value.trim().length === 0) {
+    throw new Error(`${field} must be a non-empty string`);
+  }
+  return value;
+}
+
+function booleanField(record: Record<string, unknown>, key: string, name: string): boolean {
+  if (!Object.hasOwn(record, key) || typeof record[key] !== "boolean") {
+    throw new Error(`${name}.${key} must be a boolean`);
+  }
+  return record[key] as boolean;
+}
+
+export function readJourney(input: unknown): JourneyConfig {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw new Error("journey must be an object");
+  }
+  const record = input as Record<string, unknown>;
+  for (const field of JOURNEY_FIELDS) {
+    if (!Object.hasOwn(record, field)) {
+      throw new Error(`journey.${field} is required`);
+    }
+  }
+  if (Object.keys(record).length !== JOURNEY_FIELDS.length) {
+    throw new Error("Unknown journey field");
+  }
+  if (record.version !== 1) {
+    throw new Error("Unsupported journey version");
+  }
+  if (typeof record.saveVersion !== "number") {
+    throw new Error("journey.saveVersion must be an integer >= 1");
+  }
+  integer(record.saveVersion, "journey.saveVersion", 1);
+
+  const startPlace = nonEmptyString(record.startPlace, "journey.startPlace");
+  const homePlace = nonEmptyString(record.homePlace, "journey.homePlace");
+  const portalRoomPlace = nonEmptyString(record.portalRoomPlace, "journey.portalRoomPlace");
+  const raidPlace = nonEmptyString(record.raidPlace, "journey.raidPlace");
+  const raidBossId = nonEmptyString(record.raidBossId, "journey.raidBossId");
+  const secretDoorPlace = nonEmptyString(record.secretDoorPlace, "journey.secretDoorPlace");
+
+  const leaderRule = record.leaderRule;
+  if (
+    leaderRule !== "pickaxe_holder" &&
+    leaderRule !== "take_turns" &&
+    leaderRule !== "lower_slot"
+  ) {
+    throw new Error("journey.leaderRule must be pickaxe_holder, take_turns, or lower_slot");
+  }
+
+  const homeTrigger = record.homeTrigger;
+  if (
+    homeTrigger !== "both_on_arrival_pad" &&
+    homeTrigger !== "leader_on_arrival_pad"
+  ) {
+    throw new Error("journey.homeTrigger must be both_on_arrival_pad or leader_on_arrival_pad");
+  }
+
+  if (typeof record.portalHoldTicks !== "number") {
+    throw new Error("journey.portalHoldTicks must be an integer >= 1");
+  }
+  integer(record.portalHoldTicks, "journey.portalHoldTicks", 1);
+  if (record.portalHoldTicks > MAX_ACTION_TICKS) {
+    throw new Error("journey.portalHoldTicks exceeds one minute");
+  }
+
+  if (typeof record.homeHoldTicks !== "number") {
+    throw new Error("journey.homeHoldTicks must be an integer >= 1");
+  }
+  integer(record.homeHoldTicks, "journey.homeHoldTicks", 1);
+  if (record.homeHoldTicks > MAX_ACTION_TICKS) {
+    throw new Error("journey.homeHoldTicks exceeds one minute");
+  }
+
+  if (typeof record.maxHealthPips !== "number") {
+    throw new Error("journey.maxHealthPips must be an integer >= 1");
+  }
+  integer(record.maxHealthPips, "journey.maxHealthPips", 1);
+  if (record.maxHealthPips > 100) {
+    throw new Error("journey.maxHealthPips cannot exceed 100");
+  }
+
+  if (!Array.isArray(record.soloBossIds) || record.soloBossIds.length === 0) {
+    throw new Error("journey.soloBossIds must be a non-empty array");
+  }
+  const soloBossSet = new Set<string>();
+  const soloBossIds: string[] = [];
+  for (let i = 0; i < record.soloBossIds.length; i++) {
+    const id = nonEmptyString(record.soloBossIds[i], `journey.soloBossIds[${i}]`);
+    if (soloBossSet.has(id)) {
+      throw new Error(`Duplicate solo boss id: ${id}`);
+    }
+    if (id === raidBossId) {
+      throw new Error("raidBossId cannot also be in soloBossIds");
+    }
+    soloBossSet.add(id);
+    soloBossIds.push(id);
+  }
+
+  if (!Array.isArray(record.places) || record.places.length === 0) {
+    throw new Error("journey.places must be a non-empty array");
+  }
+  const placeIds = new Set<string>();
+  const rawPlaces: { id: string; links: string[] }[] = [];
+  for (let i = 0; i < record.places.length; i++) {
+    const p = record.places[i];
+    if (!p || typeof p !== "object" || Array.isArray(p)) {
+      throw new Error(`journey.places[${i}] must be an object`);
+    }
+    const pr = p as Record<string, unknown>;
+    if (Object.keys(pr).length !== 2 || !Object.hasOwn(pr, "id") || !Object.hasOwn(pr, "links")) {
+      throw new Error(`journey.places[${i}] must have exact keys id and links`);
+    }
+    const id = nonEmptyString(pr.id, `journey.places[${i}].id`);
+    if (placeIds.has(id)) {
+      throw new Error(`Duplicate place id: ${id}`);
+    }
+    if (!Array.isArray(pr.links)) {
+      throw new Error(`journey.places[${i}].links must be an array`);
+    }
+    const links = pr.links.map((l, j) => nonEmptyString(l, `journey.places[${i}].links[${j}]`));
+    placeIds.add(id);
+    rawPlaces.push({ id, links });
+  }
+  for (const p of rawPlaces) {
+    for (const target of p.links) {
+      if (!placeIds.has(target)) {
+        throw new Error(`Place ${p.id} links to unknown place ${target}`);
+      }
+    }
+  }
+  for (const [label, placeId] of [
+    ["startPlace", startPlace],
+    ["homePlace", homePlace],
+    ["portalRoomPlace", portalRoomPlace],
+    ["raidPlace", raidPlace],
+    ["secretDoorPlace", secretDoorPlace],
+  ] as const) {
+    if (!placeIds.has(placeId)) {
+      throw new Error(`journey.${label} references unknown place ${placeId}`);
+    }
+  }
+  const places: readonly JourneyPlaceSpec[] = Object.freeze(
+    rawPlaces.map((p) => Object.freeze({ id: p.id, links: Object.freeze([...p.links]) })),
+  );
+
+  if (!Array.isArray(record.portals) || record.portals.length === 0) {
+    throw new Error("journey.portals must be a non-empty array");
+  }
+  const portalIds = new Set<string>();
+  const portals: JourneyPortalSpec[] = [];
+  for (let i = 0; i < record.portals.length; i++) {
+    const raw = record.portals[i];
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      throw new Error(`journey.portals[${i}] must be an object`);
+    }
+    const pr = raw as Record<string, unknown>;
+    const portalFields = ["id", "fromPlace", "toPlace", "requires"] as const;
+    if (
+      Object.keys(pr).length !== portalFields.length ||
+      !portalFields.every((f) => Object.hasOwn(pr, f))
+    ) {
+      throw new Error(`journey.portals[${i}] must have exact keys id, fromPlace, toPlace, requires`);
+    }
+    const id = nonEmptyString(pr.id, `journey.portals[${i}].id`);
+    if (portalIds.has(id)) {
+      throw new Error(`Duplicate portal id: ${id}`);
+    }
+    const fromPlace = nonEmptyString(pr.fromPlace, `journey.portals[${i}].fromPlace`);
+    const toPlace = nonEmptyString(pr.toPlace, `journey.portals[${i}].toPlace`);
+    if (!placeIds.has(fromPlace) || !placeIds.has(toPlace)) {
+      throw new Error(`journey.portals[${i}] references unknown place`);
+    }
+    const req = pr.requires;
+    if (req !== "always" && req !== "all_solo_bosses" && req !== "raid_beaten") {
+      throw new Error(`journey.portals[${i}].requires is invalid`);
+    }
+    portalIds.add(id);
+    portals.push(Object.freeze({ id, fromPlace, toPlace, requires: req }));
+  }
+
+  const rawReset = record.resetOnHome;
+  if (!rawReset || typeof rawReset !== "object" || Array.isArray(rawReset)) {
+    throw new Error("journey.resetOnHome must be an object");
+  }
+  const rr = rawReset as Record<string, unknown>;
+  if (Object.keys(rr).length !== 3) {
+    throw new Error("Unknown journey.resetOnHome field");
+  }
+  const resetOnHome: JourneyResetOnHome = Object.freeze({
+    runBosses: booleanField(rr, "runBosses", "journey.resetOnHome"),
+    portalHold: booleanField(rr, "portalHold", "journey.resetOnHome"),
+    homeHold: booleanField(rr, "homeHold", "journey.resetOnHome"),
+  });
+
+  const rawKeep = record.keepAcrossRuns;
+  if (!rawKeep || typeof rawKeep !== "object" || Array.isArray(rawKeep)) {
+    throw new Error("journey.keepAcrossRuns must be an object");
+  }
+  const rk = rawKeep as Record<string, unknown>;
+  if (Object.keys(rk).length !== 5) {
+    throw new Error("Unknown journey.keepAcrossRuns field");
+  }
+  const keepAcrossRuns: JourneyKeepAcrossRuns = Object.freeze({
+    gold: booleanField(rk, "gold", "journey.keepAcrossRuns"),
+    silver: booleanField(rk, "silver", "journey.keepAcrossRuns"),
+    pickaxeHolder: booleanField(rk, "pickaxeHolder", "journey.keepAcrossRuns"),
+    beatenBossesForever: booleanField(rk, "beatenBossesForever", "journey.keepAcrossRuns"),
+    secretDoorOpen: booleanField(rk, "secretDoorOpen", "journey.keepAcrossRuns"),
+  });
+
+  return Object.freeze({
+    version: 1,
+    saveVersion: record.saveVersion,
+    startPlace,
+    homePlace,
+    portalRoomPlace,
+    raidPlace,
+    raidBossId,
+    secretDoorPlace,
+    leaderRule,
+    portalHoldTicks: record.portalHoldTicks,
+    homeHoldTicks: record.homeHoldTicks,
+    homeTrigger,
+    maxHealthPips: record.maxHealthPips,
+    soloBossIds: Object.freeze(soloBossIds),
+    places,
+    portals: Object.freeze(portals),
+    resetOnHome,
+    keepAcrossRuns,
+  });
+}
+
 export const movement = readMovement(player);
 export const trainerSweep = readSweep(sweep);
 export const mining = readMining(miningData);
+export const journey = readJourney(journeyData);
 export const treeFight = readTreeFight(fight);
 export const slime = readSlime(slimeData);

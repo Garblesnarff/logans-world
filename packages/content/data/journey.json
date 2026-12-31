@@ -1,0 +1,83 @@
+{
+  "version": 1,
+  "saveVersion": 1,
+  "startPlace": "hut",
+  "homePlace": "hut",
+  "portalRoomPlace": "portalRoom",
+  "raidPlace": "raid",
+  "raidBossId": "raid",
+  "secretDoorPlace": "deep1",
+  "leaderRule": "pickaxe_holder",
+  "portalHoldTicks": 45,
+  "homeHoldTicks": 30,
+  "homeTrigger": "both_on_arrival_pad",
+  "maxHealthPips": 6,
+  "soloBossIds": ["tree", "mars", "ice"],
+  "places": [
+    { "id": "hut", "links": ["road"] },
+    { "id": "road", "links": ["hut", "stairs"] },
+    { "id": "stairs", "links": ["road", "portalRoom"] },
+    {
+      "id": "portalRoom",
+      "links": [
+        "stairs",
+        "treeDungeon",
+        "marsDungeon",
+        "iceDungeon",
+        "raid",
+        "deep1"
+      ]
+    },
+    { "id": "treeDungeon", "links": ["portalRoom"] },
+    { "id": "marsDungeon", "links": ["portalRoom"] },
+    { "id": "iceDungeon", "links": ["portalRoom"] },
+    { "id": "raid", "links": ["portalRoom"] },
+    { "id": "deep1", "links": ["portalRoom", "deep2"] },
+    { "id": "deep2", "links": ["deep1", "deep3"] },
+    { "id": "deep3", "links": ["deep2"] }
+  ],
+  "portals": [
+    {
+      "id": "portal-tree",
+      "fromPlace": "portalRoom",
+      "toPlace": "treeDungeon",
+      "requires": "always"
+    },
+    {
+      "id": "portal-mars",
+      "fromPlace": "portalRoom",
+      "toPlace": "marsDungeon",
+      "requires": "always"
+    },
+    {
+      "id": "portal-ice",
+      "fromPlace": "portalRoom",
+      "toPlace": "iceDungeon",
+      "requires": "always"
+    },
+    {
+      "id": "portal-raid",
+      "fromPlace": "portalRoom",
+      "toPlace": "raid",
+      "requires": "all_solo_bosses"
+    },
+    {
+      "id": "portal-secret-door",
+      "fromPlace": "portalRoom",
+      "toPlace": "deep1",
+      "requires": "raid_beaten"
+    }
+  ],
+  "resetOnHome": {
+    "runBosses": true,
+    "portalHold": true,
+    "homeHold": true
+  },
+  "keepAcrossRuns": {
+    "gold": true,
+    "silver": true,
+    "pickaxeHolder": true,
+    "beatenBossesForever": true,
+    "secretDoorOpen": true
+  }
+}

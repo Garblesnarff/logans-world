@@ -12,6 +12,7 @@ import type { MiningEvent } from "../../../packages/simulation/src/mining";
 import {
   createSlime,
   stepSlime,
+  type SlimeAllyStrike,
   type SlimeEvent,
   type SlimePhase,
   type SlimeState,
@@ -71,6 +72,8 @@ export type SlimeHit = {
   tick: number;
   /** Degrees between the face and the place of the hit. */
   angle: number;
+  /** Nubby did it. Then the slot says nothing. */
+  ally: boolean;
 };
 
 export function slimePlay(floor: (p: Point) => number, place: Hideout = HIDEOUT) {
@@ -127,6 +130,10 @@ export function slimePlay(floor: (p: Point) => number, place: Hideout = HIDEOUT)
     /** A throw from here goes to the slime, if nothing else is nearer than other metres. */
     inReach: (p: Point, other = Infinity) =>
       awake() && from(p) <= THROW_RANGE && from(p) < other,
+    /** It is out of the ground, and a hit counts. */
+    get awake() {
+      return awake();
+    },
     /** This hero tries it alone, and only a friend can hit the red side. */
     needsFriend: (i: number) =>
       friend[i] !== null &&
@@ -152,12 +159,16 @@ export function slimePlay(floor: (p: Point) => number, place: Hideout = HIDEOUT)
       if (state.phase === "hidden" || !state.bodyRadius) return { x: p.x, z: p.z };
       return pushOut(old, p, [{ centre: state, radius: state.bodyRadius + HERO }]);
     },
-    /** mined: the raw events of the mining rules on this tick, for the swings. */
+    /**
+     * mined: the raw events of the mining rules on this tick, for the swings.
+     * allies: the punches of Nubby. They are never red, and he is not the friend.
+     */
     step(
       tick: number,
       players: readonly Player[],
       inputs: readonly { shoot: boolean; dodging: boolean }[],
       mined: readonly MiningEvent[] = [],
+      allies: readonly SlimeAllyStrike[] = [],
     ) {
       now = tick;
       const landed = throws.step(
@@ -172,7 +183,7 @@ export function slimePlay(floor: (p: Point) => number, place: Hideout = HIDEOUT)
         state,
         // The game always has two heroes. Who stands far away is not in this meeting.
         players.filter((_, i) => near[i]),
-        [...landed, ...mined],
+        [...landed, ...mined, ...allies],
         place.bounds,
         config,
       );
@@ -192,10 +203,11 @@ export function slimePlay(floor: (p: Point) => number, place: Hideout = HIDEOUT)
         } else if (e.type === "safeHit" || e.type === "needsFriend" || e.type === "redHit") {
           const kind =
             e.type === "redHit" ? "red" : e.type === "safeHit" ? "safe" : "needsFriend";
-          lastHit = { kind, slot: e.slot, tick, angle: e.angleFromFaceDeg };
+          const ally = allies.some((a) => a.segment.attackId === e.hitId);
+          lastHit = { kind, slot: e.slot, tick, angle: e.angleFromFaceDeg, ally };
           const i = e.slot - 1;
-          if (kind === "safe") alone[i] = near[1 - i] ? 0 : alone[i] + 1;
-          if (kind === "needsFriend" || alone[i] >= LONE_HITS) friend[i] = tick;
+          if (kind === "safe" && !ally) alone[i] = near[1 - i] ? 0 : alone[i] + 1;
+          if (!ally && (kind === "needsFriend" || alone[i] >= LONE_HITS)) friend[i] = tick;
           if (kind !== "needsFriend") {
             // A hit in the middle of a hop ends the hop, and its landing makes no sound.
             say(kind === "red" ? "RedHit" : "SafeHit", hop);

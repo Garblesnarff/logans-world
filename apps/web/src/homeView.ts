@@ -11,6 +11,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { createHut } from "../../../assets/environments/hut/hut.js";
 import type { Nubby } from "../../../assets/models/nubby/nubby";
 import { hut as layout } from "./home";
+import { BASKET } from "./nubbyWay";
 import type { HomeChange } from "./homePlay";
 import { fade, lightsOf, thin, type Mood } from "./routeView";
 import type { Route } from "./route";
@@ -18,8 +19,6 @@ import type { Route } from "./route";
 const MOTHS = 400;
 /** On a phone or in a tall window the moths would cover the room. */
 const FEW_MOTHS = 160;
-/** The hut kit has this height only in its preview (stage.js). */
-const BASKET_HEIGHT = 0.24;
 const SEA = -2.66;
 /** The road of the kit ends this far from the door. Metres. */
 const YARD_ROAD = 6.75;
@@ -479,7 +478,7 @@ export function homeView(
     async loadNubby(renderer: T.WebGLRenderer, camera: T.Camera) {
       const { createNubby } = await import("../../../assets/models/nubby/nubby.js");
       const made = await createNubby(T, GLTFLoader, { coins: 1, reducedMotion });
-      made.place(0, { ...layout.nubby[0], y: BASKET_HEIGHT });
+      made.place(0, { ...BASKET.spot, y: BASKET.height });
       made.play(0, "Sit", { tick: 0 });
       made.root.visible = false;
       root.add(made.root);
@@ -517,7 +516,7 @@ export function homeView(
       heroes: T.Vector3[],
       tick: number,
       mood: Readonly<Mood>,
-      { on, night, started }: { on: boolean; night: number; started: boolean },
+      { on, night, started, nubbyHome }: { on: boolean; night: number; started: boolean; nubbyHome: boolean },
     ) {
       show(on);
       const part = on ? home.seen(heroes) : 0;
@@ -542,7 +541,7 @@ export function homeView(
         kit.view(camera, at);
         kit.sample(tick);
         if (nubby) {
-          nubby.root.visible = kit.root.getObjectByName("inside")!.visible;
+          nubby.root.visible = nubbyHome && kit.root.getObjectByName("inside")!.visible;
           nubby.view(camera);
           nubby.sample(tick);
         }

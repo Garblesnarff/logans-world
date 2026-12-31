@@ -127,8 +127,12 @@ def leaf(full=True):
     return im
 
 
-def coin(size=22):
+SILVER = {"base": (206, 214, 226), "edge": (128, 140, 164), "shine": (246, 250, 255), "mark": (74, 82, 112)}  # the same coin in cool greys
+
+
+def coin(size=22, silver=False):
     r = size - 1
+    GOLD, AMBER, SHINE, BROWN = (SILVER[k] for k in ("base", "edge", "shine", "mark")) if silver else (globals()[k] for k in ("GOLD", "AMBER", "SHINE", "BROWN"))
     im = poly(size, size, (AMBER, "ellipse", (0, 0, r, r)), (GOLD, "ellipse", (0, 0, r - 1, r - 2)), (AMBER, "ellipse", (3, 3, r - 4, r - 4)), (SHINE, "ellipse", (4, 4, r - 4, r - 4)), (GOLD, "ellipse", (6, 6, r - 4, r - 4)))
     m = size // 2 - 1  # a small pickaxe as the picture on the coin
     d = ImageDraw.Draw(im)

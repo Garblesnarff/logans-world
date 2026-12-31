@@ -2,6 +2,7 @@
 
     python build_nubby.py                 (pip install bpy==5.3.1 numpy)
     python build_nubby.py --ideas OUT     the three silhouettes for the comparison
+    python build_nubby.py --pink          the first look, if Logan wants it back. Only the colours differ
 
 The cube writer of ../tree-response is read, never written. Output is identical on every run.
 """

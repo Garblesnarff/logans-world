@@ -1,5 +1,5 @@
 export type HeroHealth = "full" | "hurt" | "out";
-export type Hint = "move" | "dodge" | "throw" | "swing" | "behind" | "friend" | "walk" | "join";
+export type Hint = "move" | "dodge" | "throw" | "swing" | "behind" | "friend" | "slime" | "walk" | "join";
 export type TreePhase = "fight" | "stagger" | "beaten";
 export interface HeroState {
   health: HeroHealth;

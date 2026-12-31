@@ -52,7 +52,15 @@
  *   wins: the look-ahead target is framed around, not past.
  *   In `free` mode the same enclosure caps the eye under the
  *   roof: eye height may not exceed mean foot elevation +
- *   4.5 m, by reducing pitch (never by moving the target).
+ *   4.5 m, by flattening the eye toward the target. This
+ *   deliberately overrides the free-view 10 degree minimum
+ *   pitch at the landing (35 degrees at distance 12 becomes
+ *   about 17.6 degrees; some inputs reach about 7 degrees):
+ *   staying out of the roof wins over the pitch floor, and
+ *   only inside the enclosure. The look-ahead also moves
+ *   the target up to 2.5 m from the players' midpoint while
+ *   enclosed; outside the enclosure the target is exactly
+ *   the midpoint described below.
  *
  * Framing guarantee
  * -----------------

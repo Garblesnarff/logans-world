@@ -748,6 +748,10 @@ function draw(t: number) {
           .reduce((a, b) => (b.progress > a.progress ? b : a)),
         heights: state.players.map((p) => route.height(p)),
         stop: active && state.players.some((p) => route.atStop(p)),
+        // Read-only picture state (issue #112): whether the
+        // entrance is shown and the mood the view applied.
+        entranceShown: under?.shown ?? false,
+        moodApplied: under?.mood ?? 0,
       },
       players: state.players,
       clips: actors.map((a) => [a.motion?.name, a.motion?.time]),
@@ -756,6 +760,7 @@ function draw(t: number) {
       pillar: !pillar.userData.blocked,
       tree: !boss.userData.blocked,
       // From the drawn bodies, not from what the camera was told.
+      feet: actors.map((a) => a.g.position.clone().project(camera).toArray()),
       heads: actors.map((a) =>
         a.g.position
           .clone()

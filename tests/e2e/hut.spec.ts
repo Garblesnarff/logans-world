@@ -48,6 +48,7 @@ interface DebugFrame {
   hud: { hearts: number[]; beats: { kind: string; tick: number }[] };
   route: { ready: boolean; gate: string; zone: string; night: number; heights: number[]; moodApplied: number };
   room: { ready: boolean };
+  environment: { reducedMotion: boolean };
   home: Home | null;
 }
 /** What the page itself saw on every drawn frame. */
@@ -581,11 +582,13 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     await finish(page);
   });
 
-  test("a tall window has fewer moths, reduced motion is respected, and both heroes stay in the picture", async ({
+  test("a tall window with reduced motion has fewer moths, and both heroes stay in the picture", async ({
     page,
   }, info) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     let f = await open(page, { size: TALL });
+    // The hut kit gets the same setting. Its moths then fly slowly and sit for longer.
+    expect(f.environment.reducedMotion).toBe(true);
     expect(f.home.moths).toBe(160);
     for (const mode of ["low", "high"] as const) {
       await view(page, mode);

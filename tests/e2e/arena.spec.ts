@@ -123,6 +123,13 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     viewport = { width: 1120, height: 630 },
   ): Promise<DebugFrame> {
     await page.setViewportSize(viewport);
+    // Slow-runner reproduction (issue #125): ARENA_CPU_THROTTLE=6
+    // throttles the page CPU 6x via CDP.
+    const throttle = Number(process.env.ARENA_CPU_THROTTLE ?? 0);
+    if (throttle > 1) {
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send("Emulation.setCPUThrottlingRate", { rate: throttle });
+    }
     if (!errorsOf(page).length) {
       page.on("pageerror", (e) => errorsOf(page).push(`pageerror: ${e.message}`));
       page.on("console", (m) => {
@@ -503,64 +510,114 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
 
   test("held movement keeps its heading from rotated orbit through a lock and back", async ({
     page,
-  }) => {
+  }, info) => {
     await gotoArena(page);
     // Give P1 open ground to travel west across: south-east first,
     // away from the bridge walls and the pillar.
     await driveTo(page, 0, 2, 4, 0.7);
-    const direction = (a: DebugFrame, b: DebugFrame) => {
-      const dx = b.players[0].x - a.players[0].x;
-      const dz = b.players[0].z - a.players[0].z;
-      return { dx, dz, angle: Math.atan2(dx, dz) };
-    };
     const angleDiff = (a: number, b: number) =>
       Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
 
-    await page.keyboard.down("KeyW");
-    try {
-      // Orbit while holding forward: drag left so yaw goes positive
-      // and the eye swings toward +X.
-      await page.mouse.move(560, 315);
-      await page.mouse.down();
-      await page.mouse.move(310, 315, { steps: 5 });
-      await page.mouse.up();
-      let before = await frame(page);
-      expect(before.eye[0]).toBeGreaterThan(2); // eye toward +X
-      let after = await holdTicks(page, [], 18);
-      const orbitDir = direction(before, after);
-      expect(Math.hypot(orbitDir.dx, orbitDir.dz)).toBeGreaterThan(0.5);
+    // Orbit first (drag left, yaw positive, eye toward +X), then
+    // hold W. Issue #125: holding W across Playwright waits made
+    // travel distance depend on runner speed; on slow runners
+    // the hero reached the bridge south edge (z = -2), slid
+    // west along it, and the measured heading bent past 25
+    // degrees. The whole held sequence now runs in-page on
+    // simulation ticks: W held throughout, mode changes and
+    // heading windows at fixed tick offsets, so total travel
+    // is bounded however slow the runner is.
+    await page.mouse.move(560, 315);
+    await page.mouse.down();
+    await page.mouse.move(310, 315, { steps: 5 });
+    await page.mouse.up();
+    const orbited = await frame(page);
+    expect(orbited.eye[0]).toBeGreaterThan(2); // eye toward +X
 
-      // Lock to low view without releasing W: heading must be held,
-      // not snap to lock-forward (-Z).
-      await page.keyboard.press("KeyC");
-      await waitForFrame(page, (f) => f.mode === "low", "low lock");
-      before = await frame(page);
-      after = await holdTicks(page, [], 18);
-      const lockDir = direction(before, after);
-      expect(angleDiff(lockDir.angle, orbitDir.angle)).toBeLessThan(
-        (25 * Math.PI) / 180,
-      );
-      // And it is genuinely not lock-forward: -Z would be angle PI.
-      expect(angleDiff(lockDir.angle, Math.PI)).toBeGreaterThan(
-        (40 * Math.PI) / 180,
-      );
-
-      // Back to free (low -> high -> free), still holding W:
-      // camera-relative heading resumes.
-      await page.keyboard.press("KeyC");
-      await waitForFrame(page, (f) => f.mode === "high", "high lock");
-      await page.keyboard.press("KeyC");
-      await waitForFrame(page, (f) => f.mode === "free", "free again");
-      before = await frame(page);
-      after = await holdTicks(page, [], 18);
-      const freeDir = direction(before, after);
-      expect(angleDiff(freeDir.angle, orbitDir.angle)).toBeLessThan(
-        (25 * Math.PI) / 180,
-      );
-      expectHeadsFramed(after);
-    } finally {
-      await page.keyboard.up("KeyW");
-    }
+    type Sample = { tick: number; x: number; z: number; mode: string };
+    const samples = await page.evaluate(
+      () =>
+        new Promise<Record<string, Sample>>((resolve) => {
+          const canvas = document.querySelector("canvas")!;
+          const read = (): DebugFrame =>
+            JSON.parse(canvas.dataset.frame!) as DebugFrame;
+          const key = (code: string, type: "keydown" | "keyup") =>
+            window.dispatchEvent(
+              new KeyboardEvent(type, { code, bubbles: true }),
+            );
+          const out: Record<string, Sample> = {};
+          let start = -1;
+          const mark = (name: string, f: DebugFrame) => {
+            out[name] = {
+              tick: f.tick,
+              x: f.players[0].x,
+              z: f.players[0].z,
+              mode: f.mode,
+            };
+          };
+          const observer = new MutationObserver(() => {
+            const f = read();
+            if (start < 0) {
+              start = f.tick;
+              mark("orbitStart", f);
+              key("KeyW", "keydown");
+              return;
+            }
+            const t = f.tick - start;
+            if (t >= 18 && !out.orbitEnd) {
+              mark("orbitEnd", f);
+              key("KeyC", "keydown");
+              key("KeyC", "keyup");
+            } else if (t >= 24 && !out.lockStart) mark("lockStart", f);
+            else if (t >= 42 && !out.lockEnd) {
+              mark("lockEnd", f);
+              key("KeyC", "keydown");
+              key("KeyC", "keyup");
+            } else if (t >= 48 && !out.highSeen) {
+              mark("highSeen", f);
+              key("KeyC", "keydown");
+              key("KeyC", "keyup");
+            } else if (t >= 54 && !out.freeStart) mark("freeStart", f);
+            else if (t >= 72 && !out.freeEnd) {
+              mark("freeEnd", f);
+              key("KeyW", "keyup");
+              observer.disconnect();
+              resolve(out);
+            }
+          });
+          observer.observe(canvas, {
+            attributes: true,
+            attributeFilter: ["data-frame"],
+          });
+        }),
+    );
+    const direction = (a: Sample, b: Sample) => ({
+      dx: b.x - a.x,
+      dz: b.z - a.z,
+      angle: Math.atan2(b.x - a.x, b.z - a.z),
+    });
+    info.annotations.push({
+      type: "heading-samples",
+      description: JSON.stringify(samples),
+    });
+    const orbitDir = direction(samples.orbitStart, samples.orbitEnd);
+    expect(Math.hypot(orbitDir.dx, orbitDir.dz)).toBeGreaterThan(0.5);
+    expect(samples.lockStart.mode).toBe("low");
+    const lockDir = direction(samples.lockStart, samples.lockEnd);
+    expect(angleDiff(lockDir.angle, orbitDir.angle)).toBeLessThan(
+      (25 * Math.PI) / 180,
+    );
+    // And it is genuinely not lock-forward: -Z would be angle PI.
+    expect(angleDiff(lockDir.angle, Math.PI)).toBeGreaterThan(
+      (40 * Math.PI) / 180,
+    );
+    expect(samples.highSeen.mode).toBe("high");
+    expect(samples.freeStart.mode).toBe("free");
+    const freeDir = direction(samples.freeStart, samples.freeEnd);
+    expect(angleDiff(freeDir.angle, orbitDir.angle)).toBeLessThan(
+      (25 * Math.PI) / 180,
+    );
+    expectHeadsFramed(await frame(page));
     expectNoErrors(page);
   });
 
@@ -716,8 +773,23 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     page,
   }, testInfo) => {
     await gotoArena(page);
-    // Both up the bridge ramp together.
-    let f = await holdTicks(page, ["KeyW", "ArrowUp"], 50);
+    // Both up the bridge ramp together. Hold until both are
+    // past z -2.8, not for a tick count: key-up/down latency
+    // on slow runners ate ticks and CI saw P2 at -2.667
+    // (issue #125 director review).
+    await page.keyboard.down("KeyW");
+    await page.keyboard.down("ArrowUp");
+    let f: DebugFrame;
+    try {
+      f = await waitForFrame(
+        page,
+        (fr) => fr.players[0].z < -2.8 && fr.players[1].z < -2.8,
+        "both heroes up the bridge ramp",
+      );
+    } finally {
+      await page.keyboard.up("KeyW");
+      await page.keyboard.up("ArrowUp");
+    }
     expect(f.players[0].z).toBeLessThan(-2.8);
     expect(f.players[1].z).toBeLessThan(-2.8);
     for (const mode of ["low", "high"] as const) {

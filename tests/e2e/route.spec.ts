@@ -21,6 +21,7 @@ interface DebugFrame {
   mode: "free" | "low" | "high";
   players: { slot: number; x: number; z: number; dodgeTicks: number }[];
   heads: [number, number, number][];
+  feet: [number, number, number][];
   eye: [number, number, number];
   clips: [string | null, number][];
   stones: { hp: number; dressing: string | null }[] | null;
@@ -33,6 +34,8 @@ interface DebugFrame {
     progress: number;
     heights: number[];
     stop: boolean;
+    entranceShown: boolean;
+    moodApplied: number;
   };
   room: { ready: boolean };
 }
@@ -317,7 +320,23 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
         expect(route.zone).toBe("stairs");
         route.heights.forEach((h, i) => expect(h).toBeLessThan(last[i] - 0.5));
         last = route.heights;
-        if (z === -34.3) await shot(page, info, `${mode}-stairs`);
+        if (z === -34.3) {
+          if (mode === "high") {
+            // Browser proof of the stairs blend (issue #112):
+            // reverted 55-degree/14 m high view puts the eye
+            // ~12 m above mean foot elevation here; blended
+            // 28-degree/9 m keeps it under 6.5 m.
+            const meanHeight =
+              stairs.route.heights.reduce((a, b) => a + b, 0) /
+              stairs.route.heights.length;
+            info.annotations.push({
+              type: "high-stairs-eye",
+              description: `eye y ${stairs.eye[1].toFixed(2)} mean height ${meanHeight.toFixed(2)}`,
+            });
+            expect(stairs.eye[1]).toBeLessThan(meanHeight + 6.5);
+          }
+          await shot(page, info, `${mode}-stairs`);
+        }
       }
       await drive(page, both(-43.3));
       // Keep walking: the floor of the room goes on, as low as the landing was.
@@ -384,6 +403,8 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
       type: "split-party",
       description: `eye ${split.eye.map((v) => v.toFixed(1)).join(",")} heads ${JSON.stringify(split.heads.map((h) => h.map((v) => +v.toFixed(2))))} reach ${seen.reach.toFixed(3)}`,
     });
+    await view(page, "high");
+    await ticks(page, 5);
     await shot(page, info, "split-party");
     expect(errors.get(page)).toEqual([]);
   });
@@ -458,6 +479,9 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     await toRoad(page);
     const night = await drive(page, both(-20));
     expect(night.route.night).toBeGreaterThan(0.5);
+    // Picture state, not player position (issue #112).
+    expect(night.route.entranceShown).toBe(true);
+    expect(night.route.moodApplied).toBeGreaterThan(0.5);
     for (const key of ["KeyB", "KeyT"] as const) {
       await page.keyboard.press(key);
       const drill = await until(
@@ -466,6 +490,8 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
         (f) => f.route.night === 0 && f.route.zone === "meadow",
       );
       expect(drill.route.gate).toBe("dormant");
+      expect(drill.route.entranceShown).toBe(false);
+      expect(drill.route.moodApplied).toBe(0);
       await shot(page, info, `drill-${key}-daylight`);
       await page.keyboard.press(key);
       await until(
@@ -477,6 +503,8 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
       const road = await drive(page, both(-13));
       expect(road.route.zone).toBe("road");
       expect(road.route.night).toBeGreaterThan(0);
+      expect(road.route.entranceShown).toBe(true);
+      expect(road.route.moodApplied).toBeGreaterThan(0);
       await page.keyboard.press("Enter");
       await until(page, "reset between drills", (f) => f.route.zone === "meadow");
     }
@@ -562,6 +590,11 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
         expect(Math.abs(head[0])).toBeLessThanOrEqual(0.881);
         expect(Math.abs(head[1])).toBeLessThanOrEqual(0.881);
         expect(head[2]).toBeLessThan(1);
+      }
+      for (const foot of f.feet) {
+        expect(Math.abs(foot[0])).toBeLessThanOrEqual(0.881);
+        expect(Math.abs(foot[1])).toBeLessThanOrEqual(0.881);
+        expect(foot[2]).toBeLessThan(1);
       }
       await shot(page, info, `portrait-${name}`);
     }

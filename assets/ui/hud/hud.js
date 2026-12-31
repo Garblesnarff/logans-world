@@ -3,8 +3,8 @@ import map from "./hud.json";
 
 export const atlasUrl = new URL("./hud.png", import.meta.url).href;
 export const sprites = map.sprites;
-export const HINTS = ["move", "dodge", "throw", "swing", "behind", "friend", "walk", "join"];
-/** Which key or button goes with a hint. "friend" has none: the other hero acts. */
+export const HINTS = ["move", "dodge", "throw", "swing", "behind", "friend", "slime", "walk", "join"];
+/** Which key or button goes with a hint. "friend" and "slime" have none: the other hero acts. */
 const KEYS = {
   move: ["keys-move-1", "keys-move-2", "pad-move"], walk: ["keys-move-1", "keys-move-2", "pad-move"], behind: ["keys-move-1", "keys-move-2", "pad-move"],
   dodge: ["key-space", "key-shift", "pad-dodge"], throw: ["key-f", "key-l", "pad-throw"], swing: ["key-e", "key-k", "pad-swing"], join: ["pad-dodge", "pad-dodge", "pad-dodge"], // only a gamepad joins, with its bottom button

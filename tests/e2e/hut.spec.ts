@@ -158,7 +158,7 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
       ),
     );
 
-  async function open(page: Page, { meadow = false, size = WIDE } = {}) {
+  async function open(page: Page, { meadow = false, hard = false, size = WIDE } = {}) {
     const seen: string[] = [];
     errors.set(page, seen);
     page.on("pageerror", (e) => seen.push(`pageerror: ${e.message}`));
@@ -170,7 +170,7 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
       if (r.status() >= 400) seen.push(`${r.status()}: ${r.url()}`);
     });
     await page.setViewportSize(size);
-    await page.goto(`${baseUrl}/?debug=frame${meadow ? "&start=meadow" : ""}`);
+    await page.goto(`${baseUrl}/?debug=frame${meadow ? "&start=meadow" : ""}${hard ? "&spell=hard" : ""}`);
     const f = await until(
       page,
       "the game to load",
@@ -461,7 +461,8 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
   test("a hero who is knocked out in the meadow wakes up on the rug, and gets well there", async ({
     page,
   }, info) => {
-    await open(page, { meadow: true });
+    // In the game a spell leaves the last pip. This one takes it.
+    await open(page, { meadow: true, hard: true });
     await view(page, "high");
     let f = await getHurt(page, (f) => f.home.knockouts.some((n) => n > 0));
     const who = f.home.knockouts.findIndex((n) => n > 0);
@@ -471,12 +472,16 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     await shot(page, info, "knocked-out");
     f = await until(page, "the hero to be well", (f) => f.home.healed[who] === 1);
     expect(f.home.pips[who]).toBe(3);
+    expect(f.home.inside).toBe(true);
+    await page.keyboard.press("Enter");
+    f = await until(page, "the start", (f) => !f.home.knockouts[who]);
+    expect(f.home).toMatchObject({ inside: false, pips: [3, 3], look: { view: "outside", door: "closed", heals: [null, null] } });
     const all = await finish(page);
     // Three hits: 3, 2, 1, then home with 1 and well with 3.
     expect(runs(all.map((l) => l.home.pips[who])).slice(0, 4)).toEqual([3, 2, 1, 3]);
-    // Night falls in steps, also when the hero jumps home.
+    // Night falls in steps, also when the hero jumps home. Enter is a new start.
     all.slice(1).forEach((l, n) =>
-      expect(Math.abs(l.night - all[n].night)).toBeLessThanOrEqual(
+      l.tick > all[n].tick && expect(Math.abs(l.night - all[n].night)).toBeLessThanOrEqual(
         0.0201 * Math.max(1, l.tick - all[n].tick),
       ),
     );
@@ -527,19 +532,25 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     await finish(page);
   });
 
-  test("Enter gives full hearts and closes the hut", async ({ page }) => {
+  test("two spells leave one pip and nobody is knocked out, and Enter gives full hearts", async ({ page }) => {
     await open(page, { meadow: true });
-    await getHurt(page, (f) => f.home.pips.some((p) => p < 3));
+    let f = await getHurt(page, (f) => f.home.pips.some((p) => p === 1));
+    const who = f.home.pips.indexOf(1);
+    // The next cast hits the same hero, who stands still, and the fight goes on.
+    const shaken = f.hud.beats.filter((b) => b.kind === `hero-${who + 1}`).length;
+    f = await until(
+      page,
+      "a third spell",
+      (f) => f.hud.beats.filter((b) => b.kind === `hero-${who + 1}`).length > shaken,
+    );
+    expect(f.home).toMatchObject({ knockouts: [0, 0], zone: [null, null] });
+    expect(f.home.pips[who]).toBe(1);
+    expect((await hearts(page))[who]).toBe(1);
+    expect(f.fight).not.toBeNull();
     await page.keyboard.press("Enter");
-    let f = await until(page, "the reset", (f) => !f.fight);
+    f = await until(page, "the reset", (f) => !f.fight);
     expect(f.home).toMatchObject({ pips: [3, 3], healHold: [0, 0], knockouts: [0, 0] });
     expect(await hearts(page)).toEqual([2, 2]);
-    await toHut(page);
-    f = await drive(page, local(0, -3));
-    expect(f.home.inside).toBe(true);
-    await page.keyboard.press("Enter");
-    f = await until(page, "the start", (f) => f.players[0].x === -1);
-    expect(f.home).toMatchObject({ inside: false, night: 0, look: { view: "outside", door: "closed" } });
     await finish(page);
   });
 

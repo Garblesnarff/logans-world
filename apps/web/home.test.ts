@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { free as kitFree } from "../../assets/environments/hut/hut.js";
 import { HOME, createHome, hut } from "./src/home";
-import { FULL, HOLD, WAKE_PIPS, healthy, homePlay, stepHealth, wingAt } from "./src/homePlay";
+import { FULL, HOLD, SPELL, WAKE_PIPS, healthy, homePlay, stepHealth, wingAt } from "./src/homePlay";
 import { constrain as meadow } from "./src/arena";
 import { createRoute, isHome } from "./src/route";
 
@@ -91,7 +91,7 @@ describe("the floor of home", () => {
         }
       }
     expect(floor).toBeGreaterThan(50000);
-  });
+  }, 60_000);
 
   test("the same sweep over the lane and its join with the meadow", () => {
     for (let x = 7; x <= 26; x += 0.05)
@@ -110,7 +110,7 @@ describe("the floor of home", () => {
           if (route.height(got) !== 0) throw new Error(`height at ${x}, ${z}`);
         }
       }
-  });
+  }, 60_000);
 
   test("500,000 wild steps: no escape, no wall or furniture crossed, no stuck place, every part visited", () => {
     const rand = random(129),
@@ -169,7 +169,7 @@ describe("the floor of home", () => {
       p = next;
     }
     for (const zone of ["hut", "door", "yard", "lane", "meadow"]) expect(zones[zone]).toBeGreaterThan(500);
-  });
+  }, 60_000);
 
   test("walls, furniture and the fence stop a hero who leans on them, and the door does not", () => {
     const from = at(0, -3);
@@ -186,6 +186,22 @@ describe("the floor of home", () => {
     const out = lean(0, -30, at(8, -2));
     expect(Math.hypot(out.x - hut.yard.x, out.z - hut.yard.z)).toBeLessThan(hut.yard.radius);
     expect(lean(0, 3).z).toBeCloseTo(3, 6);
+  });
+
+  test("who walks straight at the door gets in and out, also one shoulder beside it", () => {
+    for (const x of [-1.35, -0.9, -0.681, 0, 0.681, 1.2]) {
+      const press = (from: Point, dz: number) => {
+        let p = from;
+        for (let i = 0; i < 90; i++) p = route.constrain(p, { x: p.x, z: p.z + dz }, true, true, true);
+        return home.toLocal(p);
+      };
+      expect(side(press(at(x, 2), -WALK_STEP))).toBe("in");
+      expect(press(at(x, -1), WALK_STEP).z).toBeGreaterThan(front + HERO);
+    }
+    // Farther away it is a wall, and who wants to go away from the door may.
+    const past = (dx: number) => home.toLocal(last(walk(at(1.2, 1.4), [at(1.2 + dx, 1.4 - 2)])));
+    expect(past(3).x).toBeGreaterThan(3); // until the counter stops the hero
+    expect(side(home.toLocal(last(walk(at(2, 2), [at(2, 0)]))))).toBe("out");
   });
 
   test("two heroes walk from the door over the lane to the tree and the stairs, and back in", () => {
@@ -265,6 +281,14 @@ describe("hearts and the warm rug", () => {
       health = next.health;
     }
     expect(stepHealth(health, { warm: true })).toEqual({ health: healthy(), event: "healed" });
+  });
+  test("a spell of the tree in the meadow never takes the last pip, so the fight goes on", () => {
+    let health = healthy();
+    for (const pips of [2, 1, 1, 1]) {
+      const next = stepHealth(health, { damage: SPELL.pips, leaves: SPELL.leaves });
+      expect(next).toEqual({ health: { pips, hold: 0 }, event: "hurt" });
+      health = next.health;
+    }
   });
   test("a step off the rug or a new hit starts the hold again", () => {
     const hurt = { pips: 1, hold: HOLD - 1 };

@@ -10,10 +10,12 @@ type Point = { x: number; z: number };
 /** Three pips, as in the sweep drill. The HUD shows them as two hearts. */
 export const FULL = 3;
 /**
- * A PROPOSAL. What one spell of the tree costs in the meadow. The tree drill
- * and the practice of the sweep keep their own rules. 0 turns it off.
+ * A PROPOSAL. What one spell of the tree costs in the meadow, and what it always
+ * leaves. Before the hut a spell cost nothing, and the fight went on. With 1 left
+ * it still goes on, and there is something to heal at home. With 0 left the third
+ * spell knocks a hero out. The two drills keep their own rules.
  */
-export const SPELL_PIPS = 1;
+export const SPELL = { pips: 1, leaves: 1 };
 /** A hero who is knocked out wakes up at home with this much. The rug gives the rest. */
 export const WAKE_PIPS = 1;
 /** Ticks on the rug until a hero is well: the "healed" cue of the kit. */
@@ -29,13 +31,13 @@ export interface HeroHealth {
 export type HealthEvent = "hurt" | "out" | "warm" | "cold" | "healed";
 export const healthy = (): HeroHealth => ({ pips: FULL, hold: 0 });
 
-/** One hero, one tick. damage: pips lost now. warm: stands on the rug. */
+/** One hero, one tick. damage: pips lost now. leaves: it never takes these. warm: stands on the rug. */
 export function stepHealth(
   old: HeroHealth,
-  { damage = 0, warm = false }: { damage?: number; warm?: boolean },
+  { damage = 0, leaves = 0, warm = false }: { damage?: number; leaves?: number; warm?: boolean },
 ): { health: HeroHealth; event: HealthEvent | null } {
   if (damage > 0) {
-    const pips = Math.max(0, old.pips - damage);
+    const pips = Math.max(Math.min(leaves, old.pips), old.pips - damage);
     return pips
       ? { health: { pips, hold: 0 }, event: "hurt" }
       : { health: { pips: WAKE_PIPS, hold: 0 }, event: "out" };
@@ -102,13 +104,17 @@ export function homePlay(floor: HomeFloor) {
      * One tick. A hero who is knocked out moves to a wing of the rug at once.
      * The caller moves the hero: out says who, and where to.
      */
-    step(players: readonly Point[], damage: readonly number[]) {
+    step(players: readonly Point[], damage: readonly number[], leaves = 0) {
       const changes: HomeChange[] = [],
         out: { hero: 0 | 1; to: Point }[] = [];
       heroes = heroes.map((old, n) => {
         const i = n as 0 | 1,
           wing = wingAt(floor.toLocal(players[i])),
-          { health, event } = stepHealth(old, { damage: damage[i], warm: wing >= 0 });
+          { health, event } = stepHealth(old, {
+            damage: damage[i],
+            leaves,
+            warm: wing >= 0,
+          });
         if (old.hold && !health.hold && event !== "healed") changes.push({ type: "cold", hero: i });
         if (event === "warm") changes.push({ type: "warm", hero: i, at: hut.heal[wing] });
         if (event === "healed") {

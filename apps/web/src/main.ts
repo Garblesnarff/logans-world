@@ -19,7 +19,7 @@ import { solveCamera } from "./camera";
 import { sameIntent, relative } from "./arena";
 import { createGate } from "../../../assets/environments/blue-entrance/gate.js";
 import { createRoute, isHome } from "./route";
-import { homePlay, SPELL_PIPS } from "./homePlay";
+import { homePlay, SPELL } from "./homePlay";
 import { homeView, loadHut } from "./homeView";
 import { routeView } from "./routeView";
 import { PILLARS, roomPlay } from "./roomPlay";
@@ -94,6 +94,8 @@ const lent = debug && query.has("pickaxe");
 const hasPickaxe = () => lent || (game?.duel.pickaxe ?? false);
 /** For tests of the meadow: ?debug&start=meadow begins, and begins again, where the game began before the hut. */
 const inMeadow = debug && query.get("start") === "meadow";
+/** For tests of the knockout: with ?debug&spell=hard the spell of the tree also takes the last pip. */
+const spellLeaves = debug && query.get("spell") === "hard" ? 0 : SPELL.leaves;
 let routeReady = false,
   roomReady = false;
 async function loadRoute() {
@@ -381,7 +383,8 @@ function step(pads: readonly (Gamepad | null)[]) {
     const spell = game?.frame.sinceImpact === 0 ? game.frame.outcomes : [],
       { changes, out } = homestead.step(
         state.players,
-        state.players.map((_, i) => (spell[i] === "Hit" ? SPELL_PIPS : 0)),
+        state.players.map((_, i) => (spell[i] === "Hit" ? SPELL.pips : 0)),
+        spellLeaves,
       );
     for (const { hero, to } of out) {
       Object.assign(state.players[hero], to, { dodgeTicks: 0 });

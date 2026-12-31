@@ -71,6 +71,8 @@ const DOOR = {
   z0: ROOM.z1,
   z1: WALLS.z1 + HERO,
 };
+/** A hero who walks at the wall this near to the opening is led to it. Metres. */
+const LEAD = 0.7;
 type Rect = typeof ROOM;
 type Block = { x: number; z: number; w?: number; d?: number; r?: number; yaw?: number };
 const isIndoors = (b: Block) => b.x > WALLS.x0 && b.x < WALLS.x1 && b.z > WALLS.z0 && b.z < WALLS.z1;
@@ -147,6 +149,23 @@ function settle(a: Area, p: Point): Point | null {
     q = a.edge(q);
   }
   return null;
+}
+
+/**
+ * The way through the door is only 1.4 m wide for the middle of a hero, and one
+ * millimetre beside it is wall. A child who walks straight at the door must get
+ * in, so what the wall stops turns into a step to the side, to the opening.
+ */
+function lead(from: Point, to: Point, stopped: Point): Point {
+  const over = Math.abs(stopped.x - door.x) - (DOOR.x1 - door.x),
+    side = Math.sign(stopped.x - door.x),
+    push = to.z - from.z,
+    atFront = push < 0 && Math.abs(stopped.z - DOOR.z1) < 1e-6,
+    atRoom = push > 0 && Math.abs(stopped.z - DOOR.z0) < 1e-6;
+  if (over <= 0 || over > LEAD || !(atFront || atRoom)) return stopped;
+  if ((to.x - from.x) * side > 1e-9) return stopped; // wants to go away from it
+  const rest = Math.abs(to.z - stopped.z);
+  return { x: stopped.x - side * Math.min(rest, over), z: stopped.z };
 }
 
 export function createHome(place: Home = HOME) {
@@ -241,20 +260,19 @@ export function createHome(place: Home = HOME) {
       const a = toLocal(from),
         b = toLocal(to);
       if (areaOf(b)) return { x: to.x, z: to.z };
-      const mine = areas.filter((area) => onArea(area, a)),
-        reach = 2 * Math.hypot(b.x - a.x, b.z - a.z) + NEAR;
+      const mine = areas.filter((area) => onArea(area, a));
       let best: Point | null = null,
         least = Infinity;
       for (const area of mine.length ? mine : areas) {
         const q = settle(area, b);
-        if (!q || (mine.length && Math.hypot(q.x - a.x, q.z - a.z) > reach)) continue;
+        if (!q) continue;
         const d = Math.hypot(q.x - b.x, q.z - b.z);
         if (d < least) {
           least = d;
           best = q;
         }
       }
-      return best ? toWorld(best) : { x: from.x, z: from.z };
+      return best ? toWorld(lead(a, b, best)) : { x: from.x, z: from.z };
     },
     progress,
     /** 0 is day, 1 is night. Night is complete before the gate of the yard. */

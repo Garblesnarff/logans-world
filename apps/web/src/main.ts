@@ -1,5 +1,5 @@
 import { stones } from "./stones";
-import { landscape } from "./landscape";
+import { calm, landscape } from "./landscape";
 import {
   createTraining,
   stepTraining,
@@ -18,7 +18,9 @@ import { createSession, stepMovement, TICKS_PER_SECOND } from "./index";
 import { solveCamera } from "./camera";
 import { sameIntent, relative } from "./arena";
 import { createGate } from "../../../assets/environments/blue-entrance/gate.js";
-import { createRoute } from "./route";
+import { createRoute, isHome } from "./route";
+import { homePlay, SPELL_PIPS } from "./homePlay";
+import { homeView, loadHut } from "./homeView";
 import { routeView } from "./routeView";
 import { PILLARS, roomPlay } from "./roomPlay";
 import { roomView, swingTurn } from "./roomView";
@@ -35,14 +37,20 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = T.PCFShadowMap;
 const scene = new T.Scene();
 const camera = new T.PerspectiveCamera(50, 1, 0.05, 160);
-const { env, detail, reducedMotion } = await landscape(renderer);
+const route = createRoute();
+const [{ env, detail, reducedMotion }, hut] = await Promise.all([
+  landscape(renderer),
+  loadHut(calm()).catch((error) => {
+    console.error("The hut did not load. The party starts in the meadow.", error);
+    return null;
+  }),
+]);
 const { actors, pillar, boss } = meadow(scene, env);
 for (const a of actors) a.g.traverse((node) => node.layers.set(1));
 scene.traverse((node) => {
   if (node instanceof T.Light) node.layers.enable(1);
 });
 const scenery = stones(scene, reducedMotion);
-const route = createRoute();
 const gate = createGate({ reduced: reducedMotion });
 // The practice field has no sky or water to turn into night, so it has no route.
 const passage = env
@@ -58,6 +66,15 @@ const chamber = passage
       reducedMotion,
     })
   : null;
+/** The hut. The party starts there, so the first picture waits for it, and for nothing else that is new. */
+const homestead = homePlay(route.home);
+const dwelling =
+  passage && hut
+    ? homeView(scene, route, hut, {
+        detail: detail === "full" ? "full" : "low",
+        reducedMotion,
+      })
+    : null;
 /** The secret slime and its silver. It is in the meadow, but not in the drills. */
 const secret = slimePlay(route.height);
 const hideout = slimeView(scene, secret, route.height, {
@@ -75,6 +92,8 @@ let learned = nothingLearned();
 /** For tests of the room alone: ?debug&pickaxe gives the party the pickaxe. */
 const lent = debug && query.has("pickaxe");
 const hasPickaxe = () => lent || (game?.duel.pickaxe ?? false);
+/** For tests of the meadow: ?debug&start=meadow begins, and begins again, where the game began before the hut. */
+const inMeadow = debug && query.get("start") === "meadow";
 let routeReady = false,
   roomReady = false;
 async function loadRoute() {
@@ -82,7 +101,11 @@ async function loadRoute() {
     if (e.persisted) return;
     passage?.dispose();
     chamber?.dispose();
+    dwelling?.dispose();
   });
+  void dwelling
+    ?.loadNubby(renderer, camera)
+    .catch((error) => console.error("Nubby did not load. His basket stays empty.", error));
   if (!passage || !chamber) return;
   void hideout
     .load()
@@ -131,7 +154,13 @@ const controls = new Controls();
 const modal = document.querySelector("dialog")!;
 const notice = document.querySelector("#notice")!;
 const modes = ["free", "low", "high"] as const;
-let state = createSession(),
+function begin() {
+  const world = createSession();
+  if (dwelling && !inMeadow)
+    world.players.forEach((p, i) => Object.assign(p, route.home.start[i]));
+  return world;
+}
+let state = begin(),
   prev = state,
   acc = 0;
 const held = [0, 0];
@@ -165,7 +194,7 @@ function reset() {
   treePicture.reset();
   audio.clear();
   round = round ? createTraining() : null;
-  state = round?.world ?? createSession();
+  state = round?.world ?? begin();
   game = drill ? wake(state.tick) : null;
   if (drill) {
     state.players.forEach((p, i) => {
@@ -173,6 +202,8 @@ function reset() {
       p.z = tree.z + 1.6;
     });
   }
+  homestead.reset(state.players);
+  dwelling?.reset();
   treeButton.textContent = drill ? "Leave tree drill · B" : "Tree drill · B";
   prev = state;
   controls.reset();
@@ -252,16 +283,17 @@ function step(pads: readonly (Gamepad | null)[]) {
   prev = state;
   state = stepMovement(state, inputs);
   const open = routeReady && !drill && !round,
-    wild = open && hideout.ready;
+    wild = open && hideout.ready,
+    homely = isHomely();
   state.players.forEach((p, i) => {
     const old = prev.players[i];
-    Object.assign(p, route.constrain(old, p, open, gate.passable));
+    Object.assign(p, route.constrain(old, p, open, gate.passable, homely));
     scenery.constrainBase(p);
     if (route.zone(p) === "room") Object.assign(p, room.keepOut(old, p));
     else if (wild) {
       const pushed = secret.keepOut(old, p);
       if (pushed.x !== p.x || pushed.z !== p.z)
-        Object.assign(p, route.constrain(old, pushed, open, gate.passable));
+        Object.assign(p, route.constrain(old, pushed, open, gate.passable, homely));
     }
     if (inputs[i].x || inputs[i].z)
       looks[i] = Math.atan2(inputs[i].x, inputs[i].z);
@@ -343,6 +375,24 @@ function step(pads: readonly (Gamepad | null)[]) {
     hideout.step(state.tick);
     // Its sounds load before it can wake.
     if (state.players.some((_, i) => secret.near(i))) audio.load();
+  }
+  if (homely) {
+    // A spell of the tree has always shaken the face of the hero. Now it also costs a pip.
+    const spell = game?.frame.sinceImpact === 0 ? game.frame.outcomes : [],
+      { changes, out } = homestead.step(
+        state.players,
+        state.players.map((_, i) => (spell[i] === "Hit" ? SPELL_PIPS : 0)),
+      );
+    for (const { hero, to } of out) {
+      Object.assign(state.players[hero], to, { dodgeTicks: 0 });
+      // Both ends of this tick are at home, or the picture would show a flight.
+      prev = {
+        ...prev,
+        players: prev.players.map((p, i) => (i === hero ? { ...state.players[i] } : p)),
+      };
+      looks[hero] = 0;
+    }
+    dwelling!.step(state.tick, changes);
   }
   audio.step(
     state.tick,
@@ -437,6 +487,8 @@ function noticeBeats() {
 }
 /** The road and the room are there. The drills have neither. */
 const isOpen = () => routeReady && !drill && !round;
+/** The hut and the lane are there. They do not wait for the road to the stairs. */
+const isHomely = () => !!dwelling && !drill && !round;
 const canMine = () => isOpen() && hasPickaxe();
 function facts(): Facts {
   const waits = controls.waiting(navigator.getGamepads?.() ?? []),
@@ -458,7 +510,7 @@ function facts(): Facts {
             within(p, c, reach),
         );
     return {
-      pips: round ? round.health[i] : null,
+      pips: round ? round.health[i] : isHomely() ? homestead.heroes[i].pips : null,
       pad: controls.pads[i] !== null,
       padWaits: waits[i],
       danger: sweep
@@ -547,7 +599,9 @@ function draw(t: number) {
   env?.view(camera, positions);
   // Night follows the player who is farthest along the route.
   const dark = Math.max(...positions.map((p) => route.night(p)));
-  const active = routeReady && !drill && !round;
+  const active = routeReady && !drill && !round,
+    homely = isHomely(),
+    homeNight = homely ? homestead.night : 0;
   scene.updateMatrixWorld();
   for (const obj of [pillar, boss]) {
     // The defeat kit hides the tree itself, and it must stay solid.
@@ -594,6 +648,7 @@ function draw(t: number) {
   const zones = state.players.map((p) => route.zone(p));
   const area = active && zones.includes("room") ? "First Room"
     : active && zones.some((z) => z === "stairs" || z === "landing") ? "Blue Stairs"
+    : homely && zones.some(isHome) ? "The Hut"
     : "Windfall Meadow";
   const title = `Logan’s World · ${area}`;
   if (document.title !== title) document.title = title;
@@ -609,7 +664,15 @@ function draw(t: number) {
     dark,
     state.tick / TICKS_PER_SECOND,
     { near, all: roomReady && zones.every((z) => z === "room") },
+    homeNight,
   );
+  const sight =
+    passage &&
+    dwelling?.draw(renderer, camera, positions, state.tick, passage.mood, {
+      on: homely,
+      night: homeNight * (1 - dark),
+      started: under?.started ?? false,
+    });
   hideout.draw(
     camera,
     active && (under?.meadow ?? true),
@@ -618,7 +681,7 @@ function draw(t: number) {
     t,
     debug && inspect,
   );
-  if (under?.started) {
+  if (sight?.started ?? under?.started) {
     renderer.autoClear = false;
     scene.background = null;
   }
@@ -647,7 +710,8 @@ function draw(t: number) {
   if (showRoom)
     chamber!.draw(passage!.lens, positions.map(passage!.local), state.tick, near);
   chamber?.tools(camera, state.tick);
-  const showMeadow = under?.meadow ?? true;
+  // The lane belongs to the meadow.
+  const showMeadow = (under?.meadow ?? true) || !!sight?.lane;
   if (showMeadow) renderer.render(scene, camera);
 
   renderer.autoClear = false;
@@ -677,6 +741,18 @@ function draw(t: number) {
         act: treePicture.act()?.act ?? null,
       },
       party: { pickaxe: hasPickaxe() },
+      home: dwelling && {
+        active: homely,
+        zone: zones.map((z) => (isHome(z) ? z : null)),
+        inside: homestead.inside,
+        pips: homestead.heroes.map((h) => h.pips),
+        healHold: homestead.heroes.map((h) => h.hold),
+        healed: homestead.healed,
+        knockouts: homestead.knockouts,
+        night: homeNight,
+        look: dwelling.debug(),
+        moths: dwelling.debug().moths,
+      },
       hud: hud.debug(),
       screen,
       controls: { owner: controls.owner, pads: controls.pads },

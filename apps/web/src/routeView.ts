@@ -18,7 +18,7 @@ type Kit = Awaited<
     typeof import("../../../assets/environments/blue-entrance/blue-entrance.js").createBlueEntrance
   >
 >;
-interface Mood {
+export interface Mood {
   horizon: T.Color;
   density: number;
   sun: T.Color;
@@ -46,6 +46,8 @@ const mood = (
 });
 const DUSK = mood(0xc98f8f, 0.0145, 0xffb27a, 1.9, 0xc9b4ee, 0x6a5590, 1.35);
 const NIGHT = mood(0x1d3468, 0.0125, 0xbcd0ff, 2, 0x9db8ff, 0x34407c, 1.4);
+/** At the hut: a deep blue night, and enough moon to see the whole yard. */
+const HOME = mood(0x182155, 0.0105, 0x9db4ff, 1.5, 0x7f8fe0, 0x4a3350, 1.15);
 /** The heroes in the first room: less moon, and a little warmth from the snail lamps. */
 const ROOM = mood(0x050a1c, 0.0125, 0xc6ccff, 1.45, 0x9fb0ff, 0x5a4a78, 1.3);
 
@@ -58,16 +60,18 @@ function blend(out: Mood, a: Mood, b: Mood, t: number) {
   out.sunPower = T.MathUtils.lerp(a.sunPower, b.sunPower, t);
   out.ambient = T.MathUtils.lerp(a.ambient, b.ambient, t);
 }
-const lightsOf = (root: T.Object3D) => ({
+export const lightsOf = (root: T.Object3D) => ({
   sun: root.children.find((n) => n instanceof T.DirectionalLight) as T.DirectionalLight,
   ambient: root.children.find((n) => n instanceof T.HemisphereLight) as T.HemisphereLight,
 });
 /** Fades a material by constant alpha. No shader changes, so nothing recompiles. */
-function fade(mesh: T.Object3D | undefined, alpha: number) {
+export function fade(mesh: T.Object3D | undefined, alpha: number) {
   if (!(mesh instanceof T.Mesh)) return;
   mesh.visible = alpha > 0;
-  const m = mesh.material as T.Material,
-    part = alpha < 1;
+  thin(mesh.material as T.Material, alpha);
+}
+export function thin(m: T.Material, alpha: number) {
+  const part = alpha < 1;
   m.transparent = part;
   m.blending = part ? T.CustomBlending : T.NormalBlending;
   m.blendSrc = T.ConstantAlphaFactor;
@@ -108,6 +112,7 @@ export function routeView(
   };
   const now: Mood = mood(0, 0, 0, 0, 0, 0, 0);
   const indoors: Mood = mood(0, 0, 0, 0, 0, 0, 0);
+  const fullNight: Mood = mood(0, 0, 0, 0, 0, 0, 0);
   const daySky = meadowRoot.getObjectByName("sky") as T.Mesh;
   const water = meadowRoot.getObjectByName("water");
   const far = meadowRoot.children.filter((n) =>
@@ -118,7 +123,7 @@ export function routeView(
   let moodApplied = 0; // read-only picture state for the debug frame (#112)
   let nightSky: T.Object3D | undefined, mist: T.Object3D | undefined;
   let sunken: T.Object3D[] = []; // under the water by day
-  let night: ReturnType<typeof lightsOf>;
+  let night: ReturnType<typeof lightsOf> | null = null;
   let rail: T.Object3D[] = []; // closes the landing while there is no room
   // What is left of the entrance when the room is there: gate, stairs and lamps.
   const stairsBox = new T.Box3(
@@ -241,17 +246,22 @@ export function routeView(
     await renderer.compileAsync(scene, lens);
   }
 
-  /** k: 0 is day and 1 is night. room: 1 when the heroes stand in the room. */
-  function setMood(k: number, room = 0) {
+  /**
+   * k: 0 is day and 1 is night. room: 1 when the heroes stand in the room.
+   * home: 1 when it is the night of the hut, 0 when it is the night of the stairs.
+   */
+  function setMood(k: number, room = 0, home = 0) {
     moodApplied = k;
+    blend(fullNight, NIGHT, HOME, home);
     if (k < 0.5) blend(now, DAY, DUSK, k * 2);
-    else blend(now, DUSK, NIGHT, k * 2 - 1);
+    else blend(now, DUSK, fullNight, k * 2 - 1);
     dayHorizon.copy(now.horizon);
     dayFog.color.copy(now.horizon);
     dayFog.density = now.density;
     // The lights of the meadow also light the heroes, wherever they are.
     blend(indoors, now, ROOM, room);
     for (const lights of [day, night]) {
+      if (!lights) continue; // the entrance loads after the first picture
       const { sun, ambient } = lights,
         mine = lights === day ? indoors : now;
       sun.color.copy(mine.sun);
@@ -262,7 +272,7 @@ export function routeView(
       ambient.intensity = mine.ambient;
     }
     // At full night the kit also sets its own fog.
-    if (k < 1) {
+    if (night && k < 1) {
       (scene.background as T.Color).copy(now.horizon);
       (scene.fog as T.FogExp2).color.copy(now.horizon);
       (scene.fog as T.FogExp2).density = now.density;
@@ -286,6 +296,8 @@ export function routeView(
     /** The camera in the space of the entrance. The room is drawn with it too. */
     lens,
     local,
+    /** The light of this moment. The hut uses it too. */
+    mood: now as Readonly<Mood>,
     /** Takes away the rail and all that stands where the room is. */
     openRoom(clear: (three: typeof T, root: object) => void) {
       clear(T, kit!.root);
@@ -298,6 +310,8 @@ export function routeView(
     /**
      * Draws the entrance under the meadow. Returns whether the picture has
      * started, and whether the meadow itself still needs to be drawn.
+     * home: how much of the night is the night of the hut. Its own sky then
+     * covers the entrance, so at 1 the entrance is not drawn.
      */
     draw(
       camera: T.PerspectiveCamera,
@@ -307,14 +321,22 @@ export function routeView(
       dark: number,
       seconds: number,
       room = { near: 0, all: false },
+      home = 0,
     ) {
       show(active && !!kit);
-      if (!kit) return { started: false, stairs: false, meadow: true, shown, mood: moodApplied };
-      if (!active) {
-        setMood(0);
-        return { started: false, stairs: false, meadow: true, shown, mood: moodApplied };
-      }
+      const k = Math.max(dark, home),
+        away = home * (1 - dark);
       camera.updateMatrixWorld();
+      const meadowSeen = () => {
+        seen.setFromProjectionMatrix(
+          clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
+        );
+        return k < 1 || seen.intersectsBox(meadowBox);
+      };
+      if (!kit || !active || away === 1) {
+        setMood(k, 0, away);
+        return { started: false, stairs: false, meadow: meadowSeen(), shown, mood: moodApplied };
+      }
       lens.projectionMatrix.copy(camera.projectionMatrix);
       lens.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
       lens.matrixWorld.multiplyMatrices(inverse, camera.matrixWorld);
@@ -331,18 +353,15 @@ export function routeView(
         kit.apply(gate.pose, seconds);
         kit.view(lens, heroes.map(local));
       }
-      setMood(dark, room.near); // over the light and the fog that view() sets
+      setMood(k, room.near, away); // over the light and the fog that view() sets
       if (stairs) renderer.render(scene, lens);
       else renderer.clear();
-      seen.setFromProjectionMatrix(
-        clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
-      );
       return {
         started: true,
         stairs,
         shown,
         mood: moodApplied,
-        meadow: !room.all && (dark < 1 || seen.intersectsBox(meadowBox)),
+        meadow: !room.all && meadowSeen(),
       };
     },
     dispose: () => kit?.dispose(),

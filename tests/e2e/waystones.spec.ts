@@ -167,7 +167,7 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
         errorsOf(page).push(`requestfailed: ${r.url()}`),
       );
     }
-    await page.goto(`${baseUrl}/?debug=1`);
+    await page.goto(`${baseUrl}/?debug=1&start=meadow`);
     await page.waitForFunction(
       () => document.querySelector("canvas")?.dataset.frame,
       undefined,

@@ -31,7 +31,7 @@ export type Learned = readonly [Set<Lesson>, Set<Lesson>];
 export const nothingLearned = (): Learned => [new Set(), new Set()];
 
 export interface HeroFacts {
-  /** Health in the sweep drill, 3 to 0. The rest of the game has no hero health. */
+  /** Health, 3 to 0. Null where a hero has none: in the tree drill, and in a world without the hut. */
   pips: number | null;
   /** This player uses a gamepad. */
   pad: boolean;
@@ -112,7 +112,7 @@ export function hintOf(facts: Facts, i: 0 | 1, learned: Learned): Hint | null {
     return open("behind") ? "behind" : null;
   }
   // Not a lesson: it comes each time that a hero tries it alone.
-  if (hero.needsFriend) return "friend";
+  if (hero.needsFriend) return "slime";
   if (hero.canDig && open("swing")) return "swing";
   if ((hero.canThrow && open("throw")) || (hero.canWake && open("wake")))
     return "throw";

@@ -1,10 +1,11 @@
 /**
- * The walkable route from Windfall Meadow down the blue stairs to the first room.
- * Pure math: no rendering, no browser, no rounding.
+ * The walkable route from the hut over Windfall Meadow and down the blue stairs
+ * to the first room. Pure math: no rendering, no browser, no rounding.
  *
- * Four areas touch: the meadow, a straight road, the entrance and the first
- * room. A step may end in any of them. The entrance kit owns its own floor line
- * and widths, and the room kit owns its walls.
+ * Five areas touch: home with its lane, the meadow, a straight road, the
+ * entrance and the first room. A step may end in any of them. The entrance kit
+ * owns its own floor line and widths, the room kit and the hut kit own their
+ * walls. Home is in home.ts.
  */
 import {
   WALK,
@@ -12,6 +13,7 @@ import {
   foot as kitFoot,
   height as kitHeight,
 } from "../../../assets/environments/blue-entrance/gate.js";
+import { createHome, type HomeZone } from "./home";
 import { layout, walk } from "./roomFloor";
 import {
   constrain as arenaConstrain,
@@ -50,9 +52,11 @@ export const PLACE = {
   },
 };
 export type Place = typeof PLACE;
-export type Zone = "meadow" | "road" | "terrace" | "stairs" | "landing" | "room";
+export type Zone = "meadow" | "road" | "terrace" | "stairs" | "landing" | "room" | HomeZone;
 type Point = { x: number; z: number };
 
+export const isHome = (zone: Zone): zone is HomeZone =>
+  zone === "lane" || zone === "yard" || zone === "door" || zone === "hut";
 const NEAR = 1e-9;
 const same = (a: Point, b: Point) =>
   Math.abs(a.x - b.x) < NEAR && Math.abs(a.z - b.z) < NEAR;
@@ -63,7 +67,7 @@ const turn = (p: Point, yaw: number) => {
   return { x: p.x * c + p.z * s, z: p.z * c - p.x * s };
 };
 
-export function createRoute(place: Place = PLACE) {
+export function createRoute(place: Place = PLACE, home = createHome()) {
   const { position: at, yaw, join, room } = place;
   /** The tree goes below the ground after its defeat. Then heroes walk there. */
   let solid = [obstacle, tree];
@@ -104,12 +108,21 @@ export function createRoute(place: Place = PLACE) {
     };
   };
 
-  /** Where a step may end. The gate blocks the tunnel until it is passable. */
-  function constrain(from: Point, to: Point, open: boolean, passable: boolean): Point {
+  /**
+   * Where a step may end. The gate blocks the tunnel until it is passable.
+   * open: the road to the stairs is there. homely: the lane to the hut is there.
+   */
+  function constrain(
+    from: Point,
+    to: Point,
+    open: boolean,
+    passable: boolean,
+    homely = false,
+  ): Point {
     const meadow = (a: Point, b: Point) => meadowConstrain(a.x, a.z, b.x, b.z);
     const field = meadow(from, to);
     // The drills, and a route that has not loaded, keep the old meadow edge.
-    if (!open || same(field, to)) return field;
+    if ((!open && !homely) || same(field, to)) return field;
     const entrance = (a: Point, b: Point) => {
       const l = kitConstrain(toLocal(a), toLocal(b), passable);
       // The floor of the room takes over at the last step.
@@ -117,14 +130,11 @@ export function createRoute(place: Place = PLACE) {
     };
     const chamber = (a: Point, b: Point) => fromRoom(walk(toRoom(a), toRoom(b)));
     const road = (_: Point, b: Point) => roadLimit(b);
-    if (
-      same(road(from, to), to) ||
-      same(entrance(from, to), to) ||
-      (below && same(chamber(from, to), to))
-    )
-      return { x: to.x, z: to.z };
+    const down = open ? [road, entrance, ...(below ? [chamber] : [])] : [],
+      others = homely ? [...down, home.constrain] : down;
+    if (others.some((area) => same(area(from, to), to))) return { x: to.x, z: to.z };
     // Slide along the edge of an area the player already stands in.
-    const areas = [meadow, road, entrance, ...(below ? [chamber] : [])];
+    const areas = [meadow, ...others];
     const mine = areas.filter((area) => same(area(from, from), from));
     let best = field,
       least = Infinity;
@@ -142,6 +152,8 @@ export function createRoute(place: Place = PLACE) {
   function zone(p: Point): Zone {
     const l = toLocal(p);
     if (same(meadowConstrain(p.x, p.z, p.x, p.z), p)) return "meadow";
+    const homely = home.zone(p);
+    if (homely) return homely;
     if (onRoad(p).along < length) return "road";
     if (l.z > WALK.ramp[0]) return "terrace";
     if (below && l.z <= room.z) return "room";
@@ -157,12 +169,13 @@ export function createRoute(place: Place = PLACE) {
         u = clamp(onRoad(p).along / length, 0, 1);
       return a + (at.y - a) * u;
     }
+    if (isHome(where)) return home.height(p, meadowHeight(home.place.lane.path[0].z));
     return at.y + line(toLocal(p).z);
   }
-  /** Metres walked past the meadow edge. Zero in the meadow. */
+  /** Metres walked past the meadow edge to the stairs. Zero in the meadow and at home. */
   function progress(p: Point) {
     const where = zone(p);
-    if (where === "meadow") return 0;
+    if (where === "meadow" || isHome(where)) return 0;
     if (where === "road") return clamp(onRoad(p).along, 0, length);
     return length + Math.max(0, join.to.z - toLocal(p).z);
   }
@@ -173,6 +186,7 @@ export function createRoute(place: Place = PLACE) {
   }
   return {
     place,
+    home,
     setTree(stands: boolean) {
       solid = stands ? [obstacle, tree] : [obstacle];
     },

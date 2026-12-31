@@ -173,7 +173,7 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
   }
   /** The record without the words: the screen of normal play. */
   async function play(page: Page, size = SIZES[0]) {
-    await open(page, "?debug=frame&pickaxe=1", size);
+    await open(page, "?debug=frame&start=meadow&pickaxe=1", size);
     return until(
       page,
       "the game to load",
@@ -432,7 +432,7 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
         ? null
         : [...el.querySelectorAll<HTMLElement>("i")].map((n) => n.dataset.picture).join(" ");
     });
-  const FIFTY = "coin digit-5 digit-0";
+  const FIFTY = "coin-silver digit-5 digit-0";
 
   test("the slime stays hidden until a hero is near, then it wakes and looks at the hero", async ({
     page,
@@ -478,7 +478,7 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     expect(errors.get(page)).toEqual([]);
   });
 
-  test("one hero alone cannot explode it in 60 seconds, and sees the friend picture", async ({
+  test("one hero alone cannot explode it in 60 seconds, and sees the picture of the slime and a friend", async ({
     page,
   }, info) => {
     await play(page);
@@ -497,7 +497,7 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     expect(f.slime).toMatchObject({ redHitBy: null, silver: 0 });
     expect(f.slime.phase).not.toBe("exploded");
     // On the side of the hero who tried, and not on the other side.
-    expect(tried.cards[0]).toContain("hint-friend-1");
+    expect(tried.cards[0]).toContain("hint-slime-1");
     expect(tried.cards[1]).toEqual(["hint-move-2"]);
     expect(await silver(page)).toBeNull();
     await shot(page, info, "alone");
@@ -548,7 +548,7 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
       await expect(page.locator("#hud .lw-silver")).toHaveAttribute("aria-label", "Silver: 50");
       await expect(page.locator("#hud .lw-gold")).toBeHidden();
       expect(await page.evaluate(() => (window as unknown as { gains: string[] }).gains)).toEqual([
-        "coin digit-plus digit-5 digit-0",
+        "coin-silver digit-plus digit-5 digit-0",
       ]);
       await shot(page, info, `explosion-${mode}`);
       f = await until(page, "the sounds", (f) => f.tick > hit + 60);

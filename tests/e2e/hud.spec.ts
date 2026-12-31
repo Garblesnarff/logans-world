@@ -185,7 +185,7 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
   }
   /** The record without the words: the screen of normal play. */
   async function play(page: Page, { pickaxe = false, size = SIZES[0] } = {}) {
-    await open(page, `?debug=frame${pickaxe ? "&pickaxe=1" : ""}`, size);
+    await open(page, `?debug=frame&start=meadow${pickaxe ? "&pickaxe=1" : ""}`, size);
     return until(
       page,
       "the game to load",
@@ -461,7 +461,7 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     // Without ?debug there is no record. The pictures alone tell the state.
     expect(await page.evaluate(() => document.querySelector("canvas")!.dataset.frame)).toBeUndefined();
     const quiet = async (where: string) => expect(await words(page), where).toMatch(NO_WORDS);
-    await quiet("the meadow");
+    await quiet("the hut");
     await shot(page, info, "normal-play");
     await page.keyboard.press("KeyB");
     await expect(page.locator("#hud .lw-tree")).toBeVisible();

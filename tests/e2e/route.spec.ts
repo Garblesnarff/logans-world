@@ -140,7 +140,7 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     });
     page.on("requestfailed", (r) => seen.push(`requestfailed: ${r.url()}`));
     await page.setViewportSize({ width: 1120, height: 630 });
-    await page.goto(`${baseUrl}/?debug=1`);
+    await page.goto(`${baseUrl}/?debug=1&start=meadow`);
     return until(
       page,
       "the route and the first room to load",

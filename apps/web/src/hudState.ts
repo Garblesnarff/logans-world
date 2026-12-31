@@ -51,6 +51,8 @@ export interface HeroFacts {
   canHit: boolean;
   /** This hero hits the secret slime alone. Its red side needs a friend. */
   needsFriend: boolean;
+  /** The leader stands at a portal and waits for this hero. */
+  awaited: boolean;
 }
 export interface Facts {
   heroes: readonly [HeroFacts, HeroFacts];
@@ -113,6 +115,8 @@ export function hintOf(facts: Facts, i: 0 | 1, learned: Learned): Hint | null {
   }
   // Not a lesson: it comes each time that a hero tries it alone.
   if (hero.needsFriend) return "slime";
+  // The same: both must stand on the mat, each time.
+  if (hero.awaited) return "walk";
   if (hero.canDig && open("swing")) return "swing";
   if ((hero.canThrow && open("throw")) || (hero.canWake && open("wake")))
     return "throw";

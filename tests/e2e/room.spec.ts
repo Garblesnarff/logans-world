@@ -367,7 +367,9 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     // The secret door stays a secret.
     expect(f.room.look).toMatchObject({ door: "hidden", reveal: 0 });
     await shot(page, info, `${name}-arrival`);
-    // The back wall holds P1 before the ore and P2 beside it.
+    // The back wall holds P1 before the ore, and P2 between the feet of the
+    // dragon's portal: the frame itself is solid.
+    await drive(page, [null, [8.93, -46]], 0.3);
     await page.keyboard.down("KeyW");
     await page.keyboard.down("ArrowUp");
     const wall = await until(

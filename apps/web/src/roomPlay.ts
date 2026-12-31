@@ -19,7 +19,7 @@ import type { Vec3Mm } from "../../../packages/simulation/src/breakable";
 import type { Player, Slot } from "@logans-world/simulation";
 import { pushOut } from "./pushOut";
 import { Stone } from "../voxel/field";
-import { layout } from "./roomFloor";
+import { layout, walk } from "./roomFloor";
 import type { Route } from "./route";
 import { throwing } from "./throws";
 
@@ -89,6 +89,10 @@ export function roomPlay(route: Route) {
     propId: props[i].propId,
     radius: p.stop,
   }));
+  /** The two feet of each portal frame. Between them a hero can walk up to the wall. */
+  const frames = layout.portals.list.flatMap((p) =>
+    p.solid.map((foot) => ({ centre: route.fromRoom(foot), radius: foot.stop })),
+  );
   const cores = props.map(() => new Stone());
   const throws = throwing(centres, () => floor);
   let state = createMining(props);
@@ -129,9 +133,24 @@ export function roomPlay(route: Route) {
       gains = [];
       events = [];
     },
-    /** Keeps a hero out of the pillars. Fresh rubble pushes out at walking speed. */
+    /**
+     * Keeps a hero out of the pillars and the portal frames. Fresh rubble pushes
+     * out at walking speed. A frame stands beside the ore and the walls, so what
+     * one of them pushes out must not end in another: they push in turn.
+     */
     keepOut(from: Point, to: Point): Point {
-      return pushOut(from, to, solid());
+      const solids = [...frames, ...solid()],
+        start = route.toRoom(from);
+      let p = to;
+      for (let round = 0; round < 200; round++) {
+        const out = pushOut(from, p, solids);
+        if (out.x === p.x && out.z === p.z) return p;
+        const next = route.fromRoom(walk(start, route.toRoom(out))),
+          moved = Math.hypot(next.x - p.x, next.z - p.z);
+        p = next;
+        if (moved < 1e-7) return p;
+      }
+      return { x: from.x, z: from.z }; // no room there
     },
     step(
       tick: number,

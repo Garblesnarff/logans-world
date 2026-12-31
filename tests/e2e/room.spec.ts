@@ -70,7 +70,7 @@ if (!isBun) {
   register(pw.test, pw.expect);
 }
 
-/** In front of the ore, between its two cubes. */
+/** In front of the ore, at the middle of its four cubes. */
 const ORE = [6.4, -49.4] as const;
 /** The right pillar at the entrance of the room, and a place south of it. */
 const PILLAR = { id: 1, x: 10.2, z: -44.62 };

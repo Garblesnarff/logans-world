@@ -20,7 +20,7 @@ import { sameIntent, relative } from "./arena";
 import { createGate } from "../../../assets/environments/blue-entrance/gate.js";
 import { createRoute } from "./route";
 import { routeView } from "./routeView";
-import { roomPlay } from "./roomPlay";
+import { PILLARS, roomPlay } from "./roomPlay";
 import { roomView, swingTurn } from "./roomView";
 import { THROW_RANGE } from "./throws";
 import mining from "../../../packages/content/data/mining.json";
@@ -564,7 +564,7 @@ function draw(t: number) {
     tree: (under?.meadow ?? true) && !game?.duel.gone ? screenBox(boss.position, 0.9, 3.6) : null,
     ore:
       showRoom && zones.includes("room")
-        ? room.centres.slice(-2).map((c) => screenBox({ ...c, y: c.y - 0.26 }, 0.26, 0.52))
+        ? room.centres.slice(PILLARS).map((c) => screenBox({ ...c, y: c.y - 0.26 }, 0.26, 0.52))
         : [],
   };
   hud.draw(hudOf(facts(), learned), camera, [

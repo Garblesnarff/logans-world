@@ -57,7 +57,7 @@ export type Gain = { amount: number; at: { x: number; y: number; z: number } };
 
 /** The most that rubble moves a hero in one tick, in metres: walking speed. */
 const PUSH = WALK_SPEED_MPS / TICKS_PER_SECOND;
-const PILLARS = layout.pillars.length;
+export const PILLARS = layout.pillars.length;
 
 export function roomPlay(route: Route) {
   const quarter = (route.place.yaw / Math.PI) * 2;

@@ -76,8 +76,7 @@ One tension to put to Logan: he said three bosses together. Steps 3 and 5 keep t
 | Windfall Meadow | Not on his map. It is a test arena | Replace with his map |
 | The tree is beaten by three team shots | The first tree heals others and is beaten with the water and lava mixture. The shooting tree is the one that returns | Keep the present fight for the returning tree. Build the mixture fight |
 | Nubby is pink with yellow gloves | Black, grey and green | Recolour |
-| The slime gives gold | Silver | Add silver |
-| The slime's safe side | Green | Check the model |
+| The slime hides in bushes on the left of the meadow | A hidden green area. He did not say where | A proposal. Move it with his map: `HIDEOUT` in `apps/web/src/slimePlay.ts` |
 | The pickaxe is a reward from the tree | It comes from wood, trade and gold | Open. Ask Logan |
 
 ## Open questions for Logan, in order

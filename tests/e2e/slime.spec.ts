@@ -471,6 +471,7 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     expect(((f.players[0].x - x) * facing.x + (f.players[0].z - z) * facing.z) / d).toBeGreaterThan(0.95);
     expect(look.y).toBe(0);
     expect(Math.hypot(look.x! - x, look.z! - z)).toBeLessThan(0.1);
+    expect(Math.cos(look.yaw! - f.slime.yaw)).toBeGreaterThan(0.95);
     expect(f.sound.fired.map((s) => s.sound)).toContain("slime-rattle");
     await shot(page, info, "awake");
     expect(await words(page)).toMatch(NO_WORDS);

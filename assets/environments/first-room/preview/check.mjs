@@ -13,7 +13,7 @@ import { STEPS, WALK, foot } from "../../blue-entrance/gate.js";
 
 const here = fileURLToPath(new URL("..", import.meta.url)), arg = (n) => { const i = process.argv.indexOf(n); return i < 0 ? null : process.argv[i + 1] ?? true; };
 const pass = (t) => console.log("ok  " + t);
-const PARTS = ["numbers", ...(arg("--python") ? ["rebuild"] : []), "production", "visible", "room", "join"], part = arg("--part");
+const PARTS = ["numbers", "portals", ...(arg("--python") ? ["rebuild"] : []), "production", "visible", "room", "join"], part = arg("--part");
 if (!part) {
   const run = (name) => new Promise((done) => {
     const p = spawn(process.execPath, ["--no-warnings", fileURLToPath(import.meta.url), ...process.argv.slice(2), "--part", name]); let text = "";
@@ -66,6 +66,7 @@ pass("floor and road are flat: nothing stands more than 2 cm above y 0");
     while (todo.length) { const [i, j] = todo.pop(); for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const k = key(i + a, j + b); if (free.has(k) && !seen.has(k)) { seen.add(k); todo.push([i + a, j + b]); } } }
     assert.equal(seen.size, free.size);
   }
+  for (const o of L.pillars) for (let a = 0; a < 48; a++) { const p = { x: o.x + Math.cos(a / 24 * Math.PI) * (o.rubbleStop + 0.01), z: o.z + Math.sin(a / 24 * Math.PI) * (o.rubbleStop + 0.01) }; assert.ok(R.wallDistance(p.x, p.z) >= L.walk.margin, "a hero cannot walk round fallen pillar " + o.id); }
   pass("nobody gets stuck: 40,000 random places end on the floor, and every free place can be reached");
 }
 { // movement in numbers
@@ -96,6 +97,23 @@ if (part === "rebuild") {
 }
 
 // --- Production build ------------------------------------------------------------------------
+if (part === "portals") {
+  const { portalAt } = await import("../portals.js"), list = L.portals.list, C = L.portals.cues, all = ["intact", "collapsed"], S = Math.hypot;
+  for (const p of list) {
+    assert.ok(Math.abs(R.wallDistance(p.x, p.z)) < 1e-6, p.id + " is in the wall");
+    assert.ok(R.wallDistance(p.go.x, p.go.z) < 0, "go");
+    for (const s of p.stand) for (const st of all) { const c = R.constrain(s, L.pillars.map(() => st)); assert.ok(S(c.x - s.x, c.z - s.z) < 1e-6, p.id + " stand " + st + JSON.stringify(c)); assert.ok(S(s.x - p.mat.x, s.z - p.mat.z) + 0.38 < p.mat.r); }
+    for (const o of L.pillars) assert.ok(S(o.x - p.mat.x, o.z - p.mat.z) > p.mat.r + 0.5, "a pillar stands on the mat of " + p.id);
+    for (const o of list) if (o !== p) assert.ok(S(o.mat.x - p.mat.x, o.mat.z - p.mat.z) > p.mat.r * 2 - 0.02, "mats meet " + o.id + p.id + S(o.mat.x - p.mat.x, o.mat.z - p.mat.z));
+  }
+  for (const reduced of [false, true]) for (const a of L.portals.states) for (const b of L.portals.states) {
+    const start = portalAt(b, 0, a, reduced), before = portalAt(a, 1e6, a, reduced); for (const k of ["awake", "chosen", "beaten"]) assert.ok(Math.abs(start[k] - before[k]) < 1e-9, a + b + k);
+    assert.deepEqual(portalAt(b, 1e6, a, reduced), portalAt(b, 1e6, "asleep", reduced));
+  }
+  assert.equal(portalAt("awake", C.wake.lit).awake, 1); assert.equal(portalAt("chosen", C.choose.ring, "awake").chosen, 1); assert.equal(portalAt("entering", C.enter.first).first, 1); assert.equal(portalAt("entering", C.enter.second).second, 1); assert.equal(portalAt("entering", C.enter.white).white, 1); assert.equal(portalAt("beaten", C.beat.star, "awake").beaten, 1);
+  assert.doesNotMatch(readFileSync(here + "portals.js", "utf8"), /Date\.now|performance\.now|Math\.random|requestAnimationFrame|setTimeout/);
+  pass("three portals in the wall; both heroes fit on each mat with all pillars up or down; each cue comes at its published tick");
+}
 if (part === "production") {
   const dir = mkdtempSync(join(tmpdir(), "first-room-app-"));
   writeFileSync(join(dir, "index.html"), '<!doctype html><script type="module" src="./main.js"></script>');
@@ -105,7 +123,8 @@ createFirstRoom(T, GLTFLoader).then((r) => { const s = new T.Scene(); s.add(r.ro
   const config = { root: dir, configFile: false, logLevel: "error", resolve: { alias: { three } }, build: { outDir: join(dir, "dist") } };
   await build(config);
   const made = readdirSync(join(dir, "dist/assets")), glb = made.filter((f) => f.endsWith(".glb"));
-  assert.ok(glb.some((f) => /^first-room-/.test(f)), made.join());
+  assert.ok(glb.some((f) => /^first-room-/.test(f)) && glb.some((f) => /^portals-/.test(f)), made.join()); // the picture of the portals is small: Vite writes it into the script
+  assert.ok(made.some((f) => /^portal-art-.*png$/.test(f)) || made.some((f) => f.endsWith(".js") && readFileSync(join(dir, "dist/assets", f), "utf8").includes("data:image/png;base64")), "portal-art");
   const site = await preview({ ...config, preview: { host: "127.0.0.1", port: 0 } }), b = await open();
   const tab = await b.page.context().browser().newPage(), bad = [];
   tab.on("response", (r) => { if (r.status() >= 400 && !r.url().endsWith("favicon.ico")) bad.push(r.url()); });
@@ -117,10 +136,53 @@ createFirstRoom(T, GLTFLoader).then((r) => { const s = new T.Scene(); s.add(r.ro
   pass(`a Vite production build emits ${glb.join(", ")} and the built page draws the room (${done} triangles)`);
 }
 
-if (!["visible", "room", "join", "bench"].includes(part)) process.exit(0);
+if (!["portals", "visible", "room", "join", "bench"].includes(part)) process.exit(0);
 // --- In the browser ----------------------------------------------------------------------------
 const b = await open();
 await b.page.evaluate(async () => { window.stage = await lib.createStage(renderer); });
+if (part === "portals") {
+  const out = await b.page.evaluate(async (far) => {
+    const { T, R } = lib, gl = renderer.getContext(), G = R.layout.portals, ids = G.list.map((p) => p.id), r = { seen: {}, apart: {}, still: {} }, foot = [{ x: -0.8, z: -1.0 }, { x: 0.8, z: -0.9 }];
+    const grab = (view, size) => { renderer.setSize(...size, false); stage.draw(view); const px = new Uint8Array(size[0] * size[1] * 4); gl.readPixels(0, 0, ...size, gl.RGBA, gl.UNSIGNED_BYTE, px); return px; };
+    /** Points of the opening of a portal on the screen. */
+    const points = (p, size) => { const list = [], v = new T.Vector3(); for (let i = -7; i <= 7; i++) for (let j = 1; j <= 21; j++) { const x = i * 0.1, y = j * 0.1; if (y > 1.5 && Math.hypot(x, y - 1.5) > 0.7) continue; v.set(p.x + Math.cos(p.yaw) * x + Math.sin(p.yaw) * 0.2, y, p.z - Math.sin(p.yaw) * x + Math.cos(p.yaw) * 0.2).project(stage.camera); list.push([Math.floor((v.x + 1) / 2 * size[0]), Math.floor((v.y + 1) / 2 * size[1])]); } return list; };
+    const diff = (a, b, at) => Math.abs(a[at] - b[at]) + Math.abs(a[at + 1] - b[at + 1]) + Math.abs(a[at + 2] - b[at + 2]);
+    stage.tick = 300; stage.reset(foot);
+    for (const [name, view, size] of [["low", { mode: "low" }, [640, 360]], ["high", { mode: "high" }, [640, 360]], ["tall low", { mode: "low" }, [390, 844]], ["tall high", { mode: "high" }, [390, 844]], ["tall low, look", { mode: "low", look: true }, [390, 844]], ["tall high, look", { mode: "high", look: true }, [390, 844]]]) {
+      stage.gates({ p: ["awake", "awake", "awake"] }); const on = grab(view, size); stage.gates({ p: ["asleep", "asleep", "asleep"] }); const off = grab(view, size);
+      r.seen[name] = G.list.map((p) => { const l = points(p, size); return Math.round(100 * l.filter(([x, y]) => x >= 0 && y >= 0 && x < size[0] && y < size[1] && diff(on, off, (y * size[0] + x) * 4) > 24).length / l.length); });
+    }
+    const size = [640, 360], view = { mode: "low" }, mid = [{ x: -0.6, z: -6.6 }, { x: 1.5, z: -6.9 }]; stage.reset(mid);
+    const shots = async (to) => { const s = {}; for (const [k, g] of [["asleep", {}], ["awake", {}], ["chosen", {}], ["entering", { from: "chosen", age: G.cues.enter.white }], ["beaten", {}]]) { stage.gates({ p: [k, k, k], ...g }); s[k] = grab(view, size); } for (const a of G.states) for (const c of G.states) if (a < c) { let n = 0; for (let i = 0; i < s[a].length; i += 4) n += diff(s[a], s[c], i) > 60; to[a + " " + c] = n; } };
+    await shots(r.apart);
+    // the door: nothing before the first mark, then more with each mark
+    const near = [{ x: -1.4, z: -5.6 }, { x: 0.2, z: -5.3 }]; stage.reset(near); stage.gates(); const wall = grab(view, size), changed = (px) => { let n = 0; for (let i = 0; i < px.length; i += 4) n += diff(px, wall, i) > 40; return n; };
+    r.marks = [1, 2, 3].map((n) => { stage.gates({ marks: [0, 1, 2].map((i) => i < n) }); return changed(grab(view, size)); });
+    stage.gates(); r.back = changed(grab(view, size));
+    // the same tick gives the same picture, and clear ends a movement
+    stage.room.portal("ice", "entering", { tick: 280 }); const one = grab(view, size); stage.tick = 420; grab(view, size); stage.tick = 300; r.same = grab(view, size).every((x, i) => x === one[i]);
+    stage.room.clear(); r.read = stage.room.read();
+    r.bad = []; for (const f of [() => stage.room.portal("fire", "awake"), () => stage.room.portal("ice", "open"), () => stage.room.portal("ice", "chosen", { leader: 2 }), () => stage.room.portal("ice", "awake", { tick: NaN }), () => stage.room.mark("fire")]) { try { f(); r.bad.push(String(f)); } catch (e) { if (!(e instanceof RangeError)) r.bad.push(String(e)); } }
+    stage.dispose(); window.stage = await lib.createStage(renderer, { reducedMotion: true }); stage.tick = 300; stage.reset(mid); await shots(r.still);
+    stage.gates({ p: ["awake", "awake", "awake"] }); const a = grab(view, size); stage.tick = 900; r.calm = grab(view, size).every((x, i) => x === a[i]);
+    stage.dispose(); r.left = []; const { createFar } = await import(far);
+    for (const k of ids) { const f = await createFar(renderer, k); f.draw({}); const up = f.far.read(); f.far.portal("chosen", { tick: 0, leader: 1 }); f.draw({ tick: 40 }); f.dispose(); r.left.push([up.state, renderer.info.memory.geometries, renderer.info.memory.textures]); }
+    try { await (await import(far.replace("preview/far.js", "portals.js"))).createArrival(T, lib.GLTFLoader, "fire"); r.bad.push("arrival"); } catch (e) { if (!(e instanceof RangeError)) r.bad.push(String(e)); }
+    return r;
+  }, "/@fs" + repo + "/assets/environments/first-room/preview/far.js");
+  console.log("    % of each portal in view from the foot of the stairs [tree, dragon, ice]", JSON.stringify(out.seen));
+  for (const k of ["low", "high", "tall low, look", "tall high, look"]) for (const n of out.seen[k]) assert.ok(n >= 60, k + n);
+  pass("both cameras see all three portals from the foot of the stairs, over the heads of the heroes. In a tall window with layout.portals.look");
+  console.log("    pixels that differ between two states", JSON.stringify(out.apart), "reduced motion", JSON.stringify(out.still));
+  for (const s of [out.apart, out.still]) for (const [k, n] of Object.entries(s)) assert.ok(n > 900, k + " " + n);
+  assert.ok(out.same && out.calm, "same picture");
+  pass("each pair of states looks different, also with reduced motion. The same tick gives the same picture. With reduced motion an awake portal is a still picture");
+  console.log("    pixels of the marks on the door: 1, 2, 3 marks", JSON.stringify(out.marks));
+  assert.ok(out.back === 0 && out.marks[0] > 40 && out.marks[1] > out.marks[0] && out.marks[2] > out.marks[1], JSON.stringify(out.marks) + out.back);
+  pass("the secret door has no mark at all before the first boss is beaten. Then the marks light one by one");
+  assert.deepEqual(out.bad, []); assert.deepEqual(out.left[2], out.left[0]); assert.equal(out.left[0][1], 0, JSON.stringify(out.left));
+  pass("wrong names are refused. The three far sides leave no geometry behind");
+}
 if (part === "visible") { // both heroes stay visible everywhere: real models, one drawing pass, so stone can hide them
   const out = await b.page.evaluate(async () => {
     const { T, R } = lib, gl = renderer.getContext(), result = {};
@@ -258,7 +320,7 @@ if (part === "join") { // the entrance gives up its place, and nothing of it sta
   pass("clearEntrance leaves 0 points of the blue entrance inside the room, apart from petals that drift in the air, and can be undone");
 }
 assert.deepEqual(b.problems, []);
-if (part === "room") pass("no console error, warning or failed request");
+if (part === "room" || part === "portals") pass("no console error, warning or failed request");
 if (part === "bench") {
   const out = await b.page.evaluate(async () => {
     const run = {}, gl = renderer.getContext(), px = new Uint8Array(4), modes = { empty: { empty: true }, full: {}, low: { detail: "low" } }, stages = {}, times = {};

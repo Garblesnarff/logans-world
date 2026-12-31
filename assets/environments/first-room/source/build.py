@@ -6,6 +6,7 @@
 The mesh and paint tools are those of the blue entrance, so both places share one palette. They are read and not changed.
 """
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -63,7 +64,9 @@ def main():
         "pillars": [{"id": i, "x": x, "z": z, "stop": .61, "rubbleStop": .95, "core": [x, L.CORE, z]} for i, (x, z) in enumerate(L.PILLARS)],
         "pillar": {"states": ["intact", "damaged", "collapsed"], "coreSize": .512, "seat": S.SEAT, "coverHeight": round(max(m.bounds()[1][1] for m in made if m.name.startswith("rubble")), 3)},
         "seam": {**L.SEAM, "stop": .8, "size": [2, 2.5], "coreSize": .512},
-        "door": {**L.DOOR, "states": ["hidden", "found", "open"], "ticks": {"found": 40, "open": 150}},
+        "door": {**L.DOOR, "states": ["hidden", "found", "open"], "ticks": {"found": 40, "open": 150}, "marks": L.KINDS},
+        "portals": {"states": ["asleep", "awake", "chosen", "entering", "beaten"], "gate": L.GATE, "cues": L.CUES, "list": L.portals(), "look": L.LOOK},
+        "arrival": L.ARRIVAL,
         "pool": L.POOL, "road": L.ROAD, "curl": L.CURL, "lanterns": L.LANTERNS,
         "meshes": {m.name: {"triangles": m.triangles, "min": [round(v, 3) for v in m.bounds()[0]], "max": [round(v, 3) for v in m.bounds()[1]]} for m in made},
     }
@@ -72,6 +75,8 @@ def main():
     small = {k: v for k, v in data.items() if k != "meshes"}
     (OUT / "layout.js").write_text("// Made by source/build.py from source/layout.py. The same numbers as first-room.json.\nexport default " + json.dumps(small, separators=(",", ":")) + ";\n")
     print(len(made), "meshes", sum(m.triangles for m in made), "triangles", (OUT / "first-room.glb").stat().st_size)
+
+    subprocess.run([sys.executable, str(HERE / "portals.py"), "--out", str(OUT)], check=True)  # its own paint, so its own run
 
 
 main()

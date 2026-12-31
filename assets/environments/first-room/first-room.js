@@ -6,15 +6,19 @@
 //   room.pillar(0, "collapsed", { tick });      // the caller decides when. The kit holds no damage state
 //   room.reveal(0.5);                           // how much of the door shows. 0 is plain wall
 //   room.door("open", { tick });
+//   room.portal("dragon", "awake", { tick });   // "tree", "dragon", "ice". See portals.js for the states
+//   room.mark("tree", true, { tick });          // a boss is beaten: its mark lights on the secret door
 //   room.ambience({ lights: 0.5, cave: 1 });     // blend from the light outside
 //   room.sample(tick); room.view(camera, heroes);   // once per drawn frame
 //   room.dispose();
 //
 // It never reads a clock. The same calls and the same tick give the same picture.
 import { chipAt, chips, planBurst } from "../../props/waystone/waystone.js";
+import { KINDS as BOSSES, SHINE, buildPortals, loadPortals } from "./portals.js";
 import { collapseAt, doorAt, fall, layout, plan } from "./room.js";
 export * from "./room.js";
 export { clearEntrance } from "./join.js";
+export { createArrival, portalAt } from "./portals.js";
 
 const STATES = layout.pillar.states, DOORS = layout.door.states, KINDS = "abc";
 const BAYER = `
@@ -28,10 +32,16 @@ vec4 frMoon(vec2 p){ float r = length(p);
   if (f.x > 1.5 && f.x < 3.5 && f.y > .5 && f.y < 3.5 || f.y > -2.5 && f.y < -1.5 && f.x > 3.5 && f.x < 4.5 || f.y > -3.5 && f.y < -2.5 && f.x > 2.5 && f.x < 3.5 || f.y > -4.5 && f.y < -3.5 && f.x < 2.5) return vec4(.13, .12, .30, 1.);
   return vec4(1., .93, .68, 1.); }`;
 
+// The three marks of the secret door, 9 x 9 pixels: a leaf, a flame, a snowflake. One number for each row.
+const MARKS = [[0b000000110, 0b000011110, 0b000111110, 0b001111110, 0b001111100, 0b001111100, 0b001111000, 0b010110000, 0b100000000], [0b000010000, 0b000011000, 0b000111000, 0b010111100, 0b011111110, 0b111101111, 0b111000111, 0b111000111, 0b011111110], [0b000010000, 0b010111010, 0b001010100, 0b010111010, 0b111111111, 0b010111010, 0b001010100, 0b010111010, 0b000010000]];
+const MARK = `
+float frMark(vec2 p, int b){ ivec2 q = ivec2(floor(p)); if (q.x < 0 || q.y < 0 || q.x > 8 || q.y > 8) return 0.;
+  int rows[27] = int[27](${MARKS.flat().join(", ")}); return float((rows[b * 9 + q.y] >> (8 - q.x)) & 1); }`;
+
 export async function createFirstRoom(T, GLTFLoader, options = {}) {
   const { seed = 1, reducedMotion = false, detail = "full", stairs = true, lights = 1, cave: shell = 1 } = options, low = detail === "low";
   // A literal address: a bundler only emits a file when it can read its name here.
-  const file = await new GLTFLoader().loadAsync(new URL("./first-room.glb", import.meta.url).href);
+  const [file, gates] = await Promise.all([new GLTFLoader().loadAsync(new URL("./first-room.glb", import.meta.url).href), loadPortals(T, GLTFLoader)]);
   const source = {}, owned = new Set(), own = (x) => (owned.add(x), x);
   let map = null;
   file.scene.traverse((n) => {
@@ -43,6 +53,7 @@ export async function createFirstRoom(T, GLTFLoader, options = {}) {
   const u = {
     uTime: { value: 0 }, uHero: { value: [new T.Vector3(0, -99, 0), new T.Vector3(0, -99, 0)] },
     uGlint: { value: 1 }, uMove: { value: reducedMotion ? 0 : 1 }, uFound: { value: 0 }, uHint: { value: 0 }, uHome: { value: new T.Matrix4() }, uGhost: { value: 0 }, uCave: { value: 1 },
+    uGate: { value: BOSSES.map(() => new T.Vector3()) }, uMark: { value: new T.Vector3() },
   };
 
   /** Lambert stone with five additions: a dithered window in front of a hero, gold that glints, the shine of the gold wall on the stone round it, the picture of the moon on the landing, and dark with distance. */
@@ -50,8 +61,8 @@ export async function createFirstRoom(T, GLTFLoader, options = {}) {
     const material = own(new T.MeshLambertMaterial({ vertexColors: true, flatShading: true, map }));
     material.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, u);
-      s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vAt, vIn; varying float vGlow; uniform mat4 uHome;").replace("#include <begin_vertex>", `#include <begin_vertex>
-vGlow = color.a;
+      s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vAt, vIn, vOwn; varying float vGlow; uniform mat4 uHome;").replace("#include <begin_vertex>", `#include <begin_vertex>
+vGlow = color.a; vOwn = position;
 #ifdef USE_BATCHING
 vAt = (modelMatrix * batchingMatrix * vec4(transformed, 1.)).xyz;
 #else
@@ -59,7 +70,7 @@ vAt = (modelMatrix * vec4(transformed, 1.)).xyz;
 #endif
 vIn = (uHome * vec4(vAt, 1.)).xyz;`);
       s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>
-uniform float uTime, uGlint, uMove, uFound, uHint, uGhost, uCave; uniform vec3 uHero[2]; varying vec3 vAt, vIn; varying float vGlow;${BAYER}${MOON}`)
+uniform float uTime, uGlint, uMove, uFound, uHint, uGhost, uCave; uniform vec3 uHero[2], uGate[3], uMark; varying vec3 vAt, vIn, vOwn; varying float vGlow;${BAYER}${MOON}${door ? MARK : ""}`)
         .replace("#include <color_fragment>", `#include <color_fragment>
 ${door ? "if (uGhost > frBayer(gl_FragCoord.xy)) discard;" : ""}
 if (vGlow > .4 && vGlow < .6 && uCave * 1.5 < frBayer(gl_FragCoord.xy)) discard; // the rock behind the walls comes with the dark of the cave: from the gate nobody sees it
@@ -69,14 +80,22 @@ if (vGlow < .2 || vGlow > .3) for (int i = 0; i < 2; i++) { // rubble is low and
     float r = length(vAt - cameraPosition - d * t) / t;
     if ((1. - smoothstep(.95, 1.35, r)) * 1.02 > frBayer(gl_FragCoord.xy)) discard; } }`)
         .replace("#include <opaque_fragment>", `
-{ vec2 l = floor((vIn.xz - vec2(${layout.door.x.toFixed(2)}, ${(layout.door.z + 0.05).toFixed(2)})) * 16.) / 16.; float k = length(l * vec2(.8, 1.)); // light from the gap of the door lies on the floor
+{ vec2 l = floor((vIn.xz - vec2(${layout.door.x.toFixed(2)}, ${layout.door.z.toFixed(2)})) * 16.) / 16.; float k = length(l * vec2(1., .8)); // light from the gap of the door lies on the floor
   if (vIn.y < .06) outgoingLight += (diffuseColor.rgb + .05) * vec3(.40, .80, 1.) * uHint * 1.6 * floor(6. * max(0., 1. - k / 1.5) + frBayer(gl_FragCoord.xy)) / 6.; }
 { vec3 l = floor(vIn * 14.) / 14.; float k = length(max(abs(l - vec3(-1., .8, -9.8)) - vec3(.95, .2, .15), 0.) * vec3(1., .8, .7)); // the gold wall shines warm on the stone round it
   k = uGlint * (.85 + .1 * sin(uTime * 1.3) * uMove) * floor(7. * pow(max(0., 1. - k / 1.35), 1.2) + frBayer(gl_FragCoord.xy)) / 7.;
   outgoingLight = mix(outgoingLight, vec3(1., .46, .07) * (.17 + 2.5 * dot(outgoingLight, vec3(.3, .5, .2))), min(.9, k)); }
+${layout.portals.list.map((p, i) => `{ vec3 l = floor((vIn - vec3(${p.x.toFixed(2)}, 1.1, ${p.z.toFixed(2)})) * 10.) / 10.; float k = max(0., 1. - length(l * vec3(1., .7, 1.)) / 2.9); // each portal shines on the stone round it
+  k = floor(8. * k * k + frBayer(gl_FragCoord.xy)) / 8.; outgoingLight += uGate[${i}] * k * (.03 + 1.3 * diffuseColor.rgb); }`).join("\n")}
 { vec2 p = floor(vec2(vIn.x + .12, -(vIn.z + 1.2)) * 17.); vec4 moon = frMoon(p); // the moon shines down the stairs
   if (vIn.y < .06 && vIn.y > -.05) outgoingLight = mix(outgoingLight * mix(.5, 1., smoothstep(16., 27., length(p))), moon.rgb * vec3(.62, .68, .86) * (.45 + .55 * diffuseColor.g), moon.a * .82); }
-${door ? "outgoingLight = mix(outgoingLight, vec3(.55, .88, 1.) * (.85 + .15 * sin(uTime * 3.) * uMove), step(.97, vGlow) * uFound);"
+${door ? `if (max(uMark.x, max(uMark.y, uMark.z)) > 0. && vOwn.z > -.12) { // the marks. Before the first one lights there is nothing here: only wall
+  for (int i = 0; i < 3; i++) { vec2 q = vec2(vOwn.x + .30, 2.42 - .57 * float(i) - vOwn.y) / vec2(.10, .058); // wide on purpose: the players look along this wall
+    float on = uMark[i], ink = frMark(q, i), near = max(frMark(q + vec2(1., 0.), i), max(frMark(q - vec2(1., 0.), i), max(frMark(q + vec2(0., 1.), i), frMark(q - vec2(0., 1.), i))));
+    vec3 tone = i == 0 ? vec3(.35, 1., .22) : i == 1 ? vec3(1., .22, .01) : vec3(.55, .90, 1.);
+    if (ink > .5) outgoingLight = mix(outgoingLight * .22, mix(tone, vec3(1.), .12) * (.95 + .12 * sin(uTime * 2. + float(i) * 2.) * uMove), on); // a mark that is still dark is only cut into the stone
+    else if (near > .5) outgoingLight *= mix(.9, .4, on); else outgoingLight += tone * on * .5 * max(0., 1. - length(q - 4.5) / 9.) * (.1 + diffuseColor.rgb); } }
+` : ""}${door ? "outgoingLight = mix(outgoingLight, vec3(.55, .88, 1.) * (.85 + .15 * sin(uTime * 3.) * uMove), step(.97, vGlow) * uFound);"
     : `if (vGlow > .9) { // each nugget flashes in its turn
   vec3 c = floor(vIn * 7.); float h = fract(sin(dot(c, vec3(12.7, 78.2, 37.7))) * 4375.5), w = pow(max(0., sin(uTime * 1.7 * uMove + h * 6.28)), 14.);
   outgoingLight = outgoingLight * mix(.75, 1.15, uGlint) + uGlint * (vec3(.42, .24, .03) + vec3(1., .85, .5) * w * 1.1); }`}
@@ -125,16 +144,19 @@ ${door ? "outgoingLight = mix(outgoingLight, vec3(.55, .88, 1.) * (.85 + .15 * s
   const glows = batch([...lit, ...shells], [], glow, "RoomGlow");
 
   const door = new T.Mesh(source.door, slab);
-  door.name = "SecretDoor"; door.castShadow = door.receiveShadow = true;
+  door.name = "SecretDoor"; const turnY = layout.door.yaw, inX = -Math.sin(turnY), inZ = -Math.cos(turnY); door.rotation.y = turnY; door.castShadow = door.receiveShadow = true;
   const frame = new T.Mesh(source["door-frame"], own(new T.MeshBasicMaterial({ color: 0xc4eeff, transparent: true, opacity: 0 })));
   frame.name = "DoorFrame"; frame.visible = false;
   const dark = new T.Mesh(own(new T.BoxGeometry(2.04, 2.6, 3).translate(0, 1.24, -2.12)), own(new T.MeshBasicMaterial({ color: 0x050a1c, side: T.BackSide, fog: false })));
-  dark.position.set(layout.door.x, 0, layout.door.z);
+  dark.position.set(layout.door.x, 0, layout.door.z); dark.rotation.y = frame.rotation.y = layout.door.yaw;
   dark.name = "Dark";
   dark.visible = false;
   const cave = new T.Mesh(own(new T.SphereGeometry(60, 16, 10)), own(new T.MeshBasicMaterial({ color: 0x050a1c, side: T.BackSide, depthWrite: false, fog: false, transparent: true })));
   cave.name = "Cave"; cave.renderOrder = -1; cave.frustumCulled = false;
   root.add(door, frame, dark, cave);
+
+  const portals = buildPortals(T, gates, layout.portals.list, { reducedMotion, hero: u.uHero });
+  root.add(portals.root);
 
   // The night at the top of the stairs. The game cameras look the other way: they see its light on the landing.
   if (stairs) {
@@ -222,7 +244,7 @@ void main(){ vec3 p = position; float t = uTime * uMove; p.y = mod(p.y + t * (.0
   }
   ambience({ lights, cave: shell });
 
-  const state = { pillars: layout.pillars.map(() => ({ state: "intact", since: -1e9 })), door: { state: "hidden", since: -1e9 }, seam: true, reveal: 0 }, live = [];
+  const state = { pillars: layout.pillars.map(() => ({ state: "intact", since: -1e9 })), door: { state: "hidden", since: -1e9 }, marks: BOSSES.map(() => ({ on: false, since: -1e9 })), seam: true, reveal: 0 }, live = [];
   const pale = [new T.Color(0x6d7590), new T.Color(0xe9e4da)], teal = [new T.Color(0x3f7f8f), new T.Color(0x8fe6d4)], gold = [new T.Color(0xc07a1e), new T.Color(0xffe08a)];
   let disposed = false, now = 0;
   const pillar = (i) => { if (!state.pillars[i]) throw new RangeError("Unknown pillar " + i); return state.pillars[i]; };
@@ -279,6 +301,14 @@ void main(){ vec3 p = position; float t = uTime * uMove; p.y = mod(p.y + t * (.0
       if (!(amount >= 0 && amount <= 1)) throw new RangeError("reveal must be 0 to 1");
       state.reveal = +amount;
     },
+    /** "tree" | "dragon" | "ice" to "asleep" | "awake" | "chosen" | "entering" | "beaten". leader is the hero with the golden pickaxe, 0 or 1: his picture lights first. */
+    portal(id, to, at) { portals.set(id, to, at); },
+    /** Lights the mark of one boss on the secret door, or puts it out. Before the first mark the door is plain wall. */
+    mark(id, on = true, { tick } = {}) {
+      const s = state.marks[BOSSES.indexOf(id)];
+      if (!s) throw new RangeError("Unknown boss " + id);
+      s.on = !!on; s.since = tick ?? -1e9;
+    },
     ambience,
     /** The ore glints until you say that it is empty. */
     glint(on) { state.seam = !!on; },
@@ -289,7 +319,7 @@ void main(){ vec3 p = position; float t = uTime * uMove; p.y = mod(p.y + t * (.0
       const point = pointMm && { x: pointMm.x / 1000 - 0.256, y: pointMm.y / 1000 - 0.256 + at[1], z: pointMm.z / 1000 - 0.256 };
       throwChips(at[0], at[2], tick, seed, ore ? gold : point ? teal : pale, point ?? (ore ? { x: 0, y: at[1], z: 0.27 } : null));
     },
-    read() { return { seed, pillars: state.pillars.map((p, i) => ({ state: p.state, variant: kinds[i] })), door: state.door.state, reveal: state.reveal, glint: state.seam, ...mood }; },
+    read() { return { seed, pillars: state.pillars.map((p, i) => ({ state: p.state, variant: kinds[i] })), door: state.door.state, portals: portals.read(), marks: state.marks.map((s) => s.on), reveal: state.reveal, glint: state.seam, ...mood }; },
     /** Shows the room at a simulation tick. A paused game sends the same tick again. */
     sample(tick) {
       now = tick;
@@ -297,13 +327,16 @@ void main(){ vec3 p = position; float t = uTime * uMove; p.y = mod(p.y + t * (.0
       u.uHome.value.copy(root.matrixWorld).invert(); // the room may stand anywhere: at the foot of the real stairs, for example
       u.uTime.value = tick / 60;
       u.uGlint.value = state.seam ? 1 : 0;
+      portals.sample(tick);
+      BOSSES.forEach((b, i) => { const k = portals.shine(i) * mood.cave * (0.94 + (reducedMotion ? 0 : 0.06 * Math.sin(tick / 26 + i * 2))); u.uGate.value[i].set(...SHINE[b]).multiplyScalar(k); });
+      state.marks.forEach((s, i) => u.uMark.value.setComponent(i, s.on ? Math.min(1, Math.max(0, (tick - s.since) / layout.portals.cues.mark.lit)) : 0));
       state.pillars.forEach((p, i) => { if (p.moving || p.state === "collapsed" && tick - p.since <= fall.land) pose(i, tick); });
       const age = tick - state.door.since, d = doorAt(state.door.state, age, reducedMotion);
       const glow = Math.max(d.glow, state.reveal);
       u.uFound.value = glow; u.uHint.value = state.door.state === "open" ? 0.25 : glow * 0.5; u.uGhost.value = d.ghost;
       frame.visible = glow > 0; frame.material.opacity = glow; frame.position.set(layout.door.x, 0, layout.door.z);
       if (door.position.y !== -d.drop) moon.shadow.needsUpdate = true;
-      door.position.set(layout.door.x + d.shake, -d.drop, layout.door.z - d.sink);
+      door.position.set(layout.door.x + inX * d.sink + d.shake, -d.drop, layout.door.z + inZ * d.sink);
       door.visible = d.ghost < 1;
       dark.visible = state.door.state === "open";
       const beat = 150, f = tick % beat; // one drop in 2.5 seconds
@@ -327,7 +360,8 @@ void main(){ vec3 p = position; float t = uTime * uMove; p.y = mod(p.y + t * (.0
     /** Ends every burst and every movement now. */
     clear() {
       live.length = 0; puff.count = 0; puff.visible = false;
-      state.door.since = -1e9;
+      state.door.since = -1e9; portals.clear();
+      for (const s of state.marks) s.since = -1e9;
       state.pillars.forEach((p, i) => { p.since = -1e9; pose(i, now); });
     },
     /** Frees everything that this kit made and leaves the scene. Safe to call twice. */
@@ -337,6 +371,7 @@ void main(){ vec3 p = position; float t = uTime * uMove; p.y = mod(p.y + t * (.0
       root.removeFromParent(); cover.removeFromParent();
       live.length = 0;
       body.mesh.dispose(); glows.mesh.dispose(); puff.dispose(); moon.dispose();
+      portals.dispose(); gates.dispose();
       for (const x of owned) x.dispose();
     },
   };

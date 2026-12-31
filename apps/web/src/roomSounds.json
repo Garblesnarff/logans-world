@@ -1,9 +1,0 @@
-{
-  "note": "TEMPORARY. The first-sounds kit has no sounds for the pickaxe, the gold or the pillars. These acts borrow the nearest sounds that it has. ticks and cues as in sounds.json.",
-  "swing": { "ticks": 36, "cues": [[14, "slime-turn"]] },
-  "ore": { "ticks": 60, "cues": [[0, "slime-rattle"]] },
-  "stone": { "ticks": 60, "cues": [[0, "slime-rattle"]] },
-  "gold": { "ticks": 60, "cues": [[4, "slime-drops"]] },
-  "bonus": { "ticks": 100, "cues": [[10, "slime-win"]] },
-  "collapse": { "ticks": 80, "cues": [[0, "slime-crumble"], [20, "slime-land"]] }
-}

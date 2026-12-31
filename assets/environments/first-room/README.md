@@ -19,13 +19,26 @@ The room at the foot of the blue spiral: four pillars that break, gold ore in th
 
 1. **Pillars: the core is free on five faces.** Nothing of a pillar is above 0.550 m, the underside of the cube. The old head lies under the cube and carries it. Collapse order: the core breaks and the game hides the cube; the foot sinks for 20 ticks; at the same time the broken shaft rises out of the floor as rubble.
 2. **The secret door is plain wall.** Same leaves, same joints, no frame, no light. One clue: every curl in the room turns the same way, and the curl of the door turns the other way. The road does not lead to the door any more. It leads to the ore. `reveal(0..1)` shows the frame.
-3. **Rubble is 0.71 m high.**
+3. **Rubble was 0.71 m high.** Issue #122 made it again.
 4. **Gold belongs to the ore.** The lamps are coral, the light of the door is pale blue, and the moon on the floor is dimmer.
 5. The fall is clamped for a negative age.
 6. `course-*c` is the third short wall variant.
 7. **The great curl is gone.** The wall itself is the wave, and it comes down toward the players at the left.
 8. **Join:** `clearEntrance(T, entrance.root)` makes the place at run time. `blue-entrance` does not change. The list is `layout.join.drops`, and below.
 9. `lights` and `cave`, 0 to 1, as options and in `ambience({ lights, cave })`.
+
+## Corrections of issue #122
+
+![Before and after: the gold wall](captures/before-after-gold.webp)
+![Before and after: rubble](captures/before-after-rubble.webp)
+![Before and after: the gate from the terrace](captures/before-after-gate.webp)
+
+1. **All of the gold wall can be mined.** This is the preferred way of the director: four cubes side by side across the whole 2 m, all four in `layout.js`. The boulders at the sides are gone. The rock above the cubes is dark. Below the cubes lie only lumps that fell out, and nothing of them is above the underside of a cube. A test in `apps/web/room.test.ts` makes one real swing on each 5 cm of the wall, for each hero: all give gold.
+2. **Rubble is a closed low wall**, 0.69 m high. It does not open in a dither pattern any more, so it is not faint.
+3. **Nobody stands in the rubble.** The game draws its heroes over the world, so a hero behind the wall seemed to stand on it. `room.cover` holds the depth of the rubble for the pass of the heroes: now the wall hides the feet.
+4. **The dark rock beside the gate is gone.** It was the rock behind the walls of this room. It is there for the high camera inside the room, but its top is higher than the terrace. Now it comes with `cave`: at 0 it is not drawn, at 0.7 it is all there.
+
+The four cubes are 48 mm wider than the opening. The outer two go 24 mm into the wall at each side, where nobody sees it.
 
 ## Proposals: Logan says yes or no
 
@@ -82,9 +95,10 @@ import { createFirstRoom, constrain } from "./first-room.js";
 const room = await createFirstRoom(T, GLTFLoader, { seed: 1, reducedMotion, detail: "full", stairs: true });
 scene.add(room.root);
 cube.matrix.copy(room.coreMatrix(0));             // the four pillar cubes, 0 to 3
-ore.matrix.copy(room.seamMatrix(1));              // the two ore cubes, 0 and 1
+ore.matrix.copy(room.seamMatrix(1));              // the four ore cubes, 0 to 3 from left to right
+heroScene.add(room.cover);                        // only if the heroes have a pass of their own. At the place of root
 room.pillar(0, "damaged", { tick });              // "intact", "damaged", "collapsed"
-room.burst(0, { tick, pointMm, seed });           // or "ore-0", "ore-1"
+room.burst(0, { tick, pointMm, seed });           // or "ore-0" to "ore-3"
 room.reveal(0.4);                                 // a first hint of the door, when the game wants it
 room.door("found", { tick });                     // "hidden", "found", "open"
 room.sample(tick);                                // each frame, 60 ticks a second
@@ -110,7 +124,7 @@ room.dispose();
 
 | File | Content |
 |---|---|
-| `first-room.glb` | 79 pieces, 43,134 triangles, 2.2 MB |
+| `first-room.glb` | 79 pieces, 40,710 triangles, 2.1 MB |
 | `first-room.json`, `layout.js` | The same numbers, for tools and for the runtime |
 | `first-room.js`, `room.js`, `join.js`, `first-room.d.ts` | Runtime, its pure math, its types |
 | `source/` | The generator. All shapes are made by this code with Blender (`bpy`) |
@@ -120,26 +134,26 @@ The generator reads the palette and mesh tools of `assets/environments/blue-entr
 
 ## Measured
 
-Two heroes, six cubes, full detail:
+Two heroes, eight cubes, full detail:
 
 | | Low camera | High camera |
 |---|---|---|
-| Draw calls, room and cubes | 13 | 13 |
-| Draw calls with heroes | 31 | 31 |
-| Triangles | 72,314 | 64,306 |
-| Triangles in a frame that redraws the shadow | 143,920 | 135,912 |
+| Draw calls, room and cubes | 15 | 15 |
+| Draw calls with heroes | 33 | 33 |
+| Triangles | 71,234 | 63,226 |
+| Triangles in a frame that redraws the shadow | 141,736 | 133,728 |
 | Hero part in view, median of 458 places, pillars up | 97% | 99% |
 | Hero part in view, worst place, pillars up | 52% | 54% |
-| The same with rubble, worst place | 71% | 54% |
-| Brightest 150 pixels: ore, lamps, hidden door, moon | 0.97, 0.55, 0.23, 0.49 | 0.97, 0.53, 0.22, 0.49 |
+| The same with rubble, worst place | 67% | 54% |
+| Brightest 150 pixels: ore, lamps, hidden door, moon | 0.96, 0.55, 0.25, 0.49 | 0.96, 0.53, 0.24, 0.49 |
 
 The shadow is redrawn only when a pillar or the door changes.
 
 | Frame time, 640 x 360 | Median | p95 |
 |---|---|---|
-| Empty scene | 2.3 ms | 2.9 ms |
-| Room, full | 89.4 ms | 99 ms |
-| Room, low | 67 ms | 72.4 ms |
+| Empty scene | 2.3 ms | 3.4 ms |
+| Room, full | 62.9 ms | 86.5 ms |
+| Room, low | 50.4 ms | 66.8 ms |
 
 **These times come from SwiftShader, a software renderer without a graphics card.** They compare settings on one machine. They do not say how fast the room is on a real computer.
 
@@ -163,7 +177,7 @@ The first command prints the address of the walkthrough page. Add `--python PATH
 - A critic took the pool on the floor for a drawing error.
 - When both heroes stand together at the start, they cover a part of the moon.
 - The dark behind the open door is only a dark box. There is no next room.
-- No sound.
+- The sounds are in `assets/audio/first-sounds`.
 
 ## Times
 

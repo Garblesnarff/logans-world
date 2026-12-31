@@ -160,8 +160,9 @@ if (part === "room") {
   const out = await b.page.evaluate(() => {
     const { T } = lib, m = new T.Matrix4(), v = new T.Vector3(), box = new T.Box3(), half = 0.256, hits = [];
     const body = stage.room.root.getObjectByName("RoomStone"), mat = new T.Matrix4(), tri = new T.Triangle(), g = body.geometry, at = g.attributes.position, ix = g.index;
-    const cores = [0, 1, 2, 3].map((i) => stage.room.coreMatrix(i)).concat([0, 1].map((i) => stage.room.seamMatrix(i))).map((k) => new T.Vector3().setFromMatrixPosition(k));
+    const cores = [0, 1, 2, 3].map((i) => stage.room.coreMatrix(i)).concat([0, 1, 2, 3].map((i) => stage.room.seamMatrix(i))).map((k) => new T.Vector3().setFromMatrixPosition(k));
     const boxes = cores.map((c) => new T.Box3(c.clone().subScalar(half - 0.0005), c.clone().addScalar(half - 0.0005)));
+    boxes[4].min.x += 0.03; boxes[7].max.x -= 0.03; // four cubes are 48 mm wider than the opening: the outer two go 24 mm into the wall beside it, and a stone of that wall leans up to 6 mm
     let n = 0;
     for (let id = 0; id < body.instanceCount; id++) {
       if (!body.getVisibleAt(id)) continue;
@@ -179,7 +180,7 @@ if (part === "room") {
   });
   assert.deepEqual(out.cores, [...L.pillars.map((p) => p.core), ...L.seam.cores]);
   assert.equal(out.count, 0, JSON.stringify(out));
-  pass(`all six cubes stand clear: 0 of ${out.n} nearby triangles touch them`);
+  pass(`all eight cubes stand clear: 0 of ${out.n} nearby triangles touch them`);
 }
 { // states, bursts, clear and determinism
   const out = await b.page.evaluate(() => {
@@ -188,14 +189,15 @@ if (part === "room") {
     room.pillar(1, "damaged", { tick: 400 }); room.pillar(2, "collapsed", { tick: 400 }); room.door("open", { tick: 400 });
     room.burst(0, { tick: 400, pointMm: { x: 200, y: 300, z: 511 }, seed: 3 }); room.burst("ore-1", { tick: 400, pointMm: { x: 200, y: 300, z: 511 }, seed: 4 });
     const a = shot(412); r.chips = room.activeChips; const mid = shot(470); shot(500); r.same = shot(412) !== start && shot(470) === mid;
-    shot(400 + 17 + 6 + 180); r.after = room.activeChips; r.read = room.read();
+    shot(400 + 17 + 6 + 180); r.after = room.activeChips; r.read = room.read(); r.cover = room.cover.children.map((n) => n.visible && !n.material.colorWrite);
     room.pillar(0, "collapsed", { tick: 700 }); shot(705); room.clear(); r.cleared = room.activeChips;
     for (let i = 0; i < 4; i++) room.pillar(i, "intact"); room.door("hidden"); r.home = shot(400) === start;
-    for (const f of [() => room.pillar(9, "intact"), () => room.pillar(0, "gone"), () => room.door("ajar"), () => room.burst(0, {}), () => room.seamMatrix(2)]) { try { f(); r.bad = String(f); } catch (e) { if (!(e instanceof RangeError)) r.bad = String(e); } }
+    for (const f of [() => room.pillar(9, "intact"), () => room.pillar(0, "gone"), () => room.door("ajar"), () => room.burst(0, {}), () => room.seamMatrix(4)]) { try { f(); r.bad = String(f); } catch (e) { if (!(e instanceof RangeError)) r.bad = String(e); } }
     return r;
   });
   assert.ok(out.chips > 50 && out.after === 0 && out.cleared === 0 && out.same && out.home && !out.bad, JSON.stringify(out));
   assert.deepEqual(out.read.pillars.map((p) => p.state), ["intact", "damaged", "collapsed", "intact"]);
+  assert.deepEqual(out.cover, [false, false, true, false]); // only fallen pillars hide the feet of a hero behind them
   pass(`states change in any order, ${out.chips} chips fly and clear, the same tick gives the same picture, and the room goes back to its first picture`);
 }
 { // the door is wall until reveal() or a state shows it, and the ore is the brightest thing
@@ -209,7 +211,7 @@ if (part === "room") {
     for (const mode of ["low", "high"]) {
       stage.reset([{ x: -0.6, z: -3 }, { x: 0.6, z: -3 }]); stage.actors.forEach((x) => (x.g.visible = false)); stage.draw({ mode }); gl.readPixels(0, 0, ...size, gl.RGBA, gl.UNSIGNED_BYTE, px); stage.actors.forEach((x) => (x.g.visible = true));
       const top = (points, half) => { const list = []; for (const at of points) { p.set(...at).project(stage.camera); const cx = Math.round((p.x + 1) / 2 * size[0]), cy = Math.round((p.y + 1) / 2 * size[1]); for (let y = cy - half; y < cy + half; y++) for (let x = cx - half; x < cx + half; x++) if (x >= 0 && y >= 0 && x < size[0] && y < size[1]) { const i = (y * size[0] + x) * 4; list.push(0.2126 * lin(px[i]) + 0.7152 * lin(px[i + 1]) + 0.0722 * lin(px[i + 2])); } } list.sort((m, n) => n - m); const k = list.slice(0, 150); return +(k.reduce((m, n) => m + n, 0) / k.length).toFixed(2); };
-      r[mode] = { ore: top([[-1, 1.3, -9.8]], 50), lamps: top(L.lanterns.map(([x, y, z, , s]) => [x, y + 0.29 * s, z]), 16), door: top([[1.5, 1, -9.95], [2, 1.8, -9.95]], 26), moon: top([[-0.5, 0, -1]], 30), road: top([[1.3, 0, -5]], 30) };
+      r[mode] = { ore: top([[-1.5, 0.8, -9.7], [-0.5, 0.8, -9.7]], 40), lamps: top(L.lanterns.map(([x, y, z, , s]) => [x, y + 0.29 * s, z]), 16), door: top([[1.5, 1, -9.95], [2, 1.8, -9.95]], 26), moon: top([[-0.5, 0, -1]], 30), road: top([[1.3, 0, -5]], 30) };
     }
     return r;
   });
@@ -226,7 +228,7 @@ if (part === "room") {
   const cost = await b.page.evaluate(() => { const o = {}; renderer.setSize(640, 360, false); for (const mode of ["low", "high"]) { stage.tick = 10; stage.reset(); stage.draw({ mode }); o[mode] = stage.draw({ mode }); stage.room.door("open", { tick: -60 }); o[mode + ", shadow redraw"] = stage.draw({ mode }); stage.room.door("hidden"); stage.draw({ mode }); } return o; });
   for (const [k, c] of Object.entries(cost)) console.log("    " + k, JSON.stringify(c));
   assert.ok(cost.low.calls <= 20 && cost.high.calls <= 20);
-  pass("draw calls stay under 20 for the room with its 6 cubes. The heroes come on top");
+  pass("draw calls stay under 20 for the room with its 8 cubes. The heroes come on top");
 }
 { // teardown
   const out = await b.page.evaluate(async () => {

@@ -7,12 +7,10 @@ import type {
   Act,
   FirstSounds,
 } from "../../../assets/audio/first-sounds/first-sounds.js";
-import borrowed from "./roomSounds.json";
 
-const { note: _, ...roomActs } = borrowed;
 /** One thing that happened in the simulation. The id never repeats in a round. */
 type Moment = {
-  act: Act | keyof typeof roomActs;
+  act: Act;
   id: string;
   tick: number;
 };
@@ -52,7 +50,6 @@ export function sounds() {
       import("../../../assets/audio/first-sounds/first-sounds.js")
         .then((m) => m.createFirstSounds())
         .then((made) => {
-          Object.assign(made.facts.acts, roomActs);
           kit = made;
           level();
         })
@@ -78,7 +75,7 @@ export function sounds() {
       for (const moments of lists) {
         for (let i = started.get(moments) ?? 0; i < moments.length; i++) {
           const { act, id, tick: at } = moments[i];
-          kit.start(act as Act, { id, tick: at });
+          kit.start(act, { id, tick: at });
         }
         started.set(moments, moments.length);
       }

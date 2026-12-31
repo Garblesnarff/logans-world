@@ -15,6 +15,8 @@ type Moment = {
   act: Act | keyof typeof roomActs;
   id: string;
   tick: number;
+  /** The id of an earlier moment that ends here, with the sounds that it still has. */
+  stop?: string;
 };
 
 const KEY = "logans-world:muted";
@@ -77,7 +79,8 @@ export function sounds() {
       if (!kit) return;
       for (const moments of lists) {
         for (let i = started.get(moments) ?? 0; i < moments.length; i++) {
-          const { act, id, tick: at } = moments[i];
+          const { act, id, tick: at, stop } = moments[i];
+          if (stop) kit.stop(stop);
           kit.start(act as Act, { id, tick: at });
         }
         started.set(moments, moments.length);

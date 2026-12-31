@@ -2,13 +2,14 @@
 import * as T from "three";
 import {
   createHud,
-  type HudState,
   type Pulse,
 } from "../../../assets/ui/hud/hud.js";
+import { silverView } from "./silver";
+import type { Shown } from "./hudState";
 
 type Place = { x: number; y: number; z: number };
-/** One short movement. A gain has the place in the world where the gold came from. */
-export type Beat = { kind: Pulse; tick: number; amount?: number; at?: Place };
+/** One short movement. A gain has the place in the world where the gold or the silver came from. */
+export type Beat = { kind: Pulse | "silver"; tick: number; amount?: number; at?: Place };
 
 /** Left, top, right, bottom in pixels. */
 export type Box = readonly number[];
@@ -27,7 +28,8 @@ export function hudView(root: HTMLElement, reducedMotion: boolean, log: boolean)
   const make = () => createHud(root, { reducedMotion });
   const point = new T.Vector3();
   let kit = make(),
-    shown: Required<HudState> | null = null,
+    purse = silverView(root),
+    shown: Shown | null = null,
     drawn = "",
     waiting: Beat[] = [],
     beats: (Omit<Beat, "at"> & { x?: number; y?: number })[] = [];
@@ -37,7 +39,7 @@ export function hudView(root: HTMLElement, reducedMotion: boolean, log: boolean)
   function stepBack(things: readonly Box[]) {
     places ??= [
       ...root.querySelectorAll<HTMLElement>(
-        ".lw-face, .lw-slot, .lw-gold, .lw-tree, .lw-hint, .lw-card",
+        ".lw-face, .lw-slot, .lw-gold, .lw-silver, .lw-tree, .lw-hint, .lw-card",
       ),
     ].map((node) => {
       const { left, top, right, bottom } = node.getBoundingClientRect();
@@ -54,10 +56,12 @@ export function hudView(root: HTMLElement, reducedMotion: boolean, log: boolean)
       waiting.push(beat);
     },
     /** things: what the pictures must not hide. */
-    draw(state: Required<HudState>, camera: T.Camera, things: readonly Box[]) {
+    draw(state: Shown, camera: T.Camera, things: readonly Box[]) {
       const now = JSON.stringify(state);
       if (now !== drawn) {
-        kit.set(state);
+        const { silver, ...pictures } = state;
+        kit.set(pictures);
+        purse.set(silver, state.gold);
         root.dataset.card = state.card ?? "";
         places = null;
       }
@@ -75,7 +79,8 @@ export function hudView(root: HTMLElement, reducedMotion: boolean, log: boolean)
             amount,
           };
         }
-        kit.pulse(kind, place);
+        if (kind !== "silver") kit.pulse(kind, place);
+        else if (place) purse.pulse(place);
         if (log) beats.push({ kind, tick, ...place });
       }
       waiting = [];
@@ -84,6 +89,7 @@ export function hudView(root: HTMLElement, reducedMotion: boolean, log: boolean)
     reset() {
       kit.dispose();
       kit = make();
+      purse = silverView(root);
       shown = null;
       drawn = "";
       places = null;
@@ -95,6 +101,7 @@ export function hudView(root: HTMLElement, reducedMotion: boolean, log: boolean)
         hearts: shown.heroes.map((h) => ({ full: 2, hurt: 1, out: 0 })[h!.health!]),
         tree: shown.tree,
         gold: shown.gold,
+        silver: shown.silver,
         /** The heroes who have the pickaxe beside their face. */
         holders: [1, 2].filter((slot) => shown!.heroes[slot - 1]!.pickaxe),
         inputs: shown.heroes.map((h) => h!.input),

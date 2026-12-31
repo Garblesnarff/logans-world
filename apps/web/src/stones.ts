@@ -211,6 +211,15 @@ export function stones(scene: T.Scene, reduced: boolean) {
     shots,
     targets,
     constrainBase,
+    /** Metres to the nearest stone that still stands. */
+    nearest: (p: { x: number; z: number }) =>
+      root.visible
+        ? Math.min(
+            ...targets.map((t, i) =>
+              state.props[i].broken ? Infinity : Math.hypot(t.x - p.x, t.z - p.z),
+            ),
+          )
+        : Infinity,
     debug: () =>
       root.visible
         ? state.props.map((p, i) => ({

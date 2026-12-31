@@ -93,6 +93,58 @@
   "slime-pop": {
    "generation": "DTllxHMVrmLPYkfpK43y",
    "prompt": "Big cartoon balloon pop with a wet splat and a party popper with confetti, cheerful, short, no music"
+  },
+  "pick-ore-a": {
+   "generation": "aWcI8LJptMSuo3rqkvBx",
+   "prompt": "Pickaxe strikes gold ore in rock, bright sharp clink with a clear metallic ring, single hit, close and dry, no music"
+  },
+  "pick-ore-b": {
+   "generation": "ETkDdZssKKUxAVIfcZBH",
+   "prompt": "Pickaxe strikes gold ore in rock, bright sharp clink with a clear metallic ring, single hit, close and dry, no music"
+  },
+  "pick-ore-c": {
+   "generation": "JU6GQvgxt9lQkOaCvXUr",
+   "prompt": "Pickaxe strikes gold ore in rock, bright sharp clink with a clear metallic ring, single hit, close and dry, no music"
+  },
+  "pick-stone-a": {
+   "generation": "EgOrv5Gv2x62wOo68Kyo",
+   "prompt": "Pickaxe strikes a thick stone pillar, dull heavy thunk with a little grit, no ring, single hit, close and dry, no music"
+  },
+  "pick-stone-b": {
+   "generation": "cXNhdGlFCfO0Xm8Mk2F4",
+   "prompt": "Pickaxe strikes a thick stone pillar, dull heavy thunk with a little grit, no ring, single hit, close and dry, no music"
+  },
+  "pick-swing": {
+   "generation": "biToOI9DX0GCqCF1qiCt",
+   "prompt": "Heavy tool swings through the air, one short soft whoosh, cartoon, dry, no impact, no music"
+  },
+  "pick-break": {
+   "generation": "VV9v5RzswhcC8vNPfDSG",
+   "prompt": "Rock with crystals bursts open, bright crackle of breaking stone and many gold coins and gems spill out, joyful, short, no music"
+  },
+  "room-fall": {
+   "generation": "y21W8D29NT1DT3PAJhc4",
+   "prompt": "Big stone pillar cracks and collapses into large blocks on a stone floor, heavy rumble and a final thud, two seconds, dry, no music"
+  },
+  "room-thud": {
+   "generation": "sqxzXMn23g4ObfvaAbfu",
+   "prompt": "Big stone pillar cracks and collapses into large blocks on a stone floor, heavy rumble and a final thud, two seconds, dry, no music"
+  },
+  "room-boots": {
+   "generation": "tD6y3r5u9POYmqmhCwLC",
+   "prompt": "Heavy leather boots walk on a stone cave floor, slow separate footsteps, close, no music"
+  },
+  "room-shoes": {
+   "generation": "i9OloIAJWSbk7mN3ydbC",
+   "prompt": "Light soft shoes walk on a stone floor, small quick separate footsteps, close, no music"
+  },
+  "room-drip-a": {
+   "generation": "wusPpSES2dyBSMiAlH8s",
+   "prompt": "Single water drops fall into a pool in a quiet friendly cave, clear plinks with a small echo, seconds of silence between, no music"
+  },
+  "room-drip-b": {
+   "generation": "0MsFOsFNaebtkTfKd4cf",
+   "prompt": "Single water drops fall into a pool in a quiet friendly cave, clear plinks with a small echo, seconds of silence between, no music"
   }
  }
 }

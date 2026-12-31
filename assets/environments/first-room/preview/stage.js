@@ -16,7 +16,7 @@ export async function createStage(renderer, options = {}) {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = T.PCFShadowMap;
   const scene = new T.Scene(), room = options.empty ? null : await R.createFirstRoom(T, GLTFLoader, options), extra = [];
-  if (room) scene.add(room.root);
+  if (room) scene.add(room.root, room.cover);
   else { const l = new T.HemisphereLight(0xffffff, 0x444466, 2); l.layers.enable(1); scene.add(l); }
   const actors = (await Promise.all(heroFiles.map((f) => new GLTFLoader().loadAsync(f)))).map(({ scene: model, animations }, i) => {
     const g = new T.Group(), body = new T.Group();
@@ -32,7 +32,7 @@ export async function createStage(renderer, options = {}) {
     return { g, body, model, motion: bindMotion(model, animations, movement.walkMps, movement.dodgeTicks) };
   });
   const cubes = [];
-  if (room) for (let i = 0; i < 6; i++) {
+  if (room) for (let i = 0; i < 4 + R.layout.seam.cores.length; i++) {
     const stone = new Stone(), { mesh, upload } = surface(stone);
     mesh.matrixAutoUpdate = false;
     if (i < 4) room.coreMatrix(i, mesh.matrix); else room.seamMatrix(i - 4, mesh.matrix);
@@ -72,6 +72,7 @@ export async function createStage(renderer, options = {}) {
       const { eye, target } = view.eye ? { eye: new T.Vector3(...view.eye), target: new T.Vector3(...view.target) } : solveCamera({ players: view.focus ?? at, yaw: 0, pitch: 0.35, distance: 12, ...view, aspect: camera.aspect });
       camera.position.copy(eye); camera.lookAt(target.x, target.y, target.z);
       room?.sample(tick); room?.view(camera, at);
+      if (room) room.cover.visible = !view.one;
       renderer.info.autoReset = false; renderer.info.reset();
       camera.layers.set(0);
       if (view.one) camera.layers.enable(1); // one pass: heroes behind stone are hidden, for the visibility test

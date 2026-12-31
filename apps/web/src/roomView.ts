@@ -30,6 +30,7 @@ interface Actor {
   readonly motion?: ReturnType<typeof bindMotion>;
 }
 const PILLARS = layout.pillars.length;
+const ORE = ["ore-0", "ore-1", "ore-2", "ore-3"] as const;
 const { heroes } = pickaxe.strike;
 const TURN = [heroes["player-1"].turn, heroes["player-2"].turn];
 /** The blow lands beside a hero who looks ahead. This turn brings it in front. */
@@ -114,6 +115,11 @@ export function roomView(
     // Sparks and gold chips are drawn with the heroes, over the stone.
     (tools.root as T.Object3D).traverse((n) => n.layers.set(1));
     heroScene.add(tools.root as T.Object3D);
+    // Low rubble hides the feet of a hero who stands behind it.
+    const front = route.fromRoom({ x: 0, z: 0 });
+    made.cover.position.set(front.x, play.floor, front.z);
+    made.cover.rotation.y = route.place.yaw;
+    heroScene.add(made.cover);
     picks = tools;
     room = made;
     reset();
@@ -151,7 +157,7 @@ export function roomView(
         cubes[c.cube].mesh.visible = false;
         if (c.cube < PILLARS) room?.pillar(c.cube, "collapsed", { tick });
         else {
-          room?.burst(c.cube === PILLARS ? "ore-0" : "ore-1", { tick, seed: tick });
+          room?.burst(ORE[c.cube - PILLARS], { tick, seed: tick });
           room?.glint(play.state.breakables.props.slice(PILLARS).some((p) => !p.broken));
         }
       } else {

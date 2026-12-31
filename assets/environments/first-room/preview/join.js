@@ -4,7 +4,7 @@ import { createStage, GLTFLoader, R, T } from "./stage.js";
 
 export async function createJoin(renderer, options = {}) {
   const stage = await createStage(renderer, { stairs: false, ...options }), env = await createBlueEntrance(T, GLTFLoader, {}), { position } = R.layout.join, scene = stage.scene;
-  env.mount(scene);
+  env.mount(scene); stage.room.cover.visible = false; // one pass
   const restore = R.clearEntrance(T, env.root);
   stage.room.root.position.set(...position);
   for (const c of stage.cubes) { c.mesh.matrix.elements[12] += position[0]; c.mesh.matrix.elements[13] += position[1]; c.mesh.matrix.elements[14] += position[2]; }

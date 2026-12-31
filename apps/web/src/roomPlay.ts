@@ -57,7 +57,7 @@ export type Gain = { amount: number; at: { x: number; y: number; z: number } };
 
 /** The most that rubble moves a hero in one tick, in metres: walking speed. */
 const PUSH = WALK_SPEED_MPS / TICKS_PER_SECOND;
-const PILLARS = layout.pillars.length;
+export const PILLARS = layout.pillars.length;
 
 export function roomPlay(route: Route) {
   const quarter = (route.place.yaw / Math.PI) * 2;
@@ -68,7 +68,7 @@ export function roomPlay(route: Route) {
     ...route.fromRoom({ x, z }),
     y: floor + y,
   });
-  /** The four pillars, then the two cubes of the ore. */
+  /** The four pillars, then the four cubes of the ore. */
   const centres = [...layout.pillars.map((p) => p.core), ...layout.seam.cores].map(at);
   const props: MiningPropSpec[] = centres.map((c, i) => {
     const material = i < PILLARS ? "pillar" : "ore",

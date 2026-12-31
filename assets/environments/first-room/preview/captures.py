@@ -1,4 +1,4 @@
-"""Raw pictures to the sheets in captures/: python captures.py RAW MOVING [BEFORE]. BEFORE: the raw pictures of the merged version of #86, for the before and after sheets"""
+"""Raw pictures to the sheets in captures/: python captures.py RAW MOVING [BEFORE]. BEFORE: the raw pictures of the version before #122, for the before and after sheets"""
 import sys
 from pathlib import Path
 
@@ -34,8 +34,10 @@ sheet("door", [both("intact", "Hidden"), both("found", "Found"), both("open", "O
 sheet("reduced-motion", [[("reduced-0", "Reduced motion: at once"), ("reduced-1", "0.4 s: the slab fades"), ("reduced-2", "1 s: open")]], 440)
 if len(sys.argv) > 3:
     old = Path(sys.argv[3])
-    for name, shots in {"before-after-pillars": (("intact", "Pillars"), ("cover", "Rubble as cover")), "before-after-door": (("wall", "Hidden door, ore and lamps"), ("arrival", "Arrival, the great curl"))}.items():
-        sheet(name, [[(old / f"{f}-{c}.png", f"BEFORE. {t}, {c} camera"), (f"{f}-{c}", f"AFTER. {t}, {c} camera")] for f, t in shots for c in ("low", "high")], 520)
+    pair = lambda f, t: [(old / (f + ".png"), "BEFORE. " + t), (f, "AFTER. " + t)]
+    sheet("before-after-gold", [pair("seam-close", "The gold wall"), pair("seam-low", "The gold wall, low camera"), pair("seam-high", "The gold wall, high camera")])
+    sheet("before-after-rubble", [pair("cover-low", "Rubble, low camera"), pair("cover-high", "Rubble, high camera")], 640)
+    sheet("before-after-gate", [pair("gate-near", "From the terrace"), pair("gate-far", "From the road")], 640)
 film = [Image.open(p).convert("RGB") for p in sorted(moving.glob("*.png"))]
 for q in range(46, 8, -4):
     film[0].save(out / "room-moving.webp", save_all=True, append_images=film[1:], duration=100, loop=0, quality=q, method=4)

@@ -3,9 +3,14 @@
 The lights of the game do the shading. nubby.js gives the parts round normals, so that a fist looks like a ball and not like a pile of steps.
 """
 import math
+import sys
 
-BASE = {"pink": "ff5a9a", "rose": "e0337c", "belly": "ffc2d6", "horn": "f7dc9a", "glove": "ffcc38", "cuff": "fff6dc", "shoe": "5a2a6e", "ink": "2a1238", "white": "ffffff", "eye": "ffffff",
-        "tongue": "ff8a8a", "blush": "ff86ae", "gold": "ffcc46", "rim": "e69a2e", "shine": "ffee7c", "mark": "784418", "sack": "a8683a", "rope": "ffe2a0", "wing": "8c3aa8", "pure": "ffffff"}
+SAME = {"ink": "2a1238", "white": "ffffff", "eye": "ffffff", "tongue": "ff8a8a", "gold": "ffcc46", "rim": "e69a2e", "shine": "ffee7c", "mark": "784418", "sack": "a8683a", "rope": "ffe2a0", "wing": "8c3aa8", "pure": "ffffff"}
+LOOKS = {  # Logan: Nubby is black, grey and green. The first look, before he said so, was pink
+    "green": {"skin": "34363f", "ear": "9aa1a9", "leg": "26282f", "belly": "b9bfc6", "face": "c3c8ce", "horn": "b4bbc3", "spine": "5ce03a", "glove": "5ce03a", "cuff": "e6eae6", "shoe": "2f9c3a", "blush": "93dd86", "ink": "14151b"},
+    "pink": {"skin": "ff5a9a", "ear": "ff5a9a", "leg": "e0337c", "belly": "ffc2d6", "face": "ff5a9a", "horn": "f7dc9a", "spine": "f7dc9a", "glove": "ffcc38", "cuff": "fff6dc", "shoe": "5a2a6e", "blush": "ff86ae"},
+}
+BASE = SAME | LOOKS["pink" if "--pink" in sys.argv else "green"]
 
 
 def tone(hex_, k):
@@ -39,7 +44,7 @@ front = lambda cells, x, z: max((c[1] for c in cells if c[0] == x and c[2] == z)
 
 def body(rx=5.6, ry=4.6, top=9):
     """Pivot between the legs. The belly is pale, the belt is dark and has a coin as its buckle."""
-    cells = of(ball(0, 0, 3.6, rx, ry, 5.0, 2.4), "pink")
+    cells = of(ball(0, 0, 3.6, rx, ry, 5.0, 2.4), "skin")
     cells = {c: n for c, n in cells.items() if -1 <= c[2] <= top}
     for c in cells:
         if c[1] > 0 and abs(c[0]) <= 3 and 1 <= c[2] <= 7 and c[1] == front(cells, c[0], c[2]):
@@ -53,7 +58,7 @@ def ear(s):
     for k in range(-1, 8):
         tall = [2, 3, 3, 3, 2, 2, 1, 1, 0][k + 1]
         mid = k // 3
-        cells |= of({(s * k, y, z) for y in (-1, 0, 1) for z in range(mid - tall // 2, mid + tall // 2 + 1)}, "pink")
+        cells |= of({(s * k, y, z) for y in (-1, 0, 1) for z in range(mid - tall // 2, mid + tall // 2 + 1)}, "ear")
         if tall > 1 and k > 0:
             cells |= of({(s * k, 1, z) for z in range(mid - tall // 2 + 1, mid + tall // 2)} or {(s * k, 1, mid)}, "belly")
     return cells
@@ -62,7 +67,10 @@ def ear(s):
 def head(horns=True, ears=True):
     """Pivot at the neck."""
     skull = ball(0, .3, 5, 8.3, 6.6, 5.9, 4.2)  # almost a box with round edges: a flat front for a clear face
-    cells = of(skull, "pink")
+    cells = of(skull, "skin")
+    for c in skull:  # a grey face on the black head, or nobody could see his mouth
+        if c[1] > 2 and (c[0] / 6.6) ** 4 + ((c[2] - 4.4) / 4.6) ** 4 <= 1 and c[1] == front(skull, c[0], c[2]):
+            cells[c] = "face"
     for s in (-1, 1):
         if horns:  # two short thick nubs: his name
             for z, r in ((10, 2.3), (11, 2.2), (12, 2.0), (13, 1.5)):
@@ -74,7 +82,7 @@ def head(horns=True, ears=True):
             cells[(s * 6, y, 2)] = cells[(s * 5, front(skull, s * 5, 2), 2)] = "blush"
     for z in (2, 6):  # more nubs down the back of the head: he has a shape from behind too
         y = min(c[1] for c in skull if c[0] == 0 and c[2] == z)
-        cells |= of({(x, y - d, z + e) for x in (-1, 0, 1) for d in (1, 2) for e in (-1, 0, 1) if d == 1 or (x == 0 and e < 1)}, "horn")
+        cells |= of({(x, y - d, z + e) for x in (-1, 0, 1) for d in (1, 2) for e in (-1, 0, 1) if d == 1 or (x == 0 and e < 1)}, "spine")
     return cells
 
 
@@ -107,7 +115,7 @@ def flat(rows, mirror=False):
 
 def arm(fist=3.7):
     """Pivot at the shoulder. The fist is as big as half of his head."""
-    cells = of(ball(0, 0, -1.4, 1.7, 1.7, 2.6), "pink")
+    cells = of(ball(0, 0, -1.4, 1.7, 1.7, 2.6), "skin")
     cells |= of({(x, y, z) for x in range(-3, 4) for y in range(-3, 4) for z in (-4, -3) if math.hypot(x, y) <= 2.5}, "cuff")
     cells |= of(ball(0, .4, -7.4, fist, fist, fist, 2.6), "glove")
     return cells
@@ -115,7 +123,7 @@ def arm(fist=3.7):
 
 def leg():
     """Pivot at the hip, 5 cells above the floor."""
-    return of(box(-1, 1, -1, 1, -3, 0), "rose") | of(ball(0, .8, -3.4, 2.4, 3.3, 1.8, 3) - box(-9, 9, -9, 9, -9, -6), "shoe")
+    return of(box(-1, 1, -1, 1, -3, 0), "leg") | of(ball(0, .8, -3.4, 2.4, 3.3, 1.8, 3) - box(-9, 9, -9, 9, -9, -6), "shoe")
 
 
 def star(points=4, long=8):
@@ -141,7 +149,7 @@ def tail():
     out, y, z = {}, 0.0, 0.0
     for k in range(13):
         a = math.radians(-8 + k * 8.5)
-        out |= of(ball(0, round(y), round(z), 1.2 if k < 5 else .8), "pink")
+        out |= of(ball(0, round(y), round(z), 1.2 if k < 5 else .8), "skin")
         y, z = y - math.cos(a), z + math.sin(a)
     return out, (0, round(y), round(z))
 

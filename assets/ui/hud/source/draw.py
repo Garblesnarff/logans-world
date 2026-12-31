@@ -222,6 +222,7 @@ add("leaf-gone", rim(gone, (222, 214, 234), 1))
 
 # ---- gold and pickaxe ----
 add("coin", sticker(coin(26)))
+add("coin-silver", sticker(coin(26, True)))
 for c in "0123456789+":
     add("digit-" + ("plus" if c == "+" else c), rim(double(digit(c, (255, 244, 196) if c != "+" else (150, 255, 120))), INK, 2))
 add("pickaxe", sticker(plate("pick", tall=36, turn=-28, colours=24)))
@@ -355,6 +356,12 @@ def picture(kind, n):
         put(im, man("shoot", m, 50), 21, 34, True)
         put(im, rim(plate("tree", tall=66, colours=18), INK, 1).crop((12, 0, 40, 56)), 52, 5)
         put(im, ball(17), 45, 32, True)
+    elif kind == "slime":  # one idea: your friend hits the slime from behind, on its red shell
+        put(im, man("shoot", m, 50), 18, 34, True)
+        put(im, rim(plate("slime", tall=32, colours=16, punch=1.25), INK, 1), 57, 38, True)
+        for r, c in ((19, INK), (16, GOLD), (10, WHITE)):
+            put(im, star(r, c), 40, 35, True)
+        put(im, rim(arrow(15, (255, 62, 62), 180), INK, 1), 51, 15, True)
     elif kind == "walk":
         d = ImageDraw.Draw(im)
         d.ellipse((47, 44, 77, 58), fill=(*INK, 255))
@@ -383,7 +390,7 @@ def picture(kind, n):
     return rim(im, WHITE, 1)
 
 
-KINDS = ("move", "dodge", "throw", "swing", "behind", "friend", "walk", "join")
+KINDS = ("move", "dodge", "throw", "swing", "behind", "friend", "slime", "walk", "join")
 for n in (1, 2):
     for kind in KINDS:
         add(f"hint-{kind}-{n}", picture(kind, n))
@@ -439,16 +446,19 @@ add("below", below())
 
 
 def pack(size=512):
-    """Rows of the same height, tall ones first. One clear pixel stands between two sprites."""
-    atlas, where, x, y, row = new(size, size), {}, 1, 1, 0
+    """Rows, tall sprites first. A sprite goes in the first row that still has room. One clear pixel stands between two sprites."""
+    atlas, where, rows = new(size, size), {}, []  # a row: [next x, y]
     for name, (im, _) in sorted(SPRITES.items(), key=lambda s: (-s[1][0].height, s[0])):
-        if x + im.width + 1 > size:
-            x, y, row = 1, y + row + 1, 0
-        assert y + im.height < size, "the atlas is full"
-        atlas.paste(im, (x, y))
-        where[name] = [x, y, im.width, im.height]
-        x, row = x + im.width + 1, max(row, im.height)
-    return atlas, where, y + row
+        row = next((r for r in rows if r[0] + im.width < size), None)
+        if not row:
+            row = [1, rows[-1][2] if rows else 1, 0]
+            row[2] = row[1] + im.height + 1
+            rows.append(row)
+        assert row[2] <= size, "the atlas is full"
+        atlas.paste(im, (row[0], row[1]))
+        where[name] = [row[0], row[1], im.width, im.height]
+        row[0] += im.width + 1
+    return atlas, where, rows[-1][2]
 
 
 if __name__ == "__main__":

@@ -1,7 +1,9 @@
 # Route QA (issue #95)
 
 Camera on the blue stairs and route test gaps, against main
-`e5413ec42964888f20c21f3fcf63958a41eb8f73` (rebased onto `bad857a` for the PR; no camera/route files changed between them). Owns
+`7825878c143ddea42b0e5c912c7610402c0ce35f` (issue #112
+correction; camera merged in PR #107 and unchanged in
+behaviour). Captures remade from this main. Owns
 `apps/web/src/camera/`, its tests (`apps/web/camera.test.ts`),
 `tests/e2e/route.spec.ts`, and this directory.
 
@@ -36,13 +38,21 @@ New tests in `tests/e2e/route.spec.ts` (9 total):
 | Test | App change that makes it fail (tried) |
 |---|---|
 | Gate opens in 7.2 s of simulation ticks | gate `TIME.open` 7.2 → 3.0 |
-| B/T hide entrance, restore day light; return restores route | route night forced always 1 |
+| B/T hide entrance, restore day light; return restores route | each of: `active` → `routeReady && !round`; `setMood(0)` removed; `show(!!kit)` — all fail (issue #112) |
+| High view mid-stairs eye height (browser) | enclosure blend forced 0 (high-view revert) |
 | Throw at a waystone after walk down + Enter | throw range 3.6 → 0 |
 | Free view near landing keeps eye out of roof | enclosure factor forced 0 |
 | Portrait heroes framed at each stop | camera distance capped at 5 m |
 
 Each mutation was applied on a copy, built, run against its
-test (1 failed each), then restored. No console/page/request
+test (1 failed each), then restored. The B/T test now
+asserts picture state from the debug frame
+(`route.entranceShown`, `route.moodApplied`, read-only
+fields added in `main.ts` fed by `routeView.draw`'s return),
+not player-position `night`. Portrait asserts feet as well
+as heads. Free-view pitch at the landing is documented in
+`camera/index.ts`: the roof ceiling deliberately overrides
+the 10° minimum inside the enclosure. No console/page/request
 errors asserted in every test. No timing thresholds; gate
 timing counted in simulation ticks (432 ± slack).
 
@@ -64,9 +74,9 @@ CHROME_PATH=<chrome> ARENA_SWIFTSHADER=1 \
   bun run test:e2e tests/e2e/route.spec.ts
 ```
 
-Full spec run 5 times: **9 passed (26.7m), 9 passed
-(29.7m), 9 passed (26.2m), 9 passed (25.8m), 9 passed
-(26.3m)**. Chromium 148 headless SwiftShader,
+Full spec run 5 times: **9 passed (26.6m), 9 passed
+(30.2m), 9 passed (26.3m), 9 passed (29.7m), 9 passed
+(26.2m)**. Chromium 148 headless SwiftShader,
 1120×630 + portrait 390×844.
 
 ## Limitations

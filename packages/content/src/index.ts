@@ -23,7 +23,8 @@ function readNumbers<K extends string>(
 
 // One minute at 60 Hz is the authoring ceiling for these short actions.
 const MAX_ACTION_TICKS = 3600;
-const MAX_CUT_RADIUS_MM = 48;
+const MAX_MINING_CUT_RADIUS_MM = 80;
+const MAX_THROWN_CUT_RADIUS_MM = 48;
 const MAX_PROP_EXTENT_MM = 4096;
 
 function integer(value: number, field: string, minimum = 1) {
@@ -71,6 +72,10 @@ export function readMining(input: unknown) {
     "reachMetres",
     "strikeHeightMetres",
     "pickaxeCutRadiusMm",
+    "thrownCutRadiusMm",
+    "aimHelpReachMetres",
+    "aimHelpArcDegrees",
+    "rootTicksAfterPress",
     "oreSizeMm",
     "oreCutRadiusMm",
     "oreMaxIntegrity",
@@ -89,6 +94,7 @@ export function readMining(input: unknown) {
     "strikeTicks",
     "recoverTicks",
     "pickaxeCutRadiusMm",
+    "thrownCutRadiusMm",
     "oreSizeMm",
     "oreCutRadiusMm",
     "oreMaxIntegrity",
@@ -102,8 +108,13 @@ export function readMining(input: unknown) {
     integer(g[key], key);
   }
   integer(g.oreBreakBonusGold, "oreBreakBonusGold", 0);
-  if (g.windupTicks + g.strikeTicks + g.recoverTicks > MAX_ACTION_TICKS) {
+  integer(g.rootTicksAfterPress, "rootTicksAfterPress", 0);
+  const totalSwingTicks = g.windupTicks + g.strikeTicks + g.recoverTicks;
+  if (totalSwingTicks > MAX_ACTION_TICKS) {
     throw new Error("Mining swing cycle exceeds one minute");
+  }
+  if (g.rootTicksAfterPress > totalSwingTicks) {
+    throw new Error("rootTicksAfterPress cannot exceed total swing duration");
   }
   if (g.reachMetres <= 0 || g.reachMetres > 20) {
     throw new Error("reachMetres must be in (0, 20]");
@@ -111,12 +122,21 @@ export function readMining(input: unknown) {
   if (g.strikeHeightMetres < 0 || g.strikeHeightMetres > 10) {
     throw new Error("strikeHeightMetres must be in [0, 10]");
   }
+  if (g.aimHelpReachMetres < 0 || g.aimHelpReachMetres > 20) {
+    throw new Error("aimHelpReachMetres must be in [0, 20]");
+  }
+  if (g.aimHelpArcDegrees < 0 || g.aimHelpArcDegrees > 360) {
+    throw new Error("aimHelpArcDegrees must be in [0, 360]");
+  }
+  if (g.thrownCutRadiusMm > MAX_THROWN_CUT_RADIUS_MM) {
+    throw new Error(`thrownCutRadiusMm cannot exceed ${MAX_THROWN_CUT_RADIUS_MM} mm`);
+  }
   if (
-    g.pickaxeCutRadiusMm > MAX_CUT_RADIUS_MM ||
-    g.oreCutRadiusMm > MAX_CUT_RADIUS_MM ||
-    g.pillarCutRadiusMm > MAX_CUT_RADIUS_MM
+    g.pickaxeCutRadiusMm > MAX_MINING_CUT_RADIUS_MM ||
+    g.oreCutRadiusMm > MAX_MINING_CUT_RADIUS_MM ||
+    g.pillarCutRadiusMm > MAX_MINING_CUT_RADIUS_MM
   ) {
-    throw new Error(`Cut radii cannot exceed ${MAX_CUT_RADIUS_MM} mm`);
+    throw new Error(`Cut radii cannot exceed ${MAX_MINING_CUT_RADIUS_MM} mm`);
   }
   if (g.oreSizeMm > MAX_PROP_EXTENT_MM || g.pillarSizeMm > MAX_PROP_EXTENT_MM) {
     throw new Error(`Prop extent cannot exceed ${MAX_PROP_EXTENT_MM} mm`);

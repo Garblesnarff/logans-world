@@ -3,7 +3,7 @@ import * as T from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { createPickaxes } from "../../../models/golden-pickaxe/golden-pickaxe.js";
 export { T };
-const url = { p1: new URL("../../../models/adventurers/player-1.glb", import.meta.url).href, p2: new URL("../../../models/adventurers/player-2.glb", import.meta.url).href, tree: new URL("../../../models/tree/tree.glb", import.meta.url).href, pick: new URL("../../../models/golden-pickaxe/pickaxe.glb", import.meta.url).href, shot: new URL("../../../models/player-shot/shot.glb", import.meta.url).href };
+const url = { p1: new URL("../../../models/adventurers/player-1.glb", import.meta.url).href, p2: new URL("../../../models/adventurers/player-2.glb", import.meta.url).href, tree: new URL("../../../models/tree/tree.glb", import.meta.url).href, pick: new URL("../../../models/golden-pickaxe/pickaxe.glb", import.meta.url).href, shot: new URL("../../../models/player-shot/shot.glb", import.meta.url).href, slime: new URL("../../../models/secret-slime/slime.glb", import.meta.url).href };
 export const names = async () => Object.fromEntries(await Promise.all(Object.entries(url).map(async ([k, u]) => { const f = await new GLTFLoader().loadAsync(u), l = []; f.scene.traverse((n) => l.push(n.name + (n.isMesh ? "*" + [n.material].flat().map((m) => m.name) : ""))); return [k, l.join(" ") + " | " + f.animations.map((a) => a.name + a.duration.toFixed(2))]; })));
 /** view: [eye, target, height in metres]. A model looks toward -Z, so an eye at +X sees it walk to the right. */
 export async function plate(renderer, { model, clip, at = 0, eye, target, tall, only, hide, size = 480, turn = 0, swing }) {

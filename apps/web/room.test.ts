@@ -9,7 +9,6 @@ import { bindMotion } from "./src/motion";
 import { layout, walk } from "./src/roomFloor";
 import { roomPlay, type HeroInput } from "./src/roomPlay";
 import { swingTurn } from "./src/roomView";
-import borrowed from "./src/roomSounds.json";
 import { PLACE, createRoute } from "./src/route";
 import { timing } from "./src/shot";
 
@@ -53,7 +52,7 @@ function scene() {
   route.setRoom(true);
   const room = roomPlay(route);
   let tick = 0;
-  /** Before the left ore cube, and out of everybody's way. */
+  /** Before the second ore cube, and out of everybody's way. */
   const heroes = [
     { slot: 1 as const, ...route.fromRoom({ x: -1.26, z: -9.2 }) },
     { slot: 2 as const, ...route.fromRoom({ x: 0, z: -2 }) },
@@ -168,7 +167,7 @@ describe("mining in the room", () => {
     expect(s.room.state.swings[0].phase).toBe("idle");
     s.run(60);
     expect(s.room.state.partyGold).toBe(0);
-    expect(s.room.cores.map((c) => c.removed)).toEqual([0, 0, 0, 0, 0, 0]);
+    expect(s.room.cores.map((c) => c.removed)).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
     expect(s.room.moments).toEqual([]);
   });
 
@@ -179,26 +178,39 @@ describe("mining in the room", () => {
     expect(s.run(STRIKE - 1)).toEqual([]);
     const hit = s.step();
     expect(hit).toHaveLength(1);
-    expect(hit[0]).toMatchObject({ type: "cut", cube: 4, swing: 1, ratio: 0.75 });
+    expect(hit[0]).toMatchObject({ type: "cut", cube: 5, swing: 1, ratio: 0.75 });
     expect(s.room.state.goldBySlot).toEqual({ 1: mining.goldPerOreCut, 2: 0 });
     s.run(SWING);
-    let removed = s.cube("ore-0").removed,
+    let removed = s.cube("ore-1").removed,
       depth = (hit[0] as { cell: { z: number } }).cell.z;
     // The blow comes from the south, so the first cut is on the front of the cube.
     expect(depth).toBe(511);
     for (let i = 2; i <= 4; i++) {
       const cut = s.swing().find((c) => c.type === "cut") as { cell: { z: number } };
       expect(cut.cell.z).toBeLessThan(depth);
-      expect(s.cube("ore-0").removed).toBeGreaterThan(removed);
+      expect(s.cube("ore-1").removed).toBeGreaterThan(removed);
       depth = cut.cell.z;
-      removed = s.cube("ore-0").removed;
+      removed = s.cube("ore-1").removed;
     }
-    expect(s.cube("ore-0").broken).toBe(true);
+    expect(s.cube("ore-1").broken).toBe(true);
     expect(s.room.state.partyGold).toBe(4 * mining.goldPerOreCut + mining.oreBreakBonusGold);
-    expect(s.cube("ore-1").integrity).toBe(100);
+    expect(s.cube("ore-2").integrity).toBe(100);
     // An empty place gives nothing more.
     s.swing();
     expect(s.room.state.partyGold).toBe(65);
+  });
+
+  test("a swing at any place of the gold wall gives gold", () => {
+    const { x, size, z, stop } = layout.seam;
+    for (const slot of [0, 1])
+      for (let at = x - size[0] / 2; at <= x + size[0] / 2 + 1e-9; at += 0.05) {
+        const s = scene();
+        s.put(1 - slot, { x: 3, z: -1 });
+        s.put(slot, { x: at, z: z + stop });
+        s.step(...[0, 1].map((i) => ({ swing: i === slot })));
+        s.run(SWING);
+        expect([at, s.room.state.partyGold]).toEqual([at, mining.goldPerOreCut]);
+      }
   });
 
   test("the pickaxe is shared: both heroes swing at once and one gets the bonus", () => {
@@ -208,7 +220,7 @@ describe("mining in the room", () => {
       s.step({ swing: true }, { swing: true });
       s.run(SWING);
     }
-    expect(s.cube("ore-0").broken).toBe(true);
+    expect(s.cube("ore-1").broken).toBe(true);
     const { goldBySlot, partyGold } = s.room.state;
     expect(partyGold).toBe(65);
     expect(goldBySlot[1] + goldBySlot[2]).toBe(65);
@@ -221,24 +233,24 @@ describe("mining in the room", () => {
     s.run(STRIKE - 2);
     s.step({ dodging: true });
     s.run(60);
-    expect(s.cube("ore-0").integrity).toBe(100);
+    expect(s.cube("ore-1").integrity).toBe(100);
     s.step({ swing: true });
     s.run(STRIKE);
     s.step({ dodging: true });
-    expect(s.cube("ore-0").integrity).toBe(75);
+    expect(s.cube("ore-1").integrity).toBe(75);
   });
 
   test("a thrown ball does nothing to the ore and breaks a pillar", () => {
     const s = scene();
     s.step({ shoot: true });
-    expect(s.room.shots[0].target).toBe(4);
+    expect(s.room.shots[0].target).toBe(5);
     let flew = 0;
     for (let i = 0; i < 80; i++) {
       s.step();
       if (s.room.shots[0].flight) flew++;
     }
     expect(flew).toBeGreaterThan(0);
-    expect(s.cube("ore-0")).toMatchObject({ integrity: 100, removed: 0 });
+    expect(s.cube("ore-1")).toMatchObject({ integrity: 100, removed: 0 });
     expect(s.room.state.partyGold).toBe(0);
 
     s.put(0, { x: 2.8, z: -2.6 });
@@ -365,7 +377,7 @@ describe("mining in the room", () => {
     expect(first.state.covers).toHaveLength(1);
     s.room.reset();
     expect(s.room.state).toEqual(fresh);
-    expect(s.room.cores.map((c) => c.removed)).toEqual([0, 0, 0, 0, 0, 0]);
+    expect(s.room.cores.map((c) => c.removed)).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
     expect(s.room.cores.every((c) => c.solid(256, 200, 511))).toBe(true);
     expect(s.room.moments).toEqual([]);
     expect(s.room.shots.map((x) => [x.age, x.flight])).toEqual([[0, null], [0, null]]);
@@ -425,16 +437,12 @@ describe("the picture of a swing", () => {
         expect(Math.abs(swingTurn(i, age) - swingTurn(i, age - 1))).toBeLessThan(0.07);
     }
   });
-  test("each borrowed sound is in the kit, and no act of the kit changes", () => {
-    const { note, ...acts } = borrowed;
-    expect(note).toContain("TEMPORARY");
-    for (const [name, act] of Object.entries(acts)) {
-      expect(Object.hasOwn(kitSounds.acts, name)).toBe(false);
-      for (const [at, sound] of act.cues as [number, string][]) {
-        expect(Object.hasOwn(kitSounds.sounds, sound)).toBe(true);
-        expect(at).toBeLessThanOrEqual(act.ticks);
-      }
-    }
+  test("the sound kit has every moment of the room, on the ticks of the rules", () => {
+    for (const act of ["swing", "ore", "stone", "gold", "bonus", "collapse"] as const)
+      expect(kitSounds.acts[act].cues.length).toBeGreaterThan(0);
+    // The whoosh starts before the strike, and the hits start on it.
+    expect(kitSounds.acts.swing.cues[0][0]).toBeLessThan(STRIKE);
+    for (const act of ["ore", "stone"] as const) expect(kitSounds.acts[act].cues[0][0]).toBe(0);
   });
 });
 
@@ -457,4 +465,26 @@ test("the high view does not tilt when both heroes walk from wall to wall in the
   const middle = pitch(0, -6);
   for (let x = -4.2; x <= 4.2; x += 0.2)
     for (const z of [-4.5, -7]) expect(pitch(x, z)).toBeCloseTo(middle, 6);
+});
+
+test("the gold of one tick is one gain at the cube, and it lasts one tick", () => {
+  const s = scene();
+  const gains: { amount: number; at: { x: number } }[][] = [];
+  for (let i = 0; i < 4; i++) {
+    s.step({ swing: true });
+    for (let t = 0; t < SWING; t++) {
+      s.step();
+      if (s.room.gains.length) gains.push(s.room.gains.map((g) => ({ ...g })));
+    }
+  }
+  // The fourth cut breaks the cube: the cut and the bonus are one gain.
+  expect(gains.map((g) => g.map((x) => x.amount))).toEqual([
+    [mining.goldPerOreCut],
+    [mining.goldPerOreCut],
+    [mining.goldPerOreCut],
+    [mining.goldPerOreCut + mining.oreBreakBonusGold],
+  ]);
+  for (const [g] of gains) expect(s.room.centres).toContain(g.at as never);
+  s.room.reset();
+  expect(s.room.gains).toEqual([]);
 });

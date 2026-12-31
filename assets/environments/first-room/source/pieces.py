@@ -198,7 +198,7 @@ def mass(name, high):
         w = 1.7 - .14 * k
         m.block((w + r.uniform(0, .2), h, w + r.uniform(0, .3)), T((r.uniform(-.1, .1), y + h / 2, r.uniform(-.1, .1))) @ RY(r.uniform(-.2, .2)), "under" if k < 2 else "abyss", .26 + .06 * k, .1, .06, skip=lambda n: n.y < -.9)
         y += h
-    return m
+    return mark(m, FAR)
 
 
 # --- Pillars: a dressing round an exposed 512 mm cube ----------------------------------
@@ -258,29 +258,41 @@ def volutes(m, y, wide, tiles=("kerb", "pale"), sides=(-1, 1)):
             m.faces.append((pts, *f[1:]))
 
 
+def mark(m, value):
+    """A note for the shader in the alpha of the colour: LOW stays solid in front of a hero, FAR is only there in the dark of the cave."""
+    for f in m.faces:
+        f[4][:] = [value] * len(f[0])
+    return m
+
+
+LOW, FAR = .25, .5
+
+
 def rubble(name):
-    """What is left: a closed barrier 0.7 m high and 1.9 m wide. Low cover: it stops a shot at the knees, and the hero behind it stays in view."""
+    """What is left: a closed low wall across the way, 1.9 m wide. Its high side is toward the players and it slopes down behind, so the feet of a hero behind it stay on the floor."""
     m = Mesh(name)
     k = "abc".index(name[-1])
     r = m.rng
     side = 1 if k != 1 else -1
-    drum(m, 0, .14, 1.04, "azure", .85)
-    # The shaft under the floor broke in round slices. They stand on edge and lean on each other like fallen books.
-    for i in range(6):
-        x = -.8 + i * .31
-        wide = (.52, .6, .66, .62, .56, .5)[i if side > 0 else 5 - i]
-        at = T((x, wide * .47, r.uniform(-.08, .08))) @ RY(r.uniform(-.2, .2)) @ Matrix.Rotation(math.pi / 2 - side * r.uniform(.12, .3), 4, "Z")
-        for a in (0, math.pi / 4):
-            m.block((wide * .9, .25, wide * .9), at @ RY(a + .2 * i), ("pale", "worn", "kerb", "pale", "worn", "kerb")[i], P.warm(r.uniform(.94, 1)), .045, .012)
-        m.block((wide * .5, .28, wide * .5), at @ RY(.4), "azure", 1.0, .03)  # blue core of each slice
+    m.block((1.86, .1, 1.1), T((0, .05, .06)), "abyss", .5, .05, .02)  # a dark foot: the edge of the pile is clear on the floor
+    # Two courses of broken shaft, laid like bricks, with no gap to look through.
+    for row, (y, h, z, deep, cuts) in enumerate(((.06, .34, .22, .66, (-.92, -.5, -.02, .44, .92)), (.38, .28, .26, .5, (-.72, -.26, .22, .7)))):
+        for i, (a, b) in enumerate(zip(cuts, cuts[1:])):
+            a, b = sorted((a * side, b * side))
+            tile = ("pale", "worn", "kerb", "pale")[(i + row + k) % 4]
+            m.block((b - a + .02, h, deep + r.uniform(-.05, .05)), T(((a + b) / 2, y + h / 2 + r.uniform(-.015, .015), z)) @ turn(r.uniform(-.09, .09), 0, r.uniform(-.05, .05)), tile, P.warm(r.uniform(.96, 1.04)), .05, .015)
+            if row:
+                m.block(((b - a) * .5, .03, deep * .5), T(((a + b) / 2, y + h + .004, z)) @ turn(r.uniform(-.09, .09)), "azure", 1.0, .01)  # the blue heart of the shaft
+    for i in range(4):  # broken pieces behind it, lower and lower
+        x = (-.66 + .44 * i) * side
+        m.block((.4, .24, .3), T((x, .14, -.28 + r.uniform(-.04, .04))) @ turn(r.uniform(-.4, .4), r.uniform(-.25, .05), 0), ("kerb", "azure", "worn", "cobalt")[(i + k) % 4], P.cool(r.uniform(.9, 1)), .05, .02)
     part = Mesh("head")  # a curl of its head leans on the front
     volutes(part, 0, 0, sides=(1,))
-    m.add(part, T((-side * .3, .1, .42)) @ Matrix.Rotation(-.35, 4, "X") @ RY(0 if side > 0 else math.pi) @ Matrix.Diagonal((.95, .95, .6, 1)))
-    for i in range(14):
-        a, s = i * 2.4, r.uniform(.13, .28)
-        x, z = math.cos(a) * r.uniform(.7, .95), math.sin(a) * r.uniform(.4, .66)
-        m.block((s * 1.2, s * .8, s), T((x, s * .3, z)) @ turn(r.uniform(0, 3), r.uniform(-.5, .5), r.uniform(-.4, .4)), ("pale", "azure", "kerb", "cobalt", "sky")[i % 5], P.cool(r.uniform(.84, .98)), .035, .02)
-    return m
+    m.add(part, T((-side * .34, .08, .62)) @ Matrix.Rotation(-.3, 4, "X") @ RY(0 if side > 0 else math.pi) @ Matrix.Diagonal((.95, .95, .5, 1)))
+    for i in range(9):
+        a, s = i * 2.4, r.uniform(.1, .2)
+        m.block((s * 1.2, s * .8, s), T((math.cos(a) * r.uniform(.78, .95), s * .3, math.sin(a) * r.uniform(.5, .72))) @ turn(r.uniform(0, 3), 0, r.uniform(-.3, .3)), ("pale", "azure", "kerb", "cobalt", "sky")[i % 5], P.cool(r.uniform(.84, .98)), .03, .015)
+    return mark(m, LOW)
 
 
 # --- Ore seam ------------------------------------------------------------------------
@@ -291,55 +303,38 @@ def nugget(m, at, s, glint=1.0):
         f[4][:] = [glint] * len(f[0])
 
 
-def clear(x, y, s):
-    """Moves a lump of gold away from the two cubes, so they can be cut and lifted out."""
-    while abs(x) < .53 + s * .85 and .55 - s * .85 < y < 1.075 + s * .85:
-        x, y = x * 1.03, .806 + (y - .806) * 1.03
-    return x, y
-
-
 def seam():
-    """2 m of wall that broke open. Two cubes stand in the opening. x 0 is between them."""
+    """2 m of wall that broke open from side to side. Four cubes stand in the opening. x 0 is in the middle.
+
+    All gold here is in the cubes or lies below them. The rock above is dark and level with the wall, so nothing that glows is out of reach.
+    """
     m = Mesh("seam")
     r = m.rng
     skip = lambda n: n.z < -.6
-    # Sill, jambs and lintel leave an opening of 1.16 x 0.62 m. Everything stays 3 cm clear of the cubes.
     m.block((1.98, .3, .78), T((0, .15, -.26)), "abyss", 1.0, .05, .01, skip=skip)
-    m.block((1.22, .24, .62), T((0, .42, -.02)), "cobalt", 1.0, .05, 0)
-    m.block((1.05, .02, .4), T((0, .538, .05)), "kerb", .9, 0, 0)
-    for s in (-1, 1):
-        for y, h, o, t in ((.3, .34, .04, "cobalt"), (.64, .3, -.02, "azure"), (.94, .3, .03, "cobalt")):
-            m.block((.42, h - .012, .66 + o), T((s * .785, y + h / 2, o / 2 - .33)), t, P.cool(r.uniform(.88, 1)), .04, .01, skip=skip)
-    y = 1.12
-    for h, t, o in ((.2, "azure", .12), (.28, "cobalt", .04), (.24, "azure", -.02), (.3, "cobalt", .02), (.36, "azure", -.03)):
+    m.block((1.98, .24, .62), T((0, .42, -.02)), "cobalt", 1.0, .05, 0)
+    m.block((1.94, .02, .4), T((0, .536, .05)), "kerb", .9, 0, 0)
+    m.block((1.99, .62, .05), T((0, .82, -.45)), "under", .3, 0)
+    y = 1.09
+    for h, t in ((.23, "azure"), (.28, "cobalt"), (.24, "azure"), (.3, "cobalt"), (.36, "azure")):
         c = r.uniform(-.4, .4)
         for a, b in ((-.99, c), (c, .99)):
-            m.block((b - a - .012, h - .012, .66 + o), T(((a + b) / 2, y + h / 2, o / 2 - .33)), t, P.cool(r.uniform(.88, 1)), .04, .01, skip=skip)
+            m.block((b - a - .012, h - .012, .62), T(((a + b) / 2, y + h / 2, -.36)), t, P.cool(r.uniform(.88, 1)), .04, .01, skip=skip)
         y += h
-    m.block((1.2, .7, .05), T((0, .85, -.45)), "under", .3, 0)
-    # The wall burst round the opening. Rough pale rock bulges out of the flat blue leaves, and the gold sits in the rock.
-    rocks = [(-.84, .36, .6, .62), (-.95, .86, .58, .62), (-.78, 1.36, .66, .6), (-.2, 1.42, .8, .66), (.42, 1.46, .74, .7), (.92, 1.18, .62, .66), (.93, .66, .56, .62), (.84, .24, .6, .5), (.1, 1.9, .7, .56), (.72, 1.94, .7, .62), (1.04, 2.34, .5, .46), (-1.18, .16, .4, .36)]
-    for x, y, w, h in rocks:
+    # Dark rock shows where the blue leaves broke off, in one jagged line over the cubes.
+    for x, y, w, h in ((-.8, 1.24, .5, .3), (-.4, 1.34, .56, .5), (.06, 1.28, .5, .36), (.46, 1.44, .56, .68), (.82, 1.26, .44, .34)):
         lump = Mesh("lump")
         lump.rng = r
-        lump.rock((w * 1.12, h * 1.12, .62), T((x, y, .0)) @ turn(0, 0, r.uniform(-.4, .4)), "worn", tuple(v * r.uniform(.62, .74) for v in (1.0, .9, .84)), .14, 1, skip=lambda n: n.z < -.3)
-        for f in lump.faces:  # flat against the opening: the cubes stay free
+        lump.rock((w, h, .5), T((x, y, -.16)) @ turn(0, 0, r.uniform(-.3, .3)), "abyss", P.cool(r.uniform(.5, .62)), .14, 1, skip=lambda n: n.z < -.3)
+        for f in lump.faces:
             for p in f[0]:
-                if abs(p.x) < .56 and p.y < 1.12:
-                    if p.y > .56 and abs(p.x) > .42:
-                        p.x = math.copysign(.56, p.x)
-                    elif p.y > .5:
-                        p.y = 1.12
+                p.y, p.z = max(p.y, 1.09), min(p.z, .02)
         m.faces += lump.faces
-    for k, (x, y, w, h) in enumerate(rocks[:-1]):
-        for s, a, d in ((r.uniform(.24, .34), r.uniform(0, TAU), .05), (r.uniform(.11, .16), r.uniform(0, TAU), .5)):
-            px, py = clear(x + math.cos(a) * d * w * .6, y + math.sin(a) * d * h * .6, s)
-            if py > .1:
-                nugget(m, T((px, py, .25 - .16 * d)) @ turn(r.uniform(-.6, .6), r.uniform(-.6, .6), r.uniform(0, 3)), s)
-    for k in range(5):  # small grains lead on into the wall
-        nugget(m, T((1.16 + .1 * k, 2.42 - .13 * k * (k % 2), .03)) @ turn(0, .3, k), .09 - .012 * k)
-    for x, z, s in ((-.8, .34, .24), (-.55, .46, .13), (.72, .38, .2), (.98, .28, .27), (.45, .5, .11), (.1, .42, .09)):  # and lies on the floor
+    # Below the cubes: lumps that fell out. Their tops stay under the underside of the cubes, 0.55 m.
+    for x, z, s in ((-.88, .4, .3), (-.6, .5, .17), (-.3, .4, .22), (.02, .46, .13), (.34, .42, .26), (.6, .54, .14), (.86, .4, .32), (-.1, .62, .09), (.72, .66, .1), (-.76, .66, .11)):
         nugget(m, T((x, s * .4, z)) @ turn(r.uniform(0, 3), .2), s)
+    for x, y, s in ((-.62, .4, .15), (-.16, .36, .19), (.2, .42, .12), (.62, .37, .18), (-.9, .43, .1), (.92, .44, .1)):
+        nugget(m, T((x, y, .29)) @ turn(r.uniform(-.6, .6), r.uniform(-.6, .6), r.uniform(0, 3)), s)
     return m
 
 

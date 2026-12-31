@@ -115,6 +115,7 @@ export function routeView(
   );
   let kit: Kit | null = null,
     shown = false;
+  let moodApplied = 0; // read-only picture state for the debug frame (#112)
   let nightSky: T.Object3D | undefined, mist: T.Object3D | undefined;
   let sunken: T.Object3D[] = []; // under the water by day
   let night: ReturnType<typeof lightsOf>;
@@ -242,6 +243,7 @@ export function routeView(
 
   /** k: 0 is day and 1 is night. room: 1 when the heroes stand in the room. */
   function setMood(k: number, room = 0) {
+    moodApplied = k;
     if (k < 0.5) blend(now, DAY, DUSK, k * 2);
     else blend(now, DUSK, NIGHT, k * 2 - 1);
     dayHorizon.copy(now.horizon);
@@ -307,10 +309,10 @@ export function routeView(
       room = { near: 0, all: false },
     ) {
       show(active && !!kit);
-      if (!kit) return { started: false, stairs: false, meadow: true };
+      if (!kit) return { started: false, stairs: false, meadow: true, shown, mood: moodApplied };
       if (!active) {
         setMood(0);
-        return { started: false, stairs: false, meadow: true };
+        return { started: false, stairs: false, meadow: true, shown, mood: moodApplied };
       }
       camera.updateMatrixWorld();
       lens.projectionMatrix.copy(camera.projectionMatrix);
@@ -338,6 +340,8 @@ export function routeView(
       return {
         started: true,
         stairs,
+        shown,
+        mood: moodApplied,
         meadow: !room.all && (dark < 1 || seen.intersectsBox(meadowBox)),
       };
     },

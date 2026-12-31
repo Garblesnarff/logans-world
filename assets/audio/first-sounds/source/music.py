@@ -80,6 +80,10 @@ SOUNDS = {
     "win-small": lambda: room(mix(1.2, (0, .6, pluck(f("G4"), .5) + .15 * bell(f("G5"), .5)), (.09, .6, pluck(f("C5"), .5) + .15 * bell(f("C6"), .5)), (.18, .75, pluck(f("E5"), .9) + .25 * bell(f("E6"), .9)), (.18, .22, horn(f("C5"), .6)), (.2, .14, dust(.7, 0, 22)))),
     # The tree is back: ta-daa.
     "tada": lambda: room(mix(1.5, (0, .34, horn(f("G4"), .16)), (0, .2, horn(f("D5"), .16)), (.17, .32, horn(f("C4"), .95)), (.17, .32, horn(f("G4"), .95)), (.17, .3, horn(f("E5"), .95)), (.17, .4, bell(f("C6"), 1.1)), (.2, .1, dust(.7, 0, 16)))),
+    # A cube of ore broke: more gold. The coins go up to C7, and this figure goes on from there.
+    "gold-bonus": lambda: room(mix(1.1, *[(k * .07, .5, bell(f(n), .8, .6) + .35 * pluck(f(n) / 2, .8)) for k, n in enumerate(("C6", "E6", "G6", "C7"))], (.21, .25, horn(f("C5"), .55)), (.21, .2, horn(f("E5"), .55)))),
+    # The foot of the stairs: a quiet, wide question. It does not end on C, because the room is still to come.
+    "arrive": lambda: room(mix(2.2, (0, .8, pluck(f("C4"), .9)), (0, .3, bell(f("C5"), 1.6, .4, .01)), (.2, .5, bell(f("G5"), 1.7, .4, .01)), (.4, .5, bell(f("D6"), 1.7, .4, .01)), (.4, .16, horn(f("G4"), 1.5))), .3),
 }
 
 

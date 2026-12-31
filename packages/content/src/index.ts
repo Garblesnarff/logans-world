@@ -195,7 +195,7 @@ export function readSlime(input: unknown) {
     "hopCooldownTicks",
     "safeHitTicks",
     "redHitCueTicks",
-    "dropGold",
+    "dropSilver",
   ]);
   if (
     Math.abs(s.spawnXMetres) > MAX_REWARD_COORD_METRES ||
@@ -235,7 +235,7 @@ export function readSlime(input: unknown) {
     integer(s[key], key);
   }
   integer(s.hopCooldownTicks, "hopCooldownTicks", 0);
-  integer(s.dropGold, "dropGold", 0);
+  integer(s.dropSilver, "dropSilver", 0);
   if (
     s.wakeTicks > MAX_ACTION_TICKS ||
     s.hopWindupTicks + s.hopAirTicks + s.hopLandTicks > MAX_ACTION_TICKS ||

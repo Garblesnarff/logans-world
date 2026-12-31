@@ -111,6 +111,52 @@ def swell():
     return layer((0, .55, x), (0, 1.0, s))
 
 
+def ring(hz, length=.9):
+    """The gold and the steel ring after a hit: the uneven notes of a short metal bar."""
+    t = np.arange(int(length * HZ)) / HZ
+    x = sum(a * np.exp(-t * d) * np.sin(2 * np.pi * hz * m * t) for m, a, d in ((.5, .5, 9), (1, 1, 7), (1.006, .6, 7), (2.76, .5, 14), (5.4, .25, 26)))
+    return x / loud(x) * np.minimum(1, t / .001) * np.clip((length - t) / .2, 0, 1)
+
+
+def thump(hz, length):
+    """The weight of stone: a low note that falls."""
+    t = np.arange(int(length * 4 * HZ)) / HZ
+    return np.sin(2 * np.pi * np.cumsum(hz * (1 + .8 * np.exp(-t / .02))) / HZ) * np.exp(-t / length) * np.minimum(1, t / .002)
+
+
+def coin(note):
+    """One small coin: short, soft and round, so that ten in a row do not tire the ear."""
+    x = layer((0, 1, music.bell(music.f(note), .42, .35, .002)), (.045, .45, music.bell(music.f(note) * 1.5, .3, .2, .002)))
+    return x / loud(x)
+
+
+def dull(x, hz):
+    """Takes the bright part away."""
+    f = np.fft.rfftfreq(len(x), 1 / HZ)
+    return np.fft.irfft(np.fft.rfft(x) / (1 + (f / hz) ** 4) ** .5, len(x))
+
+
+LOOP, SPARE = 12.0, .25
+
+
+def tone():
+    """The quiet room: soft air and six drips. The signal has a period of exactly LOOP seconds, so the loop has no seam.
+    The file is a little longer than one period: the kit loops from any place in it."""
+    n = int(LOOP * HZ)
+    rng = np.random.default_rng(122)
+    f = np.fft.rfftfreq(n, 1 / HZ)
+    shape = 1 / (1 + (f / 150) ** 2) * (f / 90) ** 2 / (1 + (f / 90) ** 2)
+    air = np.fft.irfft(shape * np.exp(2j * np.pi * rng.random(len(f))), n)
+    out = air / np.sqrt((air ** 2).mean()) * .12
+    a, b = cut("room-drip-a", 6.2, 7.4, out=.5), cut("room-drip-b", 1.4, 2.5, out=.5)
+    for at, g, x, speed in ((.9, .8, a, 1.0), (3.3, .5, b, 1.12), (4.1, .35, a, 1.3), (6.8, .75, b, .92), (8.9, .5, a, .84), (10.7, .4, b, 1.25)):
+        x = np.interp(np.arange(0, len(x) - 1, speed), np.arange(len(x)), x)
+        for wait, k in ((0, 1), (.13, .3), (.29, .16), (.47, .08)):  # the walls answer
+            i = (int((at + wait) * HZ) + np.arange(len(x))) % n
+            out[i] += g * k * x
+    return np.concatenate([out, out[:int(SPARE * HZ)]])
+
+
 # name: (dB of the loudest 50 ms, recipe). Big moments are loud, small ones stay behind the game.
 RECIPES = {
     "tree-bonk": (-13, lambda: layer((0, 1, cut("tree-bonk", 0, .8, out=.25)), (.1, .15, dizzy()))),
@@ -142,7 +188,36 @@ RECIPES = {
     "slime-pop": (-10, lambda: layer((0, .8, cut("tree-flower", .1, .6, speed=.55, out=.1)), (.0, 1, gloop(4, 26, .07, 130, 1300)), (0, .4, cut("slime-pop", .1, .8, out=.4)))),
     "slime-drops": (-20, lambda: drops()),
     "slime-win": (-15, lambda: tune("win-small")),
+    # The golden pickaxe. The loudest moment of the swing is 0.1 s after its start.
+    "pick-swing": (-21, lambda: cut("pick-swing", .38, .85, snap=False, fade=.004, out=.25)),
+    "pick-miss": (-24, lambda: dull(cut("pick-swing", .44, .95, snap=False, fade=.09, speed=.8, out=.35), 1100)),
+    "pick-ore-1": (-17, lambda: layer((0, 1, cut("pick-ore-a", .2, .75, out=.3)), (0, .55, ring(music.f("E5") * 1.5)))),
+    "pick-ore-2": (-17, lambda: layer((0, 1, cut("pick-ore-b", .08, .6, out=.3)), (0, .55, ring(music.f("G5") * 1.5)))),
+    "pick-ore-3": (-17, lambda: layer((0, 1, cut("pick-ore-c", .55, 1.1, out=.3)), (0, .55, ring(music.f("D5") * 1.5)))),
+    "pick-stone-1": (-14, lambda: dull(layer((0, 1, cut("pick-stone-a", .1, .5, out=.2)), (0, 1.1, thump(95, .05))), 1500)),
+    "pick-stone-2": (-14, lambda: dull(layer((0, 1, cut("pick-stone-b", .35, .8, out=.2)), (0, 1.1, thump(82, .05))), 1500)),
+    "pick-break": (-13, lambda: layer((0, 1, cut("pick-break", .38, 1.9, out=.9)), (0, .7, thump(120, .06)))),
+    "gold-1": (-25, lambda: coin("E6")),
+    "gold-2": (-25, lambda: coin("G6")),
+    "gold-3": (-25, lambda: coin("A6")),
+    "gold-4": (-25, lambda: coin("C7")),
+    "gold-bonus": (-15, lambda: tune("gold-bonus")),
+    # The first room.
+    "room-crack": (-14, lambda: layer((0, 1, cut("room-fall", .3, 1.0, out=.35)), (0, .5, cut("slime-crumble", .35, .8, speed=.7, out=.2)))),
+    "room-fall": (-11, lambda: layer((0, 1, cut("room-thud", .22, 1.3, out=.6)), (0, 1.2, thump(62, .09)), (.09, .5, cut("room-fall", .45, 1.2, out=.4)))),
+    "room-boot-1": (-27, lambda: dull(cut("room-boots", 1.88, 2.25, out=.15), 3000)),
+    "room-boot-2": (-27, lambda: dull(cut("room-boots", 4.33, 4.7, out=.15), 3000)),
+    "room-boot-3": (-27, lambda: dull(cut("room-boots", 6.76, 7.13, out=.15), 3000)),
+    "room-shoe-1": (-30, lambda: cut("room-shoes", .88, 1.2, out=.12)),
+    "room-shoe-2": (-30, lambda: cut("room-shoes", 2.03, 2.35, out=.12)),
+    "room-shoe-3": (-30, lambda: cut("room-shoes", 4.91, 5.23, out=.12)),
+    "room-arrive": (-18, lambda: tune("arrive")),
+    "room-tone": (-36, tone),
 }
+
+
+NEW = ("pick-", "gold-", "room-")  # noise and short bells: 64 kbit/s is enough
+MUSIC = ("tree-tada", "reward-land", "reward-take", "slime-win", "gold-bonus", "room-arrive")
 
 
 def finish(x, db):
@@ -166,17 +241,17 @@ def main():
             with wave.open(tmp + "/x.wav", "wb") as w:
                 w.setnchannels(1), w.setsampwidth(2), w.setframerate(HZ)
                 w.writeframes((x * 32767).round().astype("<i2").tobytes())
-            subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", tmp + "/x.wav", "-c:a", "libmp3lame", "-b:a", "96k", "-map_metadata", "-1", "-fflags", "+bitexact", "-flags:a", "+bitexact", str(out / (name + ".mp3"))], check=True)
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", tmp + "/x.wav", "-c:a", "libmp3lame", "-b:a", "48k" if name == "room-tone" else "64k" if name.startswith(NEW) else "96k", "-map_metadata", "-1", "-fflags", "+bitexact", "-flags:a", "+bitexact", str(out / (name + ".mp3"))], check=True)
         y = read(out / (name + ".mp3"))
-        facts[name] = {"seconds": round(len(x) / HZ, 3), "attack": round(first(x), 4), "level": db}
+        facts[name] = {"seconds": round(len(x) / HZ, 3), "attack": round(first(x), 4), "level": db, **({"loop": LOOP} if name == "room-tone" else {})}
         print(f"{name:14} {len(x) / HZ:5.2f} s  attack {first(x) * 1000:5.1f} ms  peak {np.abs(y).max():.2f}  {(out / (name + '.mp3')).stat().st_size / 1024:5.1f} KB")
     p = HERE.parent / "sounds.json"
     data = json.loads(p.read_text())
     data["sounds"] = {n: {**data["sounds"].get(n, {}), **f} for n, f in facts.items()}
     for n, s in data["sounds"].items():
-        s["group"] = "music" if n in ("tree-tada", "reward-land", "reward-take", "slime-win") else "voice" if n in ("tree-ahh", "tree-choo", "tree-gasp", "tree-chuckle", "tree-bye", "slime-laugh", "slime-eep") else "effect"
+        s["group"] = "music" if n in MUSIC else "voice" if n in ("tree-ahh", "tree-choo", "tree-gasp", "tree-chuckle", "tree-bye", "slime-laugh", "slime-eep") else "effect"
     text = json.dumps(data, indent=1)
-    p.write_text(re.sub(r"\[\s+(\d+),\s+(\"[^\"]+\")\s+\]", r"[\1, \2]", text) + "\n")
+    p.write_text(re.sub(r"\[\s+(\d+),\s+(\"[^\"]+\"|\[[^\]]+\])\s+\]", lambda m: f"[{m[1]}, {re.sub(chr(10) + ' *', ' ', m[2]).replace('[ ', '[').replace(' ]', ']')}]", text) + "\n")
 
 
 if __name__ == "__main__":

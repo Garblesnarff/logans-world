@@ -1,4 +1,5 @@
-export type Act = "defeat" | "pickup" | "leave" | "return" | "Hidden" | "Wake" | "Hop" | "Turn" | "SafeHit" | "RedHit";
+export type Act = "defeat" | "pickup" | "leave" | "return" | "Hidden" | "Wake" | "Hop" | "Turn" | "SafeHit" | "RedHit"
+  | "swing" | "miss" | "ore" | "stone" | "gold" | "bonus" | "collapse" | "step-1" | "step-2" | "arrive" | "room";
 export type Group = "voice" | "effect" | "music";
 export interface FirstSounds {
   readonly facts: typeof facts;
@@ -14,7 +15,7 @@ export interface FirstSounds {
 export declare const facts: {
   version: number;
   ticksPerSecond: number;
-  acts: Record<Act, { ticks: number; loop?: boolean; cues: [tick: number, sound: string][] }>;
-  sounds: Record<string, { seconds: number; attack: number; level: number; group: Group }>;
+  acts: Record<Act, { ticks: number; loop?: boolean; hold?: boolean; cues: [tick: number, sound: string | string[]][] }>;
+  sounds: Record<string, { seconds: number; attack: number; level: number; group: Group; loop?: number }>;
 };
 export declare function createFirstSounds(options?: { output?: AudioNode; fetch?: typeof fetch }): Promise<FirstSounds>;

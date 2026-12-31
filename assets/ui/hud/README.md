@@ -24,7 +24,7 @@ A field that you leave out keeps its value. `set` only shows a state. Call `puls
 | What | Values |
 | --- | --- |
 | `heroes[n].health` | `full` two hearts, `hurt` one heart, `out` no heart and stars |
-| `heroes[n].hint` | `move`, `dodge`, `throw`, `swing`, `behind` (go behind the tree), `friend` (your friend shoots), `walk` (walk here), `join` (press this button to join with a gamepad), `null` |
+| `heroes[n].hint` | `move`, `dodge`, `throw`, `swing`, `behind` (go behind the tree), `friend` (your friend shoots the tree), `slime` (your friend hits the red side of the slime), `walk` (walk here), `join` (press this button to join with a gamepad), `null` |
 | `heroes[n].input` | `keys` or `pad`: which prompt pictures |
 | `tree.phase` | `fight`, `stagger`, `beaten`. The game's `fighting`, `staggered` and `defeated` map to these |
 | `pulse` | `hero-1`, `hero-2`, `tree`, `gold`, `pickaxe-1`, `pickaxe-2` |
@@ -55,6 +55,11 @@ The heroes, the tree and the pickaxe are drawn from the real models. `source/pla
 - In portrait the tree stands between the cards, one step smaller. The HUD covers at most 21% of the near ground (the lowest 40% of the screen). Before, it was 47%.
 - One gold: base `#ffcc46`, edge `#e69a2e`, shine `#ffee7c`. They are the tones of the ore on the screen, and Nubby's coin uses the same three.
 
+**New (#129):**
+
+- **`coin-silver`**, the coin of the slime: the shape of the gold coin in three cool greys. `sprites["coin-silver"]` has its place in the atlas. The game can now draw it without its grey filter (`apps/web/src/silver.ts`). `createHud` does not draw silver.
+- **The hint `slime`**: your friend hits the slime on its red side. The game shows the hint `friend`, with the tree, at the slime now (`apps/web/src/hudState.ts`, `needsFriend`).
+
 ## Over the real scenes
 
 Real sets, heroes and camera solver of the game, low lock left and high lock right:
@@ -73,9 +78,9 @@ The beaten tree with a knocked-out hero, and the reward card:
 
 `node assets/ui/hud/preview/check.mjs` (about 10 seconds):
 
-- **Atlas:** 512 x 512, 59 pictures, 74 KB. Runtime 13.5 KB, no dependency.
+- **Atlas:** 512 x 512, 62 pictures, 80 KB. Runtime 13.5 KB, no dependency.
 - **Cover:** no picture lies over a hero or the tree in 36 views (three places, both locks, wide and tall). This holds for the places where the heroes stand in these captures. A hero who walks into a corner of the screen can go behind a picture.
-- **Contrast:** 548 measurements, lowest 3.6:1, on the darkest and brightest scene and on pure black and white.
+- **Contrast:** 574 measurements, lowest 3.6:1, on the darkest and brightest scene and on pure black and white.
 - **Sizes:** nothing leaves the screen and no two groups meet, from 360 x 640 to 2560 x 1440, keys and gamepad, gold at 9999.
 - **Production:** a Vite production build emits the atlas with the same bytes.
 - **Life:** 65 gains at one time leave no node and no animation. `dispose` leaves nothing.
@@ -92,6 +97,8 @@ The beaten tree with a knocked-out hero, and the reward card:
 6. **Swing keys: E for player 1, K for player 2, the top button on a gamepad.** They are free today.
 7. **The "more below soon" sign:** the blue stairs go down and the moon still sleeps.
 8. **The gold count hides at 0.**
+9. **The silver coin is the gold coin in grey**, with the same pickaxe.
+10. **The slime picture has a red arrow and a star** on the red side.
 
 ## Not tested
 

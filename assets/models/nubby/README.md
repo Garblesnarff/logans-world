@@ -1,19 +1,25 @@
 # Nubby, the imp who drops coins and punches enemies
 
-Issue #106, from Logan's idea. Nubby is a friend. He is 0.96 m high, a little more than half of a hero.
+Issues #106 and #129, from Logan's idea. Nubby is a friend. He is 0.96 m high, a little more than half of a hero.
 
 ![The whole story](captures/moving.webp)
 
 ## Proposals: Logan says yes or no
 
-1. **Nubby is pink, with big yellow boxing gloves.** Nothing else in the two places has these two colours together.
+1. **Nubby is black, grey and green.** Logan said so. Which part has which colour is a proposal: black body, grey face, belly, ears and horns, green gloves, shoes and back nubs. The coin stays gold.
 2. **His name is his shape:** two short nubs for horns, and small nubs down the back of his head.
 3. **He carries his coin on the end of his tail.** To drop it he spins, and the coin flies off. A new coin grows at once.
 4. **He lives in the gold ore of the first room.** The players meet him when they mine the ore for the first time: he falls out with the gold.
 5. **He follows the party, not one hero.** He stays near the middle of the two heroes, so that no child loses him to the other one.
 6. **He sits down while the heroes mine**, and he ducks and holds his head when he is scared. He never gets hurt.
 
-Logan only said the name, the coins and the punches. All the rest is a proposal.
+Logan only said the name, the coins, the punches and the three colours. All the rest is a proposal.
+
+## Before and now: Logan chooses
+
+![Pink before, black, grey and green now](captures/colours.webp)
+
+Only the colours are different. The shape, the 16 clips, the punch and all numbers are the same. His face is grey, because a dark mouth does not show on a black face. `python build_nubby.py --pink` makes the first look again.
 
 ## Three shapes
 
@@ -25,7 +31,7 @@ Logan only said the name, the coins and the punches. All the rest is a proposal.
 | 2. Coin sack | Clearly the one with the money | From behind he is only a sack. Nothing says "punch" |
 | 3. Wings | A good outline from above | He looks as if he can fly, and the wings hide the gloves |
 
-The face and the shading are newer than this picture.
+The colours, the face and the shading are newer than this picture, and than the review picture below.
 
 ## In the game
 
@@ -89,12 +95,12 @@ nubby.view(camera); nubby.sample(tick);                 // each frame
 
 | | Draw calls, with shadows | Triangles, with shadows |
 |---|---|---|
-| Idle | 13 | 2,122 |
-| Punch with stars | 14 | 2,616 |
-| Drop with one coin | 14 | 2,376 |
-| Idle and 24 coins | 14 | 7,666 |
+| Idle | 13 | 2,152 |
+| Punch with stars | 14 | 2,646 |
+| Drop with one coin | 14 | 2,406 |
+| Idle and 24 coins | 14 | 7,696 |
 
-`nubby.glb` is 447 KB and `coin.glb` is 22 KB.
+`nubby.glb` is 448 KB and `coin.glb` is 22 KB.
 
 ## Make and check
 
@@ -104,11 +110,11 @@ node preview/check.mjs                # numbers, pictures, both cameras, product
 node preview/capture.mjs RAW && python preview/captures.py RAW
 ```
 
-`preview/index.html` plays the story and each clip. `../../environments/first-room/preview/server.mjs` serves it. `ideas.webp` and `coin.webp` were put together by hand from the same scenes.
+`preview/index.html` plays the story and each clip. `../../environments/first-room/preview/server.mjs` serves it. `ideas.webp`, `coin.webp` and `colours.webp` were put together by hand from the same scenes.
 
 ## Not tested
 
-- Logan has not seen Nubby. Only Logan can say "that is Nubby".
+- Logan has not seen Nubby in these colours. Only Logan can say "that is Nubby".
 - No real phone or tablet, and no sound.
 - He is not in the game: following, punching and gold are not wired.
 - In the high camera his face is small. The colours and the gloves carry him there, not the smile.

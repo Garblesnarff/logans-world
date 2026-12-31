@@ -27,7 +27,7 @@ export interface Mood {
   ground: T.Color;
   ambient: number;
 }
-const mood = (
+export const mood = (
   horizon: number,
   density: number,
   sun: number,
@@ -363,6 +363,17 @@ export function routeView(
         mood: moodApplied,
         meadow: !room.all && meadowSeen(),
       };
+    },
+    /** The light on the heroes in a place that is not on the route. draw() gives the old light back. */
+    away(m: Readonly<Mood>) {
+      day.sun.color.copy(m.sun);
+      day.sun.intensity = m.sunPower;
+      day.ambient.color.copy(m.sky);
+      day.ambient.groundColor.copy(m.ground);
+      day.ambient.intensity = m.ambient;
+      dayHorizon.copy(m.horizon);
+      dayFog.color.copy(m.horizon);
+      dayFog.density = m.density;
     },
     dispose: () => kit?.dispose(),
   };

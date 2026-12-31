@@ -2,6 +2,8 @@
  * The walkable route from the hut over Windfall Meadow and down the blue stairs
  * to the first room. Pure math: no rendering, no browser, no rounding.
  *
+ * The far sides of the portals are not on it: far.ts has their floor.
+ *
  * Five areas touch: home with its lane, the meadow, a straight road, the
  * entrance and the first room. A step may end in any of them. The entrance kit
  * owns its own floor line and widths, the room kit and the hut kit own their
@@ -14,6 +16,7 @@ import {
   height as kitHeight,
 } from "../../../assets/environments/blue-entrance/gate.js";
 import { createHome, type HomeZone } from "./home";
+import { farAt, walkFar } from "./far";
 import { layout, walk } from "./roomFloor";
 import {
   constrain as arenaConstrain,
@@ -52,7 +55,7 @@ export const PLACE = {
   },
 };
 export type Place = typeof PLACE;
-export type Zone = "meadow" | "road" | "terrace" | "stairs" | "landing" | "room" | HomeZone;
+export type Zone = "meadow" | "road" | "terrace" | "stairs" | "landing" | "room" | "far" | HomeZone;
 type Point = { x: number; z: number };
 
 export const isHome = (zone: Zone): zone is HomeZone =>
@@ -119,6 +122,8 @@ export function createRoute(place: Place = PLACE, home = createHome()) {
     passable: boolean,
     homely = false,
   ): Point {
+    const far = farAt(from);
+    if (far) return walkFar(far, from, to);
     const meadow = (a: Point, b: Point) => meadowConstrain(a.x, a.z, b.x, b.z);
     const field = meadow(from, to);
     // The drills, and a route that has not loaded, keep the old meadow edge.
@@ -151,6 +156,7 @@ export function createRoute(place: Place = PLACE, home = createHome()) {
 
   function zone(p: Point): Zone {
     const l = toLocal(p);
+    if (farAt(p)) return "far";
     if (same(meadowConstrain(p.x, p.z, p.x, p.z), p)) return "meadow";
     const homely = home.zone(p);
     if (homely) return homely;
@@ -162,6 +168,7 @@ export function createRoute(place: Place = PLACE, home = createHome()) {
 
   function floor(p: Point, line: (z: number) => number) {
     const where = zone(p);
+    if (where === "far") return 0;
     if (where === "meadow") return meadowHeight(p.z);
     if (where === "room") return at.y + room.y + layout.floor.y;
     if (where === "road") {
@@ -172,10 +179,10 @@ export function createRoute(place: Place = PLACE, home = createHome()) {
     if (isHome(where)) return home.height(p, meadowHeight(home.place.lane.path[0].z));
     return at.y + line(toLocal(p).z);
   }
-  /** Metres walked past the meadow edge to the stairs. Zero in the meadow and at home. */
+  /** Metres walked past the meadow edge to the stairs. Zero in the meadow, at home and behind a portal. */
   function progress(p: Point) {
     const where = zone(p);
-    if (where === "meadow" || isHome(where)) return 0;
+    if (where === "meadow" || where === "far" || isHome(where)) return 0;
     if (where === "road") return clamp(onRoad(p).along, 0, length);
     return length + Math.max(0, join.to.z - toLocal(p).z);
   }

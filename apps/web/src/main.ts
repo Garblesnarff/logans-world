@@ -24,6 +24,10 @@ import { homeView, loadHut } from "./homeView";
 import { routeView } from "./routeView";
 import { PILLARS, roomPlay } from "./roomPlay";
 import { roomView, swingTurn } from "./roomView";
+import { journeyPlay } from "./journeyPlay";
+import { farAt, type Boss } from "./far";
+import { farView } from "./farView";
+import { alsoSee } from "./framing";
 import { slimePlay } from "./slimePlay";
 import { slimeView } from "./slimeView";
 import { THROW_RANGE } from "./throws";
@@ -66,6 +70,8 @@ const chamber = passage
       reducedMotion,
     })
   : null;
+/** The far sides of the portals. The portals sleep until they are loaded. */
+const beyond = passage ? farView(renderer, { reducedMotion }) : null;
 /** The hut. The party starts there, so the first picture waits for it, and for nothing else that is new. */
 const homestead = homePlay(route.home);
 const dwelling =
@@ -89,20 +95,35 @@ document.querySelector<HTMLElement>("#words")!.hidden =
   !debug || query.get("debug") === "frame";
 const hud = hudView(document.querySelector("#hud")!, reducedMotion, debug);
 let learned = nothingLearned();
-/** For tests of the room alone: ?debug&pickaxe gives the party the pickaxe. */
+/** For tests of the room alone: ?debug&pickaxe gives the party the pickaxe. With pickaxe=2 hero 2 holds it. */
 const lent = debug && query.has("pickaxe");
+const holder = () =>
+  lent
+    ? query.get("pickaxe") === "2" ? 2 : 1
+    : game?.duel.pickaxe ? (game.duel.fight.reward?.takenBy ?? null) : null;
 const hasPickaxe = () => lent || (game?.duel.pickaxe ?? false);
 /** For tests of the meadow: ?debug&start=meadow begins, and begins again, where the game began before the hut. */
 const inMeadow = debug && query.get("start") === "meadow";
+/** For tests of the portals: ?debug&start=room begins, and begins again, at the foot of the stairs, when the room is there. */
+const inRoom = debug && query.get("start") === "room";
+/** For tests of the secret door: ?debug&beaten=tree,mars,ice reports these bosses, one after the other, when the party is in the room. */
+const trip = journeyPlay(
+  route,
+  debug ? (query.get("beaten") ?? "").split(",").filter(Boolean) : [],
+);
+/** Heroes that a player has moved in this session. */
+let played: [boolean, boolean] = [false, false];
 /** For tests of the knockout: with ?debug&spell=hard the spell of the tree also takes the last pip. */
 const spellLeaves = debug && query.get("spell") === "hard" ? 0 : SPELL.leaves;
 let routeReady = false,
-  roomReady = false;
+  roomReady = false,
+  farReady = false;
 async function loadRoute() {
   window.addEventListener("pagehide", (e) => {
     if (e.persisted) return;
     passage?.dispose();
     chamber?.dispose();
+    beyond?.dispose();
     dwelling?.dispose();
   });
   void dwelling
@@ -129,7 +150,15 @@ async function loadRoute() {
     roomReady = true;
   } catch (error) {
     console.error("The first room did not load. The stairs end at the rail.", error);
+    return;
   }
+  try {
+    await beyond!.load(camera);
+    farReady = true;
+  } catch (error) {
+    console.error("The far sides did not load. The portals stay asleep.", error);
+  }
+  if (inRoom) reset();
 }
 const drawTrainer = trainer(scene);
 const tags = document.querySelectorAll<HTMLElement>(".runner");
@@ -158,7 +187,9 @@ const notice = document.querySelector("#notice")!;
 const modes = ["free", "low", "high"] as const;
 function begin() {
   const world = createSession();
-  if (dwelling && !inMeadow)
+  if (inRoom && roomReady)
+    world.players.forEach((p, i) => Object.assign(p, route.fromRoom({ x: i ? 0.8 : -0.8, z: -1.5 })));
+  else if (dwelling && !inMeadow)
     world.players.forEach((p, i) => Object.assign(p, route.home.start[i]));
   return world;
 }
@@ -190,6 +221,9 @@ function reset() {
   secret.reset();
   secretBefore = secret.state;
   hideout.reset();
+  trip.reset();
+  beyond?.reset();
+  played = [false, false];
   looks.fill(0);
   route.setTree(true);
   hud.reset();
@@ -275,7 +309,14 @@ window.addEventListener("gamepaddisconnected", (e) =>
   controls.previous.delete(e.gamepad.index),
 );
 function step(pads: readonly (Gamepad | null)[]) {
+  const crossing = trip.crossing;
   const inputs = controls.sample(pads).map((input, i) => {
+    const { x, z, dodgePressed, shootPressed, swingPressed } = input;
+    if (x || z || dodgePressed || shootPressed || swingPressed || controls.pads[i] !== null)
+      played[i] = true;
+    // The portal leads the heroes. Their keys wait.
+    if (crossing)
+      input = { ...input, x: 0, z: 0, dodgePressed: false, shootPressed: false, swingPressed: false };
     if (controls.mode === 0 || !sameIntent(previousIntent[i], input)) {
       held[i] = controls.heading;
       previousIntent[i] = input;
@@ -288,7 +329,7 @@ function step(pads: readonly (Gamepad | null)[]) {
   const open = routeReady && !drill && !round,
     wild = open && hideout.ready,
     homely = isHomely();
-  state.players.forEach((p, i) => {
+  if (!crossing) state.players.forEach((p, i) => {
     const old = prev.players[i];
     Object.assign(p, route.constrain(old, p, open, gate.passable, homely));
     scenery.constrainBase(p);
@@ -311,6 +352,20 @@ function step(pads: readonly (Gamepad | null)[]) {
       }
     }
   });
+  // The rules of the journey, with the places where this tick ends.
+  const moved = open
+    ? trip.step(state.tick, state.players, { played, pickaxe: holder(), ready: farReady })
+    : null;
+  moved?.at.forEach(({ x, z, look }, i) => {
+    Object.assign(state.players[i], { x, z, dodgeTicks: 0 });
+    if (look !== null) looks[i] = look;
+  });
+  // Both ends of this tick are in the new place, or the picture would show a flight.
+  if (moved?.jump) prev = { ...prev, players: state.players.map((p) => ({ ...p })) };
+  if (open) {
+    chamber?.follow(state.tick, trip);
+    beyond?.follow(state.tick, trip);
+  }
   // The first step onto the road wakes the gate. It then stays open.
   if (open && state.players.some((p) => route.progress(p) > 0.5)) gate.wake();
   gate.step(1 / TICKS_PER_SECOND, state.players);
@@ -403,6 +458,7 @@ function step(pads: readonly (Gamepad | null)[]) {
     ...(game ? [game.duel.moments] : []),
     room.moments,
     secret.moments,
+    trip.moments,
   );
   state.players.forEach((p, i) => {
     const old = prev.players[i],
@@ -529,6 +585,7 @@ function facts(): Facts {
       rear: !!shot?.rear[i],
       canHit: !!shot?.eligible[i],
       needsFriend: isOpen() && secret.needsFriend(i),
+      awaited: isOpen() && trip.awaited(i),
     };
   };
   const phase = duel?.fight.phase;
@@ -571,6 +628,7 @@ function draw(t: number) {
       y = route.height(at),
       onBridge = route.zone(at) === "meadow" && y > 0 && y < 1.5;
     g.position.set(x, route.foot(at), z);
+    g.visible = !trip.gone(i);
     body.rotation.x = 0;
     ring.rotation.x = -Math.PI / 2 + (onBridge ? Math.atan(0.5) : 0);
     shadow.rotation.x = ring.rotation.x;
@@ -583,9 +641,11 @@ function draw(t: number) {
     if (down) body.rotation.x = -Math.PI / 2;
     return new T.Vector3(x, y, z);
   });
-  const mode = modes[controls.mode];
+  const mode = modes[controls.mode],
+    /** The party is on the far side of this portal. Portals take both heroes. */
+    away: Boss | null = farAt(state.players[0]);
   const { eye, target } = solveCamera({
-    players: positions,
+    players: [...positions, ...alsoSee(positions, camera.aspect, route, away)],
     mode,
     aspect: camera.aspect,
     yaw: controls.yaw,
@@ -650,7 +710,8 @@ function draw(t: number) {
   } else tags.forEach((tag) => (tag.hidden = true));
   const sky = scene.background;
   const zones = state.players.map((p) => route.zone(p));
-  const area = active && zones.includes("room") ? "First Room"
+  const area = away ? "Far Side"
+    : active && zones.includes("room") ? "First Room"
     : active && zones.some((z) => z === "stairs" || z === "landing") ? "Blue Stairs"
     : homely && zones.some(isHome) ? "The Hut"
     : "Windfall Meadow";
@@ -660,7 +721,8 @@ function draw(t: number) {
   const near = roomReady
     ? Math.max(...positions.map((p) => route.depth(p))) / -route.place.room.y
     : 0;
-  const under = passage?.draw(
+  if (away) passage!.away(beyond!.mood(away));
+  const under = away ? null : passage?.draw(
     camera,
     positions,
     gate,
@@ -670,8 +732,9 @@ function draw(t: number) {
     { near, all: roomReady && zones.every((z) => z === "room") },
     homeNight,
   );
-  const sight =
-    passage &&
+  const sight = away
+    ? null
+    : passage &&
     dwelling?.draw(renderer, camera, positions, state.tick, passage.mood, {
       on: homely,
       night: homeNight * (1 - dark),
@@ -679,13 +742,14 @@ function draw(t: number) {
     });
   hideout.draw(
     camera,
-    active && (under?.meadow ?? true),
+    active && !away && (under?.meadow ?? true),
     state.tick,
     secretBefore,
     t,
     debug && inspect,
   );
-  if (sight?.started ?? under?.started) {
+  if (away) beyond!.draw(away, camera, positions, state.tick);
+  if (away || (sight ? sight.started : under?.started)) {
     renderer.autoClear = false;
     scene.background = null;
   }
@@ -695,13 +759,13 @@ function draw(t: number) {
     zones.some((z) => z === "terrace" || z === "stairs" || z === "room");
   const screen = {
     heroes: actors.map((a) => screenBox(a.g.position, 0.35, 1.9)),
-    tree: (under?.meadow ?? true) && !game?.duel.gone ? screenBox(boss.position, 0.9, 3.6) : null,
+    tree: !away && (under?.meadow ?? true) && !game?.duel.gone ? screenBox(boss.position, 0.9, 3.6) : null,
     ore:
       showRoom && zones.includes("room")
         ? room.centres.slice(PILLARS).map((c) => screenBox({ ...c, y: c.y - 0.26 }, 0.26, 0.52))
         : [],
     slime:
-      active && hideout.ready && !["hidden", "exploded"].includes(secret.state.phase)
+      active && !away && hideout.ready && !["hidden", "exploded"].includes(secret.state.phase)
         ? screenBox({ ...secret.middle, y: route.height(secret.state) }, 0.6, 1.03)
         : null,
   };
@@ -715,7 +779,7 @@ function draw(t: number) {
     chamber!.draw(passage!.lens, positions.map(passage!.local), state.tick, near);
   chamber?.tools(camera, state.tick);
   // The lane belongs to the meadow.
-  const showMeadow = (under?.meadow ?? true) || !!sight?.lane;
+  const showMeadow = !away && ((under?.meadow ?? true) || !!sight?.lane);
   if (showMeadow) renderer.render(scene, camera);
 
   renderer.autoClear = false;
@@ -745,6 +809,15 @@ function draw(t: number) {
         act: treePicture.act()?.act ?? null,
       },
       party: { pickaxe: hasPickaxe() },
+      journey: {
+        ...trip.debug(),
+        ready: farReady,
+        // What the pictures show, not what the rules say.
+        portals: Object.fromEntries((chamber?.read()?.portals ?? []).map((p) => [p.id, p.state])),
+        marks: chamber?.read()?.marks ?? [],
+        far: away && beyond!.read(away),
+        gone: actors.map((a) => !a.g.visible),
+      },
       home: dwelling && {
         active: homely,
         zone: zones.map((z) => (isHome(z) ? z : null)),

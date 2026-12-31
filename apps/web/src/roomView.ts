@@ -14,6 +14,8 @@ import type { Change, RoomPlay } from "./roomPlay";
 import { layout } from "./roomFloor";
 import type { Route } from "./route";
 import type { bindMotion } from "./motion";
+import { BOSSES } from "./far";
+import type { JourneyPlay, Portals } from "./journeyPlay";
 
 type Room = Awaited<
   ReturnType<
@@ -70,7 +72,9 @@ export function roomView(
   const scene = new T.Scene();
   const { room: at } = route.place;
   let room: Room | null = null,
-    picks: Picks | null = null;
+    picks: Picks | null = null,
+    /** What the portals and the door show now. Null: as after a reset of the kit. */
+    portals: Portals | null = null;
   const hands: (Hand | null)[] = actors.map(() => null);
   const cubes = play.cores.map((core) => surface(core));
   cubes.forEach(({ mesh }, i) => {
@@ -109,7 +113,6 @@ export function roomView(
       made.root.add(mesh);
     });
     scene.add(made.root, ...balls);
-    made.reveal(0); // the secret door stays plain wall
     made.sample(0);
     await renderer.compileAsync(scene, lens);
     // Sparks and gold chips are drawn with the heroes, over the stone.
@@ -133,11 +136,29 @@ export function roomView(
     balls.forEach((b) => (b.visible = false));
     picks?.clear();
     if (!room) return;
-    layout.pillars.forEach((_, i) => room!.pillar(i, "intact"));
-    room.door("hidden");
-    room.reveal(0);
-    room.glint(true);
-    room.clear();
+    // Pillars up, portals asleep, and the secret door is plain wall.
+    room.reset();
+    portals = null;
+  }
+  /** Follows the journey. Only a change starts a movement. */
+  function follow(tick: number, trip: JourneyPlay) {
+    if (!room) return;
+    const now = trip.portals(),
+      old = portals;
+    for (const b of BOSSES) {
+      const to = now.room[b],
+        was = old?.room[b] ?? "asleep";
+      if (to !== was || now.leader !== (old?.leader ?? 0))
+        room.portal(b, to, {
+          // A new leader changes only the sign.
+          tick: to === was ? undefined : was === "asleep" && to === "awake" ? trip.wakeTick(b) : tick,
+          leader: now.leader,
+        });
+      if (now.marks[b] !== (old?.marks[b] ?? false)) room.mark(b, now.marks[b], { tick });
+    }
+    // PROVISIONAL. The frame of the door shines. Nobody can go through yet.
+    if (now.doorOpen !== (old?.doorOpen ?? false)) room.reveal(now.doorOpen ? 1 : 0);
+    portals = now;
   }
 
   /** One simulation tick. The changes are what the rules did on it. */
@@ -187,6 +208,7 @@ export function roomView(
     load,
     reset,
     step,
+    follow,
     get loaded() {
       return room !== null;
     },

@@ -171,7 +171,7 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
         real((now) => (w.held ? void w.waiting.push(run) : run(now)));
     });
     await page.setViewportSize(size);
-    await page.goto(`${baseUrl}/?debug=1${pickaxe ? "&pickaxe=1" : ""}`);
+    await page.goto(`${baseUrl}/?debug=1&start=meadow${pickaxe ? "&pickaxe=1" : ""}`);
     return until(
       page,
       "the room and the heroes to load",

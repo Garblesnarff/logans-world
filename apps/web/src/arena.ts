@@ -1,5 +1,7 @@
 export const obstacle = { x: 3.4, z: 0, r: 0.8 };
 export const tree = { x: 0, z: -7, r: 0.8 };
+/** The walkable meadow ends here. */
+export const meadowEast = 8.7;
 export const height = (z: number) => Math.max(0, Math.min(1.5, (-z - 2) / 2));
 export function relative(x: number, z: number, yaw: number) {
   const c = Math.cos(yaw),
@@ -13,7 +15,7 @@ export function constrain(
   z: number,
   solid = [obstacle, tree],
 ) {
-  x = Math.max(-8.7, Math.min(8.7, x));
+  x = Math.max(-8.7, Math.min(meadowEast, x));
   z = Math.max(-9.7, Math.min(5.7, z));
   if (z < -2 && z > -5 && Math.abs(x) > 1.25) {
     if (oldZ >= -2) z = -2;

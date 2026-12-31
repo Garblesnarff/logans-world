@@ -203,9 +203,9 @@ describe("the secret slime", () => {
       silver: 50,
     });
   });
-  test("a hero alone at the slime sees the friend picture on their own side, each time", () => {
+  test("a hero alone at the slime sees the slime picture on their own side, each time", () => {
     const all = knows("move", "dodge", "throw", "wake", "friend", "swing");
-    expect(hintOf(facts({ needsFriend: true, canThrow: true }), 0, all)).toBe("friend");
+    expect(hintOf(facts({ needsFriend: true, canThrow: true }), 0, all)).toBe("slime");
     expect(hintOf(facts({ needsFriend: true }), 1, all)).toBeNull();
     expect(hintOf(facts({ needsFriend: true, danger: true }), 0, knows("move"))).toBe("dodge");
   });

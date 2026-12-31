@@ -11,6 +11,8 @@ export function detailFor(renderer: string, override: string | null) {
     : "full";
 }
 
+export const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
 export async function landscape(renderer: T.WebGLRenderer) {
   const gl = renderer.getContext();
   const ext = gl.getExtension("WEBGL_debug_renderer_info");
@@ -19,7 +21,7 @@ export async function landscape(renderer: T.WebGLRenderer) {
     name,
     new URLSearchParams(location.search).get("detail"),
   );
-  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const reducedMotion = calm();
   try {
     const env = await createWindfall(T, GLTFLoader, {
       caster: casterConfig,

@@ -1,7 +1,7 @@
 /**
- * The silver count beside the gold. The HUD kit has a gold coin only, so this
- * tints that coin until the kit has a silver one. It lives inside the kit's
- * element and uses its sizes and its movements.
+ * The silver count beside the gold, with the silver coin of the HUD kit. The kit
+ * has the picture but draws no count for it. This lives inside the kit's element
+ * and uses its sizes and its movements.
  */
 import { atlasUrl, sprites } from "../../../assets/ui/hud/hud.js";
 import map from "../../../assets/ui/hud/hud.json";
@@ -11,7 +11,7 @@ const CSS = `
 .lw-silver{position:absolute;top:var(--top);left:50%;translate:-50% 0;display:flex;align-items:center;gap:calc(var(--s)*2)}
 .lw-silver.beside{translate:calc(var(--s)*54) 0}
 .lw-tall .lw-silver.beside{top:calc(var(--top) + var(--s)*36);translate:-50% 0}
-.lw-silver i,.lw-gain .coin,.lw-gain .coin~i{filter:grayscale(1) brightness(1.08)}
+.lw-silver .lw-digits i,.lw-gain .coin~i{filter:grayscale(1) brightness(1.08)}
 .lw-gain .coin{margin-right:calc(var(--s)*2)}`;
 
 /** One picture of the atlas. It follows the size of the kit by itself. */
@@ -38,7 +38,7 @@ export function silverView(root: HTMLElement) {
     style = document.createElement("style"),
     box = document.createElement("div"),
     count = document.createElement("div"),
-    coin = picture("coin", "coin");
+    coin = picture("coin-silver", "coin");
   style.textContent = CSS;
   box.className = "lw-silver";
   count.className = "lw-digits";
@@ -63,7 +63,7 @@ export function silverView(root: HTMLElement) {
       const gain = document.createElement("div");
       gain.className = "lw-gain";
       gain.dataset.once = "1"; // the kit removes it when its movement ends
-      gain.append(picture("coin", "coin"), ...digits(`+${amount}`));
+      gain.append(picture("coin-silver", "coin"), ...digits(`+${amount}`));
       hud.append(gain);
       const w = gain.offsetWidth / 2,
         h = gain.offsetHeight;

@@ -1226,6 +1226,49 @@ describe("createSlime, stepSlime, resetSlime, and replaySlime", () => {
       expect(() => stepSlime(state, players, [], bad)).toThrow(RangeError);
     }
   });
+
+  test("ally strike kind on the red side is always safeHit, never redHit, and never emits needsFriend", () => {
+    const soloPlayers: readonly Player[] = [
+      { slot: 1, x: slime.spawnXMetres, z: slime.spawnZMetres - 1.5, dodgeTicks: 0 },
+    ];
+    const duoPlayers: readonly Player[] = [
+      { slot: 1, x: slime.spawnXMetres, z: slime.spawnZMetres - 1.5, dodgeTicks: 0 },
+      { slot: 2, x: slime.spawnXMetres, z: slime.spawnZMetres - 2.0, dodgeTicks: 0 },
+    ];
+
+    for (const players of [soloPlayers, duoPlayers]) {
+      const idle = wakeToIdle(players);
+      expect(idle.targetSlot).toBe(1);
+      // Even with slot: 2 (!== targetSlot) aimed directly at the red side (+Z), kind: "ally" must stay safeHit!
+      const allyStrike = {
+        kind: "ally" as const,
+        segment: {
+          attackId: `ally-red-${players.length}`,
+          slot: 2 as const,
+          startMm: {
+            x: Math.round(idle.x * 1000),
+            y: 540,
+            z: Math.round((idle.z + 2) * 1000),
+          },
+          endMm: {
+            x: Math.round(idle.x * 1000),
+            y: 540,
+            z: Math.round(idle.z * 1000),
+          },
+        },
+      };
+      const res = stepSlime(idle, players, [allyStrike], ROOM_BOUNDS);
+      expect(res.state.phase).toBe("safeHit");
+      expect(res.events).toContainEqual(
+        expect.objectContaining({
+          type: "safeHit",
+          hitId: allyStrike.segment.attackId,
+        }),
+      );
+      expect(res.events.filter((e) => e.type === "redHit")).toEqual([]);
+      expect(res.events.filter((e) => e.type === "needsFriend")).toEqual([]);
+    }
+  });
 });
 
 test("glancing strikes use the side touched, even if the throw starts on the other side", () => {

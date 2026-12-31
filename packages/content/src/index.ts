@@ -276,6 +276,8 @@ export function readNubby(input: unknown) {
     "coinDropOffsetMetres",
     "scaredSpeedMps",
     "scaredMarginMetres",
+    "neverHurt",
+    "impCount",
   ]);
   if (
     Math.abs(n.spawnXMetres) > MAX_REWARD_COORD_METRES ||
@@ -356,6 +358,13 @@ export function readNubby(input: unknown) {
   }
   if (n.scaredMarginMetres < 0 || n.scaredMarginMetres > 10) {
     throw new Error("scaredMarginMetres must be in [0, 10]");
+  }
+  if (n.neverHurt !== 0 && n.neverHurt !== 1) {
+    throw new Error("neverHurt must be 0 or 1");
+  }
+  integer(n.impCount, "impCount", 1);
+  if (n.impCount > 4) {
+    throw new Error("impCount cannot exceed 4");
   }
   return Object.freeze(n);
 }

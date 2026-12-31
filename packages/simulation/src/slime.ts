@@ -36,7 +36,12 @@ export interface WalkableBounds {
   readonly maxZ: number;
 }
 
-export type SlimeStrikeInput = PropStrikeSegment | MiningEvent;
+export interface SlimeAllyStrike {
+  readonly kind: "ally";
+  readonly segment: PropStrikeSegment;
+}
+
+export type SlimeStrikeInput = PropStrikeSegment | MiningEvent | SlimeAllyStrike;
 
 export interface SlimeRedHitSource {
   readonly slot: Slot;
@@ -274,6 +279,14 @@ function selectTrackedPlayer(
   return nearest;
 }
 
+function isAllyStrike(input: SlimeStrikeInput): input is SlimeAllyStrike {
+  return (
+    typeof (input as SlimeAllyStrike).kind === "string" &&
+    (input as SlimeAllyStrike).kind === "ally" &&
+    (input as SlimeAllyStrike).segment !== undefined
+  );
+}
+
 function isStrikeSegment(input: SlimeStrikeInput): input is PropStrikeSegment {
   return (
     typeof (input as PropStrikeSegment).attackId === "string" &&
@@ -283,8 +296,8 @@ function isStrikeSegment(input: SlimeStrikeInput): input is PropStrikeSegment {
 }
 
 /**
- * Extracts PropStrikeSegments from raw PropStrikeSegment inputs and raw MiningEvent
- * arrays (consuming `swingStruck.segment` directly without hand-made events).
+ * Extracts PropStrikeSegments from raw PropStrikeSegment inputs, raw MiningEvent
+ * arrays (consuming `swingStruck.segment`), and `SlimeAllyStrike` inputs.
  */
 export function extractSlimeStrikes(
   inputs: readonly SlimeStrikeInput[],
@@ -292,13 +305,26 @@ export function extractSlimeStrikes(
   const segments: PropStrikeSegment[] = [];
   for (const item of inputs) {
     if (!item || typeof item !== "object") continue;
-    if (isStrikeSegment(item)) {
+    if (isAllyStrike(item)) {
+      segments.push(item.segment);
+    } else if (isStrikeSegment(item)) {
       segments.push(item);
     } else if (item.type === "swingStruck") {
       segments.push(item.segment);
     }
   }
   return segments;
+}
+
+function collectAllyAttackIds(inputs: readonly SlimeStrikeInput[]): Set<string> {
+  const ids = new Set<string>();
+  for (const item of inputs) {
+    if (!item || typeof item !== "object") continue;
+    if (isAllyStrike(item) && typeof item.segment.attackId === "string") {
+      ids.add(item.segment.attackId);
+    }
+  }
+  return ids;
 }
 
 /**
@@ -686,6 +712,7 @@ export function stepSlime(
     const isLonePlayer = validSlots.size === 1;
 
     const segments = extractSlimeStrikes(strikes);
+    const allyAttackIds = collectAllyAttackIds(strikes);
     if (segments.length > 0) {
       const slimeBounds = getSlimeBoundsMm({ x, y, z, exploded }, config);
       const resolved = resolvePropContacts(segments, [slimeBounds]);
@@ -703,6 +730,7 @@ export function stepSlime(
           continue;
         }
 
+        const isAlly = allyAttackIds.has(contact.attackId);
         const classification = classifySlimeHit(
           { x, z },
           facing,
@@ -711,8 +739,10 @@ export function stepSlime(
         );
 
         // Structural co-op rule: the slime watches one hero (`targetSlot`), and
-        // only the *other* hero can score a red hit.
+        // only the *other* hero can score a red hit. Ally strikes (e.g. Nubby)
+        // can never be red and never count as the second hero.
         const canScoreRedHit =
+          !isAlly &&
           classification.isRedSide &&
           targetSlot !== null &&
           contact.slot !== targetSlot;
@@ -754,7 +784,7 @@ export function stepSlime(
             y,
             angleFromFaceDeg: classification.angleFromFaceDeg,
           });
-          if (classification.isRedSide && isLonePlayer) {
+          if (!isAlly && classification.isRedSide && isLonePlayer) {
             events.push({
               type: "needsFriend",
               hitId: contact.attackId,

@@ -24,5 +24,7 @@
   "maxFloorCoins": 24,
   "coinDropOffsetMetres": 0.65,
   "scaredSpeedMps": 6.0,
-  "scaredMarginMetres": 0.35
+  "scaredMarginMetres": 0.35,
+  "neverHurt": 1,
+  "impCount": 1
 }

@@ -2,7 +2,7 @@ import { nubby } from "@logans-world/content";
 import type { Vec2XZ } from "./caster";
 import type { SlotSwingState } from "./mining";
 import type { PropStrikeSegment } from "./propContacts";
-import type { WalkableBounds } from "./slime";
+import type { SlimeAllyStrike, WalkableBounds } from "./slime";
 import type { Player, Slot } from "./world";
 
 const TICKS_PER_SECOND = 60;
@@ -19,7 +19,7 @@ export interface NubbyEnemyInput {
   readonly radius: number;
   /** Optional active flag (defaults to true). */
   readonly active?: boolean;
-  /** Optional watched hero slot (e.g. secret slime's targetSlot) so punches never count as the second hero. */
+  /** Optional watched hero slot (kept for caller compatibility; ally strikes never trigger redHit). */
   readonly watchedSlot?: Slot | null;
 }
 
@@ -80,6 +80,10 @@ export interface NubbyState {
   readonly nextCoinSeq: number;
   /** Active coins currently on the floor (capped by `maxFloorCoins`). */
   readonly coins: readonly NubbyCoin[];
+  /** Per-player coin gold collected from Nubby. */
+  readonly goldBySlot: Readonly<Record<Slot, number>>;
+  /** Total party coin gold collected from Nubby. */
+  readonly partyGold: number;
   /** True while the two heroes are split past `partySplitDistanceMetres`. */
   readonly partySplitActive: boolean;
   /** Warning IDs that have already emitted `nubbyScared`. */
@@ -99,7 +103,9 @@ export interface NubbyPunchEvent {
   readonly enemyId: string;
   readonly position: Vec2XZ;
   readonly yaw: number;
-  /** Segment directly accepted by `stepSlime` (always safe against the secret slime). */
+  /** Ally strike directly accepted by `stepSlime` (can never be red and never emits needsFriend). */
+  readonly strike: SlimeAllyStrike;
+  /** Underlying strike segment for callers that inspect geometry directly. */
   readonly segment: PropStrikeSegment;
 }
 
@@ -111,9 +117,12 @@ export interface NubbyCoinDroppedEvent {
 export interface NubbyGoldGainedEvent {
   readonly type: "goldGained";
   readonly slot: Slot;
-  readonly hitId: string;
   readonly amount: number;
   readonly reason: "nubby_coin";
+  readonly propId: "nubby";
+  readonly hitId: string;
+  readonly playerGold: number;
+  readonly partyGold: number;
   readonly position: Vec2XZ;
 }
 
@@ -262,9 +271,23 @@ function findNearestPlayer(
   return best === null ? null : { player: best, dist: bestDist };
 }
 
+function isClearOfHeroes(
+  pos: Vec2XZ,
+  players: readonly Player[],
+  minSep: number,
+): boolean {
+  for (const hero of players) {
+    if (Math.hypot(pos.x - hero.x, pos.z - hero.z) < minSep - 1e-6) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /**
  * Keeps Nubby out of every valid hero's body circle and inside walkable bounds.
- * Never mutates heroes.
+ * Handles collinear / pinching two-hero cases via exact circle-circle intersection
+ * and deterministic boundary fallback. Never mutates heroes.
  */
 function resolveHeroSeparationAndBounds(
   pos: Vec2XZ,
@@ -287,7 +310,6 @@ function resolveHeroSeparationAndBounds(
           x = hero.x + (dx / dist) * minSep;
           z = hero.z + (dz / dist) * minSep;
         } else {
-          // Deterministic push direction (+X, or -X if at maxX bound)
           const pushX =
             insetBounds !== undefined && hero.x + minSep > insetBounds.maxX
               ? -minSep
@@ -306,7 +328,60 @@ function resolveHeroSeparationAndBounds(
     if (!moved) break;
   }
 
-  return { x, z };
+  if (isClearOfHeroes({ x, z }, players, minSep)) {
+    return { x, z };
+  }
+
+  // Exact circle-circle intersection for 2 overlapping hero exclusion circles
+  const candidates: Vec2XZ[] = [];
+  if (players.length === 2) {
+    const h1 = players[0];
+    const h2 = players[1];
+    const dx = h2.x - h1.x;
+    const dz = h2.z - h1.z;
+    const d = Math.hypot(dx, dz);
+    if (d > GEOMETRY_EPSILON && d < 2 * minSep) {
+      const mx = (h1.x + h2.x) * 0.5;
+      const mz = (h1.z + h2.z) * 0.5;
+      const h = Math.sqrt(Math.max(0, minSep * minSep - (d * 0.5) * (d * 0.5))) + 1e-4;
+      const px = -dz / d;
+      const pz = dx / d;
+      candidates.push(
+        clampToBounds({ x: mx + px * h, z: mz + pz * h }, insetBounds),
+        clampToBounds({ x: mx - px * h, z: mz - pz * h }, insetBounds),
+      );
+    }
+  }
+
+  // Deterministic ring candidates around each hero in case bounds clip the intersection
+  const ringDist = minSep + 1e-4;
+  for (const hero of players) {
+    for (let k = 0; k < 16; k++) {
+      const angle = (k * Math.PI) / 8;
+      candidates.push(
+        clampToBounds(
+          {
+            x: hero.x + Math.cos(angle) * ringDist,
+            z: hero.z + Math.sin(angle) * ringDist,
+          },
+          insetBounds,
+        ),
+      );
+    }
+  }
+
+  let best: Vec2XZ | null = null;
+  let bestDistToPos = Number.POSITIVE_INFINITY;
+  for (const cand of candidates) {
+    if (!isClearOfHeroes(cand, players, minSep)) continue;
+    const d = Math.hypot(cand.x - pos.x, cand.z - pos.z);
+    if (d < bestDistToPos - GEOMETRY_EPSILON) {
+      bestDistToPos = d;
+      best = cand;
+    }
+  }
+
+  return best ?? { x, z };
 }
 
 function moveToward(
@@ -391,6 +466,8 @@ export function createNubby(config: NubbyConfig = nubby): NubbyState {
     walkCoinTimer: 0,
     nextCoinSeq: 1,
     coins: [],
+    goldBySlot: { 1: 0, 2: 0 },
+    partyGold: 0,
     partySplitActive: false,
     seenWarningIds: [],
   };
@@ -430,6 +507,11 @@ export function stepNubby(
   let nextPunchSeq = state.nextPunchSeq;
   let walkCoinTimer = state.walkCoinTimer;
   let nextCoinSeq = state.nextCoinSeq;
+  const goldBySlot: Record<Slot, number> = {
+    1: state.goldBySlot[1],
+    2: state.goldBySlot[2],
+  };
+  let partyGold = state.partyGold;
   let partySplitActive = state.partySplitActive;
   const seenWarningIds: string[] = [...state.seenWarningIds];
   const seenWarningSet = new Set<string>(seenWarningIds);
@@ -482,7 +564,10 @@ export function stepNubby(
   );
 
   if (coveringWarnings.length > 0) {
-    // Cancel any active punch if scared.
+    // Cancel any active punch if scared, preserving cooldown if the hit already landed.
+    if (punchAge >= config.punchHitTick) {
+      punchCooldown = Math.max(punchCooldown, config.punchCooldownTicks);
+    }
     punchTargetId = null;
     punchAge = -1;
     phase = "scared";
@@ -535,53 +620,63 @@ export function stepNubby(
     }
 
     if (nextAge === config.punchHitTick) {
-      const f = facingFromYaw(yaw);
-      const punchId = `nubby-punch-${nextPunchSeq++}`;
-      const enemyId = punchTargetId ?? "unknown";
-      const reach =
+      // Only land the punch if the target enemy still exists and is still within punch range.
+      const enemyDist =
         targetEnemy !== null
-          ? Math.max(
-              config.punchRangeMetres,
-              Math.hypot(targetEnemy.x - x, targetEnemy.z - z),
-            )
-          : config.punchRangeMetres;
+          ? Math.hypot(targetEnemy.x - x, targetEnemy.z - z)
+          : Number.POSITIVE_INFINITY;
+      const inRange =
+        targetEnemy !== null &&
+        enemyDist <= config.punchRangeMetres + targetEnemy.radius + GEOMETRY_EPSILON;
 
-      // Attribute the segment's slot to the enemy's watched hero (or hero nearest the enemy)
-      // so against the secret slime a Nubby punch is ALWAYS a safeHit and never counts as a second hero.
-      const nearestToEnemy =
-        targetEnemy !== null
-          ? findNearestPlayer(targetEnemy.x, targetEnemy.z, validPlayers)
-          : findNearestPlayer(x, z, validPlayers);
-      const safeSlot: Slot =
-        targetEnemy?.watchedSlot ?? nearestToEnemy?.player.slot ?? 1;
+      if (inRange && targetEnemy !== null) {
+        const f = facingFromYaw(yaw);
+        const punchId = `nubby-punch-${nextPunchSeq++}`;
+        const reach = Math.min(
+          config.punchRangeMetres + targetEnemy.radius,
+          Math.max(config.punchRangeMetres, enemyDist),
+        );
+        const nearestToEnemy = findNearestPlayer(
+          targetEnemy.x,
+          targetEnemy.z,
+          validPlayers,
+        );
+        const safeSlot: Slot =
+          targetEnemy.watchedSlot ?? nearestToEnemy?.player.slot ?? 1;
 
-      const punchY = Math.round(config.punchHeightMetres * 1000);
-      const segment: PropStrikeSegment = {
-        attackId: punchId,
-        slot: safeSlot,
-        startMm: {
-          x: Math.round(x * 1000),
-          y: punchY,
-          z: Math.round(z * 1000),
-        },
-        endMm: {
-          x: Math.round((x + f.x * reach) * 1000),
-          y: punchY,
-          z: Math.round((z + f.z * reach) * 1000),
-        },
-      };
+        const punchY = Math.round(config.punchHeightMetres * 1000);
+        const segment: PropStrikeSegment = {
+          attackId: punchId,
+          slot: safeSlot,
+          startMm: {
+            x: Math.round(x * 1000),
+            y: punchY,
+            z: Math.round(z * 1000),
+          },
+          endMm: {
+            x: Math.round((x + f.x * reach) * 1000),
+            y: punchY,
+            z: Math.round((z + f.z * reach) * 1000),
+          },
+        };
+        const strike: SlimeAllyStrike = {
+          kind: "ally",
+          segment,
+        };
 
-      events.push({
-        type: "nubbyPunch",
-        punchId,
-        enemyId,
-        position: { x, z },
-        yaw,
-        segment,
-      });
+        events.push({
+          type: "nubbyPunch",
+          punchId,
+          enemyId: targetEnemy.id,
+          position: { x, z },
+          yaw,
+          strike,
+          segment,
+        });
 
-      // Drop one coin on each punch that hits.
-      dropCoin("punch");
+        // Drop one coin on each punch that hits.
+        dropCoin("punch");
+      }
     }
 
     if (nextAge >= config.punchTotalTicks) {
@@ -758,12 +853,18 @@ export function stepNubby(
       picker !== null &&
       picker.dist <= config.coinPickupRadiusMetres + GEOMETRY_EPSILON
     ) {
+      const slot = picker.player.slot;
+      goldBySlot[slot] += coin.amount;
+      partyGold += coin.amount;
       events.push({
         type: "goldGained",
-        slot: picker.player.slot,
-        hitId: coin.id,
+        slot,
         amount: coin.amount,
         reason: "nubby_coin",
+        propId: "nubby",
+        hitId: coin.id,
+        playerGold: goldBySlot[slot],
+        partyGold,
         position: { x: coin.x, z: coin.z },
       });
     } else {
@@ -786,6 +887,8 @@ export function stepNubby(
       walkCoinTimer,
       nextCoinSeq,
       coins: remainingCoins,
+      goldBySlot,
+      partyGold,
       partySplitActive,
       seenWarningIds,
     },

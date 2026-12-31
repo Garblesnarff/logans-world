@@ -55,6 +55,9 @@ describe("nubby.json content validation", () => {
       { ...nubby, maxFloorCoins: 0 },
       { ...nubby, maxFloorCoins: 257 },
       { ...nubby, scaredSpeedMps: 0 },
+      { ...nubby, neverHurt: 2 },
+      { ...nubby, impCount: 0 },
+      { ...nubby, impCount: 5 },
     ];
 
     for (const bad of invalidInputs) {
@@ -276,12 +279,17 @@ describe("createNubby, stepNubby, resetNubby, and replayNubby", () => {
     expect(pick2.events).toContainEqual({
       type: "goldGained",
       slot: 2,
-      hitId: coin.id,
       amount: nubby.coinDropValue,
       reason: "nubby_coin",
+      propId: "nubby",
+      hitId: coin.id,
+      playerGold: nubby.coinDropValue,
+      partyGold: nubby.coinDropValue,
       position: { x: coin.x, z: coin.z },
     });
     expect(pick2.state.coins).toHaveLength(0);
+    expect(pick2.state.goldBySlot).toEqual({ 1: 0, 2: nubby.coinDropValue });
+    expect(pick2.state.partyGold).toBe(nubby.coinDropValue);
 
     // Exact distance tie -> lower slot (Slot 1) picks it up!
     const tiePlayers: readonly Player[] = [
@@ -290,7 +298,14 @@ describe("createNubby, stepNubby, resetNubby, and replayNubby", () => {
     ];
     const pickTie = stepNubby(state, { players: tiePlayers, bounds: ROOM_BOUNDS });
     expect(pickTie.events).toContainEqual(
-      expect.objectContaining({ type: "goldGained", slot: 1, hitId: coin.id }),
+      expect.objectContaining({
+        type: "goldGained",
+        slot: 1,
+        propId: "nubby",
+        hitId: coin.id,
+        playerGold: nubby.coinDropValue,
+        partyGold: nubby.coinDropValue,
+      }),
     );
 
     // Part B: Coin cap (maxFloorCoins = 24) and expiry
@@ -324,53 +339,56 @@ describe("createNubby, stepNubby, resetNubby, and replayNubby", () => {
     expect(capState.coins).toHaveLength(0);
   });
 
-  test("a Nubby punch on the secret slime's red side is always safeHit (never redHit, never counts as second hero) with 1 or 2 heroes", () => {
-    for (const players of [
-      // Case 1: Solo hero in front (-Z), Nubby behind (+Z) punching the red side
-      [{ slot: 1 as const, x: 0, z: -5.5, dodgeTicks: 0 }],
-      // Case 2: Two heroes (Slot 1 closer in front so slime watches Slot 1; Slot 2 farther away), Nubby punching the red side
+  test("a Nubby punch on the secret slime's red side is always safeHit (never redHit, never needsFriend) with 1 or 2 heroes, including Blocker 1 near-tie watch switch", () => {
+    for (const [label, players, nubbyZ] of [
+      // Case 1: Solo hero in front (-Z), Nubby behind (+Z) punching the red side -> safeHit, NO needsFriend
+      ["solo", [{ slot: 1 as const, x: 0, z: -5.5, dodgeTicks: 0 }], -3.1],
+      // Case 2: Blocker 1 from review: heroes at z = -2.0 (slot 1) and z = -2.05 (slot 2), slime at (0, -4), Nubby behind at -4.9 WITHOUT watchedSlot
       [
-        { slot: 1 as const, x: 0, z: -5.2, dodgeTicks: 0 },
-        { slot: 2 as const, x: 3.5, z: -5.2, dodgeTicks: 0 },
+        "blocker1-close-duo",
+        [
+          { slot: 1 as const, x: 0, z: -2.0, dodgeTicks: 0 },
+          { slot: 2 as const, x: 0, z: -2.05, dodgeTicks: 0 },
+        ],
+        -4.9,
       ],
-    ]) {
+    ] as const) {
       let slimeState = createSlime();
       for (let t = 0; t <= slime.wakeTicks; t++) {
         slimeState = stepSlime(slimeState, players, [], ROOM_BOUNDS).state;
       }
       expect(slimeState.phase).toBe("idle");
-      expect(slimeState.facing.z).toBeCloseTo(-1, 6); // red side is +Z
 
-      // Put Nubby right behind the slime on the red side (+Z at z = -3.1)
-      let nubbyState = { ...createNubby(), x: 0, z: -3.1 };
+      let nubbyState = { ...createNubby(), x: 0, z: nubbyZ };
       let sawSafeHit = false;
       let sawRedHit = false;
       let sawExploded = false;
+      let sawNeedsFriend = false;
 
       for (let tick = 0; tick <= nubby.punchHitTick + 2; tick++) {
         const nStep = stepNubby(nubbyState, {
           players,
+          // Deliberately omit watchedSlot so safety comes structurally from SlimeAllyStrike!
           enemies: [
             {
               id: "secret-slime",
               x: slimeState.x,
               z: slimeState.z,
               radius: slimeState.bodyRadius,
-              watchedSlot: slimeState.targetSlot,
             },
           ],
           bounds: ROOM_BOUNDS,
         });
         nubbyState = nStep.state;
 
-        const punchSegments = nStep.events
+        const allyStrikes = nStep.events
           .filter((e) => e.type === "nubbyPunch")
-          .map((e) => e.segment);
+          .map((e) => e.strike);
 
         const sStep = stepSlime(
           slimeState,
           players,
-          punchSegments,
+          allyStrikes,
           ROOM_BOUNDS,
         );
         slimeState = sStep.state;
@@ -378,14 +396,110 @@ describe("createNubby, stepNubby, resetNubby, and replayNubby", () => {
           if (ev.type === "safeHit") sawSafeHit = true;
           if (ev.type === "redHit") sawRedHit = true;
           if (ev.type === "exploded") sawExploded = true;
+          if (ev.type === "needsFriend") sawNeedsFriend = true;
         }
       }
 
-      expect(sawSafeHit).toBe(true);
-      expect(sawRedHit).toBe(false);
-      expect(sawExploded).toBe(false);
+      expect({ label, sawSafeHit }).toEqual({ label, sawSafeHit: true });
+      expect({ label, sawRedHit }).toEqual({ label, sawRedHit: false });
+      expect({ label, sawExploded }).toEqual({ label, sawExploded: false });
+      expect({ label, sawNeedsFriend }).toEqual({ label, sawNeedsFriend: false });
       expect(slimeState.exploded).toBe(false);
     }
+  });
+
+  test("blocker 2: Nubby squeezed between two heroes at (+/-0.5, -5) separates to >= 0.72 m from both", () => {
+    const minSep = nubby.bodyRadiusMetres + nubby.heroBodyRadiusMetres; // 0.72 m
+    const pinchingHeroes: readonly Player[] = [
+      { slot: 1, x: -0.5, z: -5, dodgeTicks: 0 },
+      { slot: 2, x: 0.5, z: -5, dodgeTicks: 0 },
+    ];
+    const start = { ...createNubby(), x: 0, z: -5 };
+    const step = stepNubby(start, {
+      players: pinchingHeroes,
+      bounds: ROOM_BOUNDS,
+    });
+    for (const hero of pinchingHeroes) {
+      const dist = Math.hypot(step.state.x - hero.x, step.state.z - hero.z);
+      expect(dist).toBeGreaterThanOrEqual(minSep - 1e-6);
+    }
+  });
+
+  test("blocker 3: a scare after punch hit preserves punchCooldown (cannot hit again on tick 34)", () => {
+    let state = createNubby(); // (0, -2)
+    const enemy = { id: "e1", x: 0, z: -2.9, radius: 0.4 };
+    const players: readonly Player[] = [
+      { slot: 1, x: -3.5, z: -2, dodgeTicks: 0 },
+    ];
+
+    const punchTicks: number[] = [];
+    for (let tick = 0; tick <= 45; tick++) {
+      // Trigger a brief 1-tick scare right after the punch hits on tick 16
+      const warnings =
+        tick === nubby.punchHitTick + 1
+          ? [{ id: "brief-scare", x: state.x, z: state.z, radius: 1.0 }]
+          : [];
+      const step = stepNubby(state, {
+        players,
+        enemies: [enemy],
+        warnings,
+        bounds: ROOM_BOUNDS,
+      });
+      state = step.state;
+      if (step.events.some((e) => e.type === "nubbyPunch")) {
+        punchTicks.push(tick);
+      }
+    }
+
+    // Must hit on tick 16, and NOT hit a second time on tick 34
+    expect(punchTicks).toEqual([nubby.punchHitTick]);
+    expect(state.punchCooldown).toBeGreaterThan(0);
+  });
+
+  test("blocker 4: never punches an enemy that fled out of range (6 m) or vanished mid-windup", () => {
+    const players: readonly Player[] = [
+      { slot: 1, x: -3.5, z: -2, dodgeTicks: 0 },
+    ];
+
+    // Case A: Enemy flees to 6 m away on tick 5 (before hit tick 16)
+    let fleeState = createNubby();
+    const fleeEvents: NubbyEvent[] = [];
+    for (let tick = 0; tick <= nubby.punchTotalTicks; tick++) {
+      const enemy =
+        tick < 5
+          ? { id: "runner", x: 0, z: -2.9, radius: 0.4 }
+          : { id: "runner", x: 0, z: -8.0, radius: 0.4 }; // 6 m away!
+      const step = stepNubby(fleeState, {
+        players,
+        enemies: [enemy],
+        bounds: ROOM_BOUNDS,
+      });
+      fleeState = step.state;
+      fleeEvents.push(...step.events);
+    }
+    expect(fleeEvents.filter((e) => e.type === "nubbyPunch")).toEqual([]);
+    expect(
+      fleeEvents.filter((e) => e.type === "coinDropped" && e.coin.source === "punch"),
+    ).toEqual([]);
+
+    // Case B: Enemy vanishes completely on tick 5 (before hit tick 16)
+    let vanishState = createNubby();
+    const vanishEvents: NubbyEvent[] = [];
+    for (let tick = 0; tick <= nubby.punchTotalTicks; tick++) {
+      const enemies =
+        tick < 5 ? [{ id: "ghost", x: 0, z: -2.9, radius: 0.4 }] : [];
+      const step = stepNubby(vanishState, {
+        players,
+        enemies,
+        bounds: ROOM_BOUNDS,
+      });
+      vanishState = step.state;
+      vanishEvents.push(...step.events);
+    }
+    expect(vanishEvents.filter((e) => e.type === "nubbyPunch")).toEqual([]);
+    expect(
+      vanishEvents.filter((e) => e.type === "coinDropped" && e.coin.source === "punch"),
+    ).toEqual([]);
   });
 
   test("moves out of an enemy attack warning, emits nubbyScared once per warning, and takes no damage", () => {

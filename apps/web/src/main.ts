@@ -118,6 +118,18 @@ const spellLeaves = debug && query.get("spell") === "hard" ? 0 : SPELL.leaves;
 let routeReady = false,
   roomReady = false,
   farReady = false;
+/** The far sides load on the road to the stairs, so nobody pays for them before. */
+let farAsked = false;
+async function loadFar() {
+  if (farAsked) return;
+  farAsked = true;
+  try {
+    await beyond!.load(camera);
+    farReady = true;
+  } catch (error) {
+    console.error("The far sides did not load. The portals stay asleep.", error);
+  }
+}
 async function loadRoute() {
   window.addEventListener("pagehide", (e) => {
     if (e.persisted) return;
@@ -152,13 +164,9 @@ async function loadRoute() {
     console.error("The first room did not load. The stairs end at the rail.", error);
     return;
   }
-  try {
-    await beyond!.load(camera);
-    farReady = true;
-  } catch (error) {
-    console.error("The far sides did not load. The portals stay asleep.", error);
-  }
-  if (inRoom) reset();
+  if (!inRoom) return;
+  await loadFar();
+  reset();
   inRoom = false;
 }
 const drawTrainer = trainer(scene);
@@ -368,7 +376,10 @@ function step(pads: readonly (Gamepad | null)[]) {
     beyond?.follow(state.tick, trip);
   }
   // The first step onto the road wakes the gate. It then stays open.
-  if (open && state.players.some((p) => route.progress(p) > 0.5)) gate.wake();
+  if (open && state.players.some((p) => route.progress(p) > 0.5)) {
+    gate.wake();
+    if (roomReady) void loadFar();
+  }
   gate.step(1 / TICKS_PER_SECOND, state.players);
   // Both hands hold the pickaxe, so a hero cannot throw in the middle of a swing.
   const free = inputs.map((x, i) => x.shootPressed && room.swingAge(i) < 0),
@@ -646,7 +657,7 @@ function draw(t: number) {
     /** The party is on the far side of this portal. Portals take both heroes. */
     away: Boss | null = farAt(state.players[0]);
   const { eye, target } = solveCamera({
-    players: [...positions, ...alsoSee(positions, camera.aspect, route, away)],
+    players: [...positions, ...alsoSee(positions, camera.aspect, route)],
     mode,
     aspect: camera.aspect,
     yaw: controls.yaw,

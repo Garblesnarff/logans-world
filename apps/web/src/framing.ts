@@ -1,8 +1,8 @@
 /**
  * What the shared camera must show beside the heroes. The solver frames bodies,
  * so each of these points is the foot of one more body. Pure math.
+ * The far sides need none: the locked views show the heroes and the whole portal.
  */
-import { FAR, type Boss } from "./far";
 import { layout } from "./roomFloor";
 import type { Route } from "./route";
 
@@ -11,8 +11,6 @@ const smooth = (x: number) => {
   const t = Math.max(0, Math.min(1, x));
   return t * t * (3 - 2 * t);
 };
-/** A body of 1.73 m that starts here ends at the top of the sign over the portal. */
-const SIGN = 2.45;
 
 /**
  * How much a tall window needs help to show all three portals, 0 to 1. It comes
@@ -28,17 +26,7 @@ export function alsoSee(
   heroes: readonly Vec3[],
   aspect: number,
   route: Route,
-  far: Boss | null,
 ): Vec3[] {
-  if (far) {
-    const { x, z } = FAR[far];
-    // The portal with its sign, and the first stones of the path that goes on.
-    return [
-      { x: x - 0.9, y: SIGN, z },
-      { x: x + 0.9, y: SIGN, z },
-      { x, y: -1, z: z + layout.arrival.exit.z + 0.6 },
-    ];
-  }
   const k = wideNeed(heroes, aspect, route);
   if (!k) return [];
   // From the middle of the heroes, where a point changes nothing, to its place.

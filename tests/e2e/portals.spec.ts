@@ -171,9 +171,8 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
       (f) =>
         f.route.ready &&
         f.room.ready &&
-        f.journey.ready &&
         f.clips.every(([name]) => name) &&
-        (!query.includes("start=room") || f.journey.place === "portalRoom"),
+        (!query.includes("start=room") || (f.journey.ready && f.journey.place === "portalRoom")),
     );
     await watch(page);
     return f;

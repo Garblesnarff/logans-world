@@ -5,7 +5,7 @@ import kitSounds from "../../assets/audio/first-sounds/sounds.json";
 import { createJourney, stepJourney } from "../../packages/simulation/src/journey";
 import { solveCamera } from "./src/camera";
 import { BOSSES, FAR, farAt, fromFar, toFar, walkFar, type Boss } from "./src/far";
-import { alsoSee } from "./src/framing";
+import { alsoSee, cutAway, wideNeed } from "./src/framing";
 import { hintOf, nothingLearned, type Facts } from "./src/hudState";
 import { CONFIG, PLACE_OF, journeyInput, journeyPlay, session, spotAt, type Party } from "./src/journeyPlay";
 import { layout } from "./src/roomFloor";
@@ -112,7 +112,8 @@ describe("the portals in the room", () => {
     s.stand("tree", 0, 1);
     s.run(HOLD * 3);
     expect(s.trip.portals().room.tree).toBe("asleep");
-    expect(s.trip.crossing).toBe(false);
+    expect(s.trip.state.place).toBe("portalRoom");
+    expect(s.trip.moments).toEqual([]);
   });
 });
 
@@ -385,8 +386,8 @@ describe("the camera", () => {
     return [(d.x * r.x + d.z * r.z) / depth / tan / aspect, (d.x * u.x + d.y * u.y + d.z * u.z) / depth / tan];
   }
   type Vec = { x: number; y: number; z: number };
-  const see = (heroes: Vec[], mode: "low" | "high", aspect: number, far: Boss | null, extra = true) =>
-    solveCamera({ players: [...heroes, ...(extra ? alsoSee(heroes, aspect, route, far) : [])], mode, aspect, yaw: 0, pitch: 0, distance: 0 });
+  const see = (heroes: Vec[], mode: "low" | "high", aspect: number, extra = true) =>
+    solveCamera({ players: [...heroes, ...(extra ? alsoSee(heroes, aspect, route) : [])], mode, aspect, yaw: 0, pitch: 0, distance: 0 });
   const { width, height } = layout.portals.gate;
   const inFrame = (at: number[]) => Math.max(...at.map(Math.abs)) <= 1;
 
@@ -402,20 +403,33 @@ describe("the camera", () => {
         ),
       );
       const shown = (extra: boolean) => {
-        const { eye, target } = see(heroes, mode, 390 / 844, null, extra);
+        const { eye, target } = see(heroes, mode, 390 / 844, extra);
         return corners.filter((c) => inFrame(screen(eye, target, 390 / 844, c))).length;
       };
       expect(shown(true)).toBe(corners.length);
       expect(shown(false)).toBeLessThan(corners.length);
-      expect(alsoSee(heroes, 16 / 9, route, null)).toEqual([]);
+      expect(alsoSee(heroes, 16 / 9, route)).toEqual([]);
+    });
+    test(`${mode}: from there the gate is cut away, and the room and the heroes are not`, () => {
+      const aspect = 390 / 844,
+        heroes = [-0.8, 0.8].map((x) => ({ ...route.fromRoom({ x, z: -1.5 }), y: route.height(route.fromRoom({ x, z: -1.5 })) })),
+        { eye, target } = see(heroes, mode, aspect),
+        cut = cutAway(eye, target, wideNeed(heroes, aspect, route), route),
+        long = Math.hypot(target.x - eye.x, target.y - eye.y, target.z - eye.z),
+        deep = (p: Vec) =>
+          ((p.x - eye.x) * (target.x - eye.x) + (p.y - eye.y) * (target.y - eye.y) + (p.z - eye.z) * (target.z - eye.z)) / long;
+      const { x, y, z } = route.place.position;
+      for (const h of [0, 4]) expect(deep({ x, y: y + h, z })).toBeLessThan(cut); // the threshold of the gate
+      for (const p of heroes) for (const h of [0, 1.73]) expect(deep({ ...p, y: p.y + h })).toBeGreaterThan(cut);
+      expect(cutAway(eye, target, wideNeed(heroes, 16 / 9, route), route)).toBe(0);
     });
     test(`${mode}: the pad shows the heroes and the whole portal with its sign`, () => {
       const { x, z } = layout.arrival.walk;
       for (const aspect of [390 / 844, 16 / 9])
         for (const b of BOSSES)
-          for (const [p, q] of [[{ x: x[0], z: z[1] }, { x: x[1], z: z[1] }], [{ x: x[0], z: z[0] }, { x: x[1], z: z[1] }], [layout.arrival.mat, layout.arrival.mat]]) {
+          for (const [p, q] of [[{ x: x[0], z: z[1] }, { x: x[1], z: z[1] }], [{ x: x[0], z: z[0] }, { x: x[1], z: z[1] }], [layout.arrival.mat, layout.arrival.mat], [{ x: -0.4, z: z[1] }, { x: 0.4, z: z[1] }]]) {
             const heroes = [p, q].map((l) => ({ ...fromFar(b, l), y: 0 })),
-              { eye, target } = see(heroes, mode, aspect, b);
+              { eye, target } = see(heroes, mode, aspect);
             for (const h of heroes)
               for (const y of [0, 1.73]) expect(inFrame(screen(eye, target, aspect, { ...h, y }))).toBe(true);
             for (const side of [-0.85, 0.85])
@@ -430,7 +444,7 @@ describe("the camera", () => {
           const p = route.fromRoom({ x, z });
           return { ...p, y: route.height(p) };
         });
-        const { eye } = see(heroes, mode, 390 / 844, null);
+        const { eye } = see(heroes, mode, 390 / 844);
         if (last) expect(Math.hypot(eye.x - last.x, eye.y - last.y, eye.z - last.z)).toBeLessThan(0.4);
         last = eye;
       }

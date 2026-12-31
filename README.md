@@ -42,4 +42,6 @@ See [architecture and balance settings](docs/architecture.md). Run `bun run vali
 
 **Dig for gold** · Go down the blue stairs with the golden pickaxe. E (P1) or K (P2) swings at the gold wall and at the pillars. See [the first room](docs/playtests/first-room/README.md).
 
+**Secret slime** · It hides in the bushes on the left of the meadow. One hero stands before it, the other hits its red side. It gives silver. The place is a proposal. See [the slime](docs/playtests/slime/README.md).
+
 **Blue stairs** · Walk past the tree on the right and follow the pale road. The gate opens by itself. See [route and evidence](docs/playtests/route/README.md).

@@ -49,6 +49,8 @@ export interface HeroFacts {
   rear: boolean;
   /** In the fight: a throw now hits the tree. */
   canHit: boolean;
+  /** This hero hits the secret slime alone. Its red side needs a friend. */
+  needsFriend: boolean;
 }
 export interface Facts {
   heroes: readonly [HeroFacts, HeroFacts];
@@ -56,10 +58,15 @@ export interface Facts {
   /** Null when there is no fight, or when nobody can do anything in it now. */
   fight: null | "circle" | "open" | "reward";
   gold: number;
+  /** The silver of the party, from the secret slime. */
+  silver: number;
   /** The party has the golden pickaxe, and it works here. */
   pickaxe: boolean;
   card: "reward" | "below" | null;
 }
+
+/** What the screen shows: the pictures of the kit, and the silver. */
+export type Shown = Required<HudState> & { silver: number };
 
 /** Three pips and two hearts: the last heart stays until the hero is out. */
 export function healthOf(pips: number | null): HeroHealth {
@@ -104,13 +111,15 @@ export function hintOf(facts: Facts, i: 0 | 1, learned: Learned): Hint | null {
     // To run round the tree breaks its aim, and the way ends behind it.
     return open("behind") ? "behind" : null;
   }
+  // Not a lesson: it comes each time that a hero tries it alone.
+  if (hero.needsFriend) return "friend";
   if (hero.canDig && open("swing")) return "swing";
   if ((hero.canThrow && open("throw")) || (hero.canWake && open("wake")))
     return "throw";
   return null;
 }
 
-export function hudOf(facts: Facts, learned: Learned): Required<HudState> {
+export function hudOf(facts: Facts, learned: Learned): Shown {
   const hero = (i: 0 | 1) => ({
     health: healthOf(facts.heroes[i].pips),
     // The party shares it: each hero can swing.
@@ -122,6 +131,7 @@ export function hudOf(facts: Facts, learned: Learned): Required<HudState> {
     heroes: [hero(0), hero(1)],
     tree: facts.tree,
     gold: facts.gold,
+    silver: facts.silver,
     card: facts.card,
   };
 }

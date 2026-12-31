@@ -22,6 +22,8 @@ import { createRoute } from "./route";
 import { routeView } from "./routeView";
 import { PILLARS, roomPlay } from "./roomPlay";
 import { roomView, swingTurn } from "./roomView";
+import { slimePlay } from "./slimePlay";
+import { slimeView } from "./slimeView";
 import { THROW_RANGE } from "./throws";
 import mining from "../../../packages/content/data/mining.json";
 import { Controls } from "./input";
@@ -56,6 +58,13 @@ const chamber = passage
       reducedMotion,
     })
   : null;
+/** The secret slime and its silver. It is in the meadow, but not in the drills. */
+const secret = slimePlay(route.height);
+const hideout = slimeView(scene, secret, route.height, {
+  reducedMotion,
+  meadow: (env?.root as T.Group | undefined) ?? null,
+});
+let secretBefore = secret.state;
 const query = new URLSearchParams(location.search);
 const debug = query.has("debug");
 /** ?debug shows words for a developer. ?debug=frame gives the record alone. */
@@ -75,6 +84,9 @@ async function loadRoute() {
     chamber?.dispose();
   });
   if (!passage || !chamber) return;
+  void hideout
+    .load()
+    .catch((error) => console.error("The secret slime did not load. It stays away.", error));
   try {
     await passage.load();
     routeReady = true;
@@ -143,6 +155,9 @@ function reset() {
   gate.reset();
   room.reset();
   chamber?.reset();
+  secret.reset();
+  secretBefore = secret.state;
+  hideout.reset();
   looks.fill(0);
   route.setTree(true);
   hud.reset();
@@ -236,12 +251,18 @@ function step(pads: readonly (Gamepad | null)[]) {
   if (round?.finished) return;
   prev = state;
   state = stepMovement(state, inputs);
-  const open = routeReady && !drill && !round;
+  const open = routeReady && !drill && !round,
+    wild = open && hideout.ready;
   state.players.forEach((p, i) => {
     const old = prev.players[i];
     Object.assign(p, route.constrain(old, p, open, gate.passable));
     scenery.constrainBase(p);
     if (route.zone(p) === "room") Object.assign(p, room.keepOut(old, p));
+    else if (wild) {
+      const pushed = secret.keepOut(old, p);
+      if (pushed.x !== p.x || pushed.z !== p.z)
+        Object.assign(p, route.constrain(old, pushed, open, gate.passable));
+    }
     if (inputs[i].x || inputs[i].z)
       looks[i] = Math.atan2(inputs[i].x, inputs[i].z);
     if (round) {
@@ -259,12 +280,18 @@ function step(pads: readonly (Gamepad | null)[]) {
   if (open && state.players.some((p) => route.progress(p) > 0.5)) gate.wake();
   gate.step(1 / TICKS_PER_SECOND, state.players);
   // Both hands hold the pickaxe, so a hero cannot throw in the middle of a swing.
-  const pressed = inputs.map((x, i) => x.shootPressed && room.swingAge(i) < 0),
+  const free = inputs.map((x, i) => x.shootPressed && room.swingAge(i) < 0),
+    // During the fight every throw is for the tree.
+    fighting = !!game && !game.duel.over,
+    // A throw goes to the nearer one: a stone or the slime.
+    atSlime = free.map((down, i) => {
+      const p = state.players[i];
+      return down && wild && !fighting && secret.inReach(p, scenery.nearest(p));
+    }),
+    pressed = free.map((down, i) => down && !atSlime[i] && !secret.shots[i].age),
     dodging = state.players.map(
       (p, i) => !!(p.dodgeTicks || prev.players[i].dodgeTicks),
     );
-  // During the fight every throw is for the tree.
-  const fighting = !!game && !game.duel.over;
   scenery.step(state, fighting ? [false, false] : pressed, dodging);
   // In free play, a throw near the tree wakes it when no stone is in reach.
   const wakes = (p: (typeof state.players)[number], i: number) =>
@@ -290,6 +317,8 @@ function step(pads: readonly (Gamepad | null)[]) {
         swing:
           input.swingPressed &&
           !scenery.shots[i].age &&
+          !atSlime[i] &&
+          !secret.shots[i].age &&
           !game?.frame.counter?.age[i],
         shoot: pressed[i],
         dodging: dodging[i],
@@ -300,20 +329,43 @@ function step(pads: readonly (Gamepad | null)[]) {
       audio.load();
   }
   chamber?.step(state.tick, changes);
-  audio.step(state.tick, ...(game ? [game.duel.moments] : []), room.moments);
+  secretBefore = secret.state;
+  if (wild) {
+    secret.step(
+      state.tick,
+      state.players,
+      state.players.map((_, i) => ({
+        shoot: atSlime[i] && !scenery.shots[i].age,
+        dodging: dodging[i],
+      })),
+      room.events,
+    );
+    hideout.step(state.tick);
+    // Its sounds load before it can wake.
+    if (state.players.some((_, i) => secret.near(i))) audio.load();
+  }
+  audio.step(
+    state.tick,
+    ...(game ? [game.duel.moments] : []),
+    room.moments,
+    secret.moments,
+  );
   state.players.forEach((p, i) => {
     const old = prev.players[i],
       thrower = scenery.shots[i],
       atTree = game?.frame.counter?.age[i] ?? 0,
       below = room.shots[i],
-      age = atTree || thrower.age || below.age,
+      wild = secret.shots[i],
+      age = atTree || thrower.age || below.age || wild.age,
       swing = room.swingAge(i);
     if (age) {
       const target = atTree
         ? tree
         : thrower.age
           ? scenery.targets[thrower.target]
-          : room.centres[below.target];
+          : below.age
+            ? room.centres[below.target]
+            : secret.middle;
       looks[i] = Math.atan2(target.x - p.x, target.z - p.z);
     }
     actors[i].body.rotation.y = looks[i] + swingTurn(i, swing);
@@ -344,7 +396,8 @@ function learn(
     const did: Record<Exclude<Lesson, "join">, boolean> = {
       move: moved,
       dodge: p.dodgeTicks > 0,
-      throw: scenery.shots[i].age === 1 || room.shots[i].age === 1,
+      throw:
+        scenery.shots[i].age === 1 || room.shots[i].age === 1 || secret.shots[i].age === 1,
       wake: !!game, // one hero wakes it for both
       shoot: !!shot?.events.some(
         (e) => e.type === "counterSuccess" && e.shooter === p.slot,
@@ -378,6 +431,9 @@ function noticeBeats() {
   if (canMine() && taken?.tick === tick)
     hud.beat({ kind: taken.slot === 2 ? "pickaxe-2" : "pickaxe-1", tick });
   for (const { amount, at } of room.gains) hud.beat({ kind: "gold", tick, amount, at });
+  for (const e of isOpen() ? secret.events : [])
+    if (e.type === "silverGained")
+      hud.beat({ kind: "silver", tick, amount: e.amount, at: secret.middle });
 }
 /** The road and the room are there. The drills have neither. */
 const isOpen = () => routeReady && !drill && !round;
@@ -410,11 +466,13 @@ function facts(): Facts {
         : !!bolt && !!caster && within(p, caster.aim.point, projectileConfig.impactRadiusMetres),
       canThrow:
         stones.some((s, j) => s.hp > 0 && within(p, scenery.targets[j], THROW_RANGE)) ||
-        cube(THROW_RANGE, false),
+        cube(THROW_RANGE, false) ||
+        (isOpen() && !game && secret.inReach(p)),
       canWake: !game && !round && wakesTree(p),
       canDig: canMine() && cube(mining.reachMetres + 0.5, true),
       rear: !!shot?.rear[i],
       canHit: !!shot?.eligible[i],
+      needsFriend: isOpen() && secret.needsFriend(i),
     };
   };
   const phase = duel?.fight.phase;
@@ -430,6 +488,7 @@ function facts(): Facts {
             ? "open"
             : "circle",
     gold: room.state.partyGold,
+    silver: secret.state.partySilver,
     pickaxe: canMine(),
     card:
       duel?.story.taken && duel.story.now < duel.story.leaveTick!
@@ -551,6 +610,14 @@ function draw(t: number) {
     state.tick / TICKS_PER_SECOND,
     { near, all: roomReady && zones.every((z) => z === "room") },
   );
+  hideout.draw(
+    camera,
+    active && (under?.meadow ?? true),
+    state.tick,
+    secretBefore,
+    t,
+    debug && inspect,
+  );
   if (under?.started) {
     renderer.autoClear = false;
     scene.background = null;
@@ -566,11 +633,16 @@ function draw(t: number) {
       showRoom && zones.includes("room")
         ? room.centres.slice(PILLARS).map((c) => screenBox({ ...c, y: c.y - 0.26 }, 0.26, 0.52))
         : [],
+    slime:
+      active && hideout.ready && !["hidden", "exploded"].includes(secret.state.phase)
+        ? screenBox({ ...secret.middle, y: route.height(secret.state) }, 0.6, 1.03)
+        : null,
   };
   hud.draw(hudOf(facts(), learned), camera, [
     ...screen.heroes,
     ...(screen.tree ? [screen.tree] : []),
     ...screen.ore,
+    ...(screen.slime ? [screen.slime] : []),
   ]);
   if (showRoom)
     chamber!.draw(passage!.lens, positions.map(passage!.local), state.tick, near);
@@ -630,6 +702,28 @@ function draw(t: number) {
         look: chamber?.read() ?? null,
         held: chamber?.held() ?? [],
         chips: chamber?.activeChips ?? 0,
+      },
+      slime: {
+        ready: hideout.ready,
+        active: active && hideout.ready,
+        phase: secret.state.phase,
+        phaseAge: secret.state.phaseAge,
+        x: secret.state.x,
+        y: secret.state.y,
+        z: secret.state.z,
+        yaw: secret.state.yaw,
+        facing: secret.state.facing,
+        targetSlot: secret.state.targetSlot,
+        bodyRadius: secret.state.bodyRadius,
+        silver: secret.state.partySilver,
+        redHitBy: secret.state.redHitBy,
+        lastHit: secret.lastHit,
+        hits: secret.state.seenHitIds.length,
+        near: state.players.map((_, i) => secret.near(i)),
+        needsFriend: state.players.map((_, i) => secret.needsFriend(i)),
+        flights: secret.shots.map((s) => !!s.flight),
+        place: secret.place,
+        look: hideout.read(),
       },
       sound: audio.debug(),
       treeLook: look(),

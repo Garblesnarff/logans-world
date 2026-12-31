@@ -23,6 +23,7 @@ interface Hud {
   hearts: number[];
   tree: { health: number; maxHealth: number; phase: "fight" | "stagger" | "beaten" } | null;
   gold: number;
+  silver: number;
   holders: number[];
   inputs: ("keys" | "pad")[];
   prompts: (string | null)[];
@@ -565,6 +566,7 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
       hearts: [2, 2],
       tree: null,
       gold: 0,
+      silver: 0,
       holders: [],
       inputs: ["keys", "keys"],
       prompts: ["move", "move"],

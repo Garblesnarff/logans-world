@@ -25,6 +25,7 @@ const hero = (change: Partial<HeroFacts> = {}): HeroFacts => ({
   canDig: false,
   rear: false,
   canHit: false,
+  needsFriend: false,
   ...change,
 });
 const facts = (
@@ -36,6 +37,7 @@ const facts = (
   tree: null,
   fight: null,
   gold: 0,
+  silver: 0,
   pickaxe: false,
   card: null,
   ...change,
@@ -155,9 +157,9 @@ describe("prompts", () => {
   });
 });
 
-test("gold, card, pickaxe and the device of each player pass through", () => {
+test("gold, silver, card, pickaxe and the device of each player pass through", () => {
   const hud = hudOf(
-    facts({}, { gold: 45, pickaxe: true, card: "below" }, { pad: true }),
+    facts({}, { gold: 45, silver: 50, pickaxe: true, card: "below" }, { pad: true }),
     knows("move"),
   );
   expect(hud).toEqual({
@@ -167,6 +169,7 @@ test("gold, card, pickaxe and the device of each player pass through", () => {
     ],
     tree: null,
     gold: 45,
+    silver: 50,
     card: "below",
   });
 });
@@ -191,4 +194,19 @@ test("the part of a thing that a picture hides", () => {
   expect(hidden(thing, [0, 0, 10, 40])).toBe(0);
   expect(hidden(thing, [0, 0, 15, 40])).toBe(0.5);
   expect(hidden(thing, [0, 0, 99, 99])).toBe(1);
+});
+
+describe("the secret slime", () => {
+  test("silver has its own count beside the gold", () => {
+    expect(hudOf(facts({}, { gold: 10, silver: 50 }), nothingLearned())).toMatchObject({
+      gold: 10,
+      silver: 50,
+    });
+  });
+  test("a hero alone at the slime sees the friend picture on their own side, each time", () => {
+    const all = knows("move", "dodge", "throw", "wake", "friend", "swing");
+    expect(hintOf(facts({ needsFriend: true, canThrow: true }), 0, all)).toBe("friend");
+    expect(hintOf(facts({ needsFriend: true }), 1, all)).toBeNull();
+    expect(hintOf(facts({ needsFriend: true, danger: true }), 0, knows("move"))).toBe("dodge");
+  });
 });

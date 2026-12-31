@@ -229,40 +229,35 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     z: number,
     tolerance = 0.3,
   ): Promise<DebugFrame> {
-    const keys = SLOT_KEYS[slot];
-    for (let i = 0; i < 60; i++) {
-      const f = await frame(page);
-      const p = f.players[slot];
-      const dx = x - p.x;
-      const dz = z - p.z;
-      if (Math.abs(dx) <= tolerance && Math.abs(dz) <= tolerance) return f;
-      const held: string[] = [];
-      if (dx > 0.15) held.push(keys.right);
-      if (dx < -0.15) held.push(keys.left);
-      if (dz > 0.15) held.push(keys.down);
-      if (dz < -0.15) held.push(keys.up);
-      // Hold in chunks sized to the remaining distance (walk speed
-      // 4 m/s at 60 ticks/s; diagonals are normalised), then
-      // re-evaluate. Aim at 70% of the remaining distance: key-up
-      // latency at low frame rates adds extra ticks, and undershoot
-      // converges where exact chunks oscillate around the target.
-      const diagonal = held.length > 1 ? Math.SQRT2 : 1;
-      const remaining = Math.max(Math.abs(dx), Math.abs(dz));
-      const ticks = Math.max(
-        2,
-        Math.min(
-          30,
-          Math.round(
-            ((remaining * diagonal) / (4 / 60)) *
-              (remaining > 1.5 ? 0.7 : 0.45),
-          ),
-        ),
-      );
-      await holdTicks(page, held, ticks);
-    }
-    throw new Error(
-      `driveTo slot ${slot} -> (${x}, ${z}) did not converge; last frame ${JSON.stringify(await frame(page))}`,
-    );
+    // Decide on every rendered frame. A driver round trip can keep a key
+    // pressed for several extra frames, particularly on software WebGL.
+    return page.evaluate(({ slot, x, z, tolerance, keys }) => new Promise<DebugFrame>((resolve, reject) => {
+      const canvas = document.querySelector("canvas")!;
+      let held = new Set<string>();
+      let frames = 0;
+      const send = (type: string, code: string) =>
+        window.dispatchEvent(new KeyboardEvent(type, { code, bubbles: true }));
+      const observer = new MutationObserver(() => {
+        const frame = JSON.parse(canvas.dataset.frame!) as DebugFrame;
+        const p = frame.players[slot];
+        const dx = x - p.x, dz = z - p.z;
+        const arrived = Math.abs(dx) <= tolerance && Math.abs(dz) <= tolerance;
+        if (arrived || ++frames >= 600) {
+          observer.disconnect();
+          for (const key of held) send("keyup", key);
+          if (arrived) resolve(frame);
+          else reject(new Error(`driveTo slot ${slot} -> (${x}, ${z}) stalled at ${JSON.stringify(p)}`));
+          return;
+        }
+        const want = new Set<string>();
+        if (Math.abs(dx) > tolerance) want.add(dx > 0 ? keys.right : keys.left);
+        if (Math.abs(dz) > tolerance) want.add(dz > 0 ? keys.down : keys.up);
+        for (const key of held) if (!want.has(key)) send("keyup", key);
+        for (const key of want) if (!held.has(key)) send("keydown", key);
+        held = want;
+      });
+      observer.observe(canvas, { attributes: true, attributeFilter: ["data-frame"] });
+    }), { slot, x, z, tolerance, keys: SLOT_KEYS[slot] });
   }
 
   async function pressCycleView(page: Page): Promise<DebugFrame> {
@@ -841,7 +836,9 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     await gotoArena(page);
     // Route P2 north of the pillar, then east behind it (pillar at
     // x 3.4, z 0). Direct east at z 0 is blocked by pillar collision.
-    await driveTo(page, 1, 1, -1.4, 0.45);
+    // Cross north of the waystone at (2.25, -1.32), beside the bridge rail.
+    await driveTo(page, 1, 1.5, -2, 0.2);
+    await driveTo(page, 1, 3.4, -2, 0.2);
     let f = await driveTo(page, 1, 3.4, -1.4, 0.45);
     // Same tolerance as the drive above: 3.4 - 0.45.
     expect(f.players[1].x).toBeGreaterThanOrEqual(2.95);

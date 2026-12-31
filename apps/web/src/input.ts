@@ -58,6 +58,14 @@ export class Controls {
       if (this.pads[this.owner] === null) this.orbit(0, 0, e.deltaY * 0.01);
     };
   }
+  /** The players that the connected gamepads outside the game would become. */
+  waiting(gamepads: readonly (Gamepad | null)[]) {
+    const free = [1, 0].filter((slot) => this.pads[slot] === null),
+      pads = gamepads.filter(
+        (p) => p?.connected && p.mapping === "standard" && !this.pads.includes(p.index),
+      );
+    return [0, 1].map((slot) => free.slice(0, pads.length).includes(slot));
+  }
   sample(gamepads: readonly (Gamepad | null)[]) {
     const joined = new Set<number>();
     for (const p of gamepads) {

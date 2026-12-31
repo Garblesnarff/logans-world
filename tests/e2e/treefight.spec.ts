@@ -410,15 +410,18 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     });
     return f;
   }
+  /** The drawn leaves of the tree, one for each heart that it has. */
   const hearts = (page: Page) =>
     page.evaluate(() => {
-      const el = document.querySelector<HTMLElement>("#hearts")!;
+      const el = document.querySelector<HTMLElement>("#hud .lw-tree")!;
       const r = el.getBoundingClientRect();
+      const leaves = (name: string) =>
+        el.querySelectorAll(`.lw-twig span > :nth-child(2)[data-sprite="${name}"]`).length;
       return el.hidden
         ? null
         : {
-            full: el.querySelectorAll(".full").length,
-            lost: el.querySelectorAll(".lost").length,
+            full: leaves("leaf-full"),
+            lost: leaves("leaf-gone"),
             text: el.textContent,
             inside:
               r.left >= 0 &&
@@ -736,10 +739,10 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     await page.keyboard.press("KeyV");
     await until(page, "the sound engine", (f) => f.sound.state === "running");
     expect(await contexts(page)).toBe(1);
-    await expect(page.locator("#sound")).toHaveText("Sound · M");
+    await expect(page.locator("#sound")).toHaveText("Sound is on · M");
     await page.keyboard.press("KeyM");
     await until(page, "mute", (f) => f.sound.muted);
-    await expect(page.locator("#sound")).toHaveText("Muted · M");
+    await expect(page.locator("#sound")).toHaveText("Sound is off · M");
 
     await page.reload();
     const back = await until(page, "the game again", (f) => f.tick > 5);

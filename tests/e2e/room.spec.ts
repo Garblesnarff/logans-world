@@ -340,8 +340,9 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
   const sum = (list: Cube[], key: "hp" | "removed") => list.reduce((n, c) => n + c[key], 0);
   const goldShown = (page: Page) =>
     page.evaluate(() => {
-      const el = document.querySelector<HTMLElement>("#gold")!;
-      return el.hidden ? null : el.innerText.trim();
+      const el = document.querySelector<HTMLElement>("#hud .lw-gold")!;
+      const digits = [...el.querySelectorAll<HTMLElement>(".lw-digits i")];
+      return el.hidden ? null : digits.map((n) => n.dataset.sprite!.slice(-1)).join("");
     });
   function expectFramed(f: DebugFrame) {
     for (const [x, y, z] of f.heads) {
@@ -387,9 +388,9 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     const start = await open(page, { size: { width: 390, height: 844 } });
     await view(page, "low");
     await arrive(page, info, "portrait", start);
-    await expect(page.locator("header h1")).toHaveText("First Room");
+    await expect(page).toHaveTitle(/ · First Room$/);
     await page.keyboard.press("Enter");
-    await expect(page.locator("header h1")).toHaveText("Windfall Meadow");
+    await expect(page).toHaveTitle(/ · Windfall Meadow$/);
     expect(errors.get(page)).toEqual([]);
   });
 

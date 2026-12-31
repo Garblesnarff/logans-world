@@ -41,6 +41,8 @@ interface DebugFrame {
   clips: [string | undefined, number | undefined][];
   players: { slot: number; x: number; z: number; dodgeTicks: number }[];
   mode: "free" | "low" | "high";
+  controls: { owner: number; pads: (number | null)[] };
+  hud: { inputs: ("keys" | "pad")[] };
   eye: [number, number, number];
   /** True when the pillar does NOT block either player. */
   pillar: boolean;
@@ -378,10 +380,16 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     return frame(page);
   }
 
-  const cameraLabel = (page: Page) =>
-    page.evaluate(() => document.querySelector("#camera")!.textContent);
-  const playersLabel = (page: Page) =>
-    page.evaluate(() => document.querySelector("#players")!.textContent);
+  /** Whose camera it is and which view, for example "P1 · free". */
+  const cameraLabel = async (page: Page) => {
+    const { controls, mode } = await frame(page);
+    return `P${controls.owner + 1} · ${mode}`;
+  };
+  /** What each player uses, and which pictures the HUD shows for it. */
+  const devices = async (page: Page) => {
+    const { controls, hud } = await frame(page);
+    return controls.pads.map((id, i) => `${id === null ? "keys" : "pad " + (id + 1)}/${hud.inputs[i]}`);
+  };
   const dialogOpen = (page: Page) =>
     page.evaluate(() => document.querySelector("dialog")!.open);
 
@@ -554,7 +562,7 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     });
     expect(initial.training).toBeNull();
     expect(initial.clips.map((c) => c[0])).toEqual(["Idle", "Idle"]);
-    expect(await cameraLabel(page)).toContain("FREE VIEW");
+    expect(await cameraLabel(page)).toBe("P1 · free");
 
     // Walk clip while moving, idle again after stopping.
     await page.keyboard.down("KeyW");
@@ -865,8 +873,8 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     await gotoArena(page);
     await joinPad(page, 0); // first pad -> P2
     await expect
-      .poll(() => playersLabel(page), { timeout: 10_000 })
-      .toContain("Pad 1");
+      .poll(() => devices(page), { timeout: 10_000 })
+      .toEqual(["keys/keys", "pad 1/pad"]);
     await startDrill(page);
     // Pad stick moves P2 in the drill.
     const zBefore = (await frame(page)).players[1].z;

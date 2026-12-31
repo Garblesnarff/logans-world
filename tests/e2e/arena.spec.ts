@@ -33,6 +33,8 @@ interface DebugFrame {
   tick: number;
   players: { slot: number; x: number; z: number; dodgeTicks: number }[];
   mode: "free" | "low" | "high";
+  controls: { owner: number; pads: (number | null)[] };
+  hud: { inputs: ("keys" | "pad")[] };
   eye: [number, number, number];
   /** True when the pillar does NOT block either player. */
   pillar: boolean;
@@ -364,10 +366,16 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     return frame(page);
   }
 
-  const cameraLabel = (page: Page) =>
-    page.evaluate(() => document.querySelector("#camera")!.textContent);
-  const playersLabel = (page: Page) =>
-    page.evaluate(() => document.querySelector("#players")!.textContent);
+  /** Whose camera it is and which view, for example "P1 · free". */
+  const cameraLabel = async (page: Page) => {
+    const { controls, mode } = await frame(page);
+    return `P${controls.owner + 1} · ${mode}`;
+  };
+  /** What each player uses, and which pictures the HUD shows for it. */
+  const devices = async (page: Page) => {
+    const { controls, hud } = await frame(page);
+    return controls.pads.map((id, i) => `${id === null ? "keys" : "pad " + (id + 1)}/${hud.inputs[i]}`);
+  };
   const dialogOpen = (page: Page) =>
     page.evaluate(() => document.querySelector("dialog")!.open);
 
@@ -381,9 +389,8 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
       [1, 0],
     ]);
     expectHeadsFramed(f);
-    expect(await cameraLabel(page)).toBe("P1 · FREE VIEW");
-    expect(await playersLabel(page)).toContain("WASD + Space");
-    expect(await playersLabel(page)).toContain("Arrows + R Shift");
+    expect(await cameraLabel(page)).toBe("P1 · free");
+    expect(await devices(page)).toEqual(["keys/keys", "keys/keys"]);
     const buffer = await page.evaluate(() => {
       const c = document.querySelector("canvas")!;
       return { width: c.width, height: c.height, ua: navigator.userAgent };
@@ -433,7 +440,7 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     page,
   }) => {
     await gotoArena(page);
-    await page.click("#help");
+    await page.keyboard.press("KeyH");
     await expect.poll(() => dialogOpen(page)).toBe(true);
     await page.click("#resume");
     await expect.poll(() => dialogOpen(page)).toBe(false);
@@ -464,9 +471,9 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
   }) => {
     await gotoArena(page);
     await page.keyboard.press("KeyV");
-    await expect.poll(() => cameraLabel(page)).toBe("P2 · FREE VIEW");
+    await expect.poll(() => cameraLabel(page)).toBe("P2 · free");
     await page.keyboard.press("KeyV");
-    await expect.poll(() => cameraLabel(page)).toBe("P1 · FREE VIEW");
+    await expect.poll(() => cameraLabel(page)).toBe("P1 · free");
 
     const sequence: DebugFrame["mode"][] = [
       "low", "high", "free", "low", "high",
@@ -478,9 +485,7 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
       expect(f.mode).toBe(expectedMode);
       expectHeadsFramed(f);
       eyes[f.mode] = f.eye;
-      expect(await cameraLabel(page)).toContain(
-        `${expectedMode.toUpperCase()} VIEW`,
-      );
+      expect(await cameraLabel(page)).toBe(`P1 · ${expectedMode}`);
     }
     // Locked presets really are different angles: low eye below high.
     expect(eyes.low[1]).toBeLessThan(eyes.high[1]);
@@ -564,7 +569,7 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
   }) => {
     await gotoArena(page);
     await joinPad(page, 0);
-    await expect.poll(() => playersLabel(page)).toContain("Pad 1");
+    await expect.poll(() => devices(page)).toEqual(["keys/keys", "pad 1/pad"]);
 
     // Pad stick moves P2 only.
     let f = await padStickTicks(page, 0, [0, -1, 0, 0], 20);
@@ -593,7 +598,7 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     f = await pressCycleView(page);
     expect(f.mode).toBe("low");
     await page.keyboard.press("KeyV");
-    await expect.poll(() => cameraLabel(page)).toBe("P2 · LOW VIEW");
+    await expect.poll(() => cameraLabel(page)).toBe("P2 · low");
     await page.keyboard.press("KeyC");
     await page.waitForTimeout(600);
     expect((await frame(page)).mode).toBe("low");
@@ -623,11 +628,8 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     await joinPad(page, 1); // second pad -> P1
     // Labels refresh on the animation frame; poll for them.
     await expect
-      .poll(() => playersLabel(page), { timeout: 10_000 })
-      .toContain("Pad 2"); // P1
-    await expect
-      .poll(() => playersLabel(page), { timeout: 10_000 })
-      .toContain("Pad 1"); // P2
+      .poll(() => devices(page), { timeout: 10_000 })
+      .toEqual(["pad 2/pad", "pad 1/pad"]);
 
     // Each stick moves only its player.
     let f = await padStickTicks(page, 1, [0, -1, 0, 0], 20);
@@ -637,13 +639,13 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     expect(f.players[1].x).toBeGreaterThan(1.5);
 
     // Owner is P1 (pad index 1). Non-owner LB must not cycle.
-    expect(await cameraLabel(page)).toBe("P1 · FREE VIEW");
+    expect(await cameraLabel(page)).toBe("P1 · free");
     await pressPadButton(page, 0, 4);
     await page.waitForTimeout(600);
     expect((await frame(page)).mode).toBe("free");
     // RB claims the camera for P2; then its LB cycles.
     await pressPadButton(page, 0, 5);
-    await expect.poll(() => cameraLabel(page)).toBe("P2 · FREE VIEW");
+    await expect.poll(() => cameraLabel(page)).toBe("P2 · free");
     await pressPadButton(page, 0, 4);
     f = await waitForFrame(page, (fr) => fr.mode === "low", "owner LB cycle");
     expectHeadsFramed(f);
@@ -702,8 +704,8 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     // immediately (Codex review on PR #25: dialog closed but the
     // label still showed the pad on a faster machine).
     await expect
-      .poll(() => playersLabel(page), { timeout: 10_000 })
-      .toContain("Arrows + R Shift");
+      .poll(() => devices(page), { timeout: 10_000 })
+      .toEqual(["keys/keys", "keys/keys"]);
     const z2 = (await frame(page)).players[1].z;
     const f2 = await holdTicks(page, ["ArrowUp"], 15);
     expect(f2.players[1].z).toBeLessThan(z2 - 0.3);

@@ -323,9 +323,9 @@ function findAimHelpTarget(
     if (bestPropId === null || isCloser || isTieWithLowerId) {
       bestPropId = prop.propId;
       bestDist = dist;
-      // Nudge 1 mm inside the box face/corner so integer mm rounding always enters the prop cleanly.
-      const insetX = Math.min(0.001, (maxX - minX) * 0.25);
-      const insetZ = Math.min(0.001, (maxZ - minZ) * 0.25);
+      // Aim 60 mm inside the box face/corner so oblique hits carve through solid stone on all 4 hits.
+      const insetX = Math.min(0.06, (maxX - minX) * 0.25);
+      const insetZ = Math.min(0.06, (maxZ - minZ) * 0.25);
       const aimX = clamp(px, minX + insetX, maxX - insetX);
       const aimZ = clamp(pz, minZ + insetZ, maxZ - insetZ);
       const adx = aimX - px;
@@ -640,8 +640,12 @@ export function stepMining(
     );
     const blockedAttackIds = new Set<string>();
 
+    const thrownMaterialById = new Map<string, string>();
     for (const contact of thrownPreview.contacts) {
       const spec = propSpecById.get(contact.propId);
+      if (spec) {
+        thrownMaterialById.set(contact.attackId, spec.material);
+      }
       if (spec?.material === "ore") {
         blockedAttackIds.add(contact.attackId);
         events.push({
@@ -656,7 +660,16 @@ export function stepMining(
     }
 
     for (const shot of thrownShots) {
-      if (!blockedAttackIds.has(shot.attackId)) allowedThrownShots.push(shot);
+      if (blockedAttackIds.has(shot.attackId)) continue;
+      const material = thrownMaterialById.get(shot.attackId);
+      const matCap = material ? bConfig.materials[material]?.cutRadiusMm : undefined;
+      const baseThrown = Math.min(
+        shot.cutRadiusMm ?? config.thrownCutRadiusMm,
+        config.thrownCutRadiusMm,
+      );
+      const cutRadiusMm =
+        matCap !== undefined ? Math.min(baseThrown, matCap) : baseThrown;
+      allowedThrownShots.push({ ...shot, cutRadiusMm });
     }
   }
 

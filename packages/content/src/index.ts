@@ -23,7 +23,8 @@ function readNumbers<K extends string>(
 
 // One minute at 60 Hz is the authoring ceiling for these short actions.
 const MAX_ACTION_TICKS = 3600;
-const MAX_MINING_CUT_RADIUS_MM = 96;
+const MAX_MINING_CUT_RADIUS_MM = 80;
+const MAX_THROWN_CUT_RADIUS_MM = 48;
 const MAX_PROP_EXTENT_MM = 4096;
 
 function integer(value: number, field: string, minimum = 1) {
@@ -71,6 +72,7 @@ export function readMining(input: unknown) {
     "reachMetres",
     "strikeHeightMetres",
     "pickaxeCutRadiusMm",
+    "thrownCutRadiusMm",
     "aimHelpReachMetres",
     "aimHelpArcDegrees",
     "rootTicksAfterPress",
@@ -92,6 +94,7 @@ export function readMining(input: unknown) {
     "strikeTicks",
     "recoverTicks",
     "pickaxeCutRadiusMm",
+    "thrownCutRadiusMm",
     "oreSizeMm",
     "oreCutRadiusMm",
     "oreMaxIntegrity",
@@ -124,6 +127,9 @@ export function readMining(input: unknown) {
   }
   if (g.aimHelpArcDegrees < 0 || g.aimHelpArcDegrees > 360) {
     throw new Error("aimHelpArcDegrees must be in [0, 360]");
+  }
+  if (g.thrownCutRadiusMm > MAX_THROWN_CUT_RADIUS_MM) {
+    throw new Error(`thrownCutRadiusMm cannot exceed ${MAX_THROWN_CUT_RADIUS_MM} mm`);
   }
   if (
     g.pickaxeCutRadiusMm > MAX_MINING_CUT_RADIUS_MM ||

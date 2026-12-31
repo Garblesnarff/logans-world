@@ -6,6 +6,7 @@
   "reachMetres": 1.45,
   "strikeHeightMetres": 0.75,
   "pickaxeCutRadiusMm": 75,
+  "thrownCutRadiusMm": 28,
   "aimHelpReachMetres": 1.45,
   "aimHelpArcDegrees": 54,
   "rootTicksAfterPress": 19,

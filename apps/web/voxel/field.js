@@ -25,9 +25,9 @@ export class Stone {
       ![x, y, z].every((n) => Number.isInteger(n) && n >= 0 && n < 512) ||
       !Number.isInteger(r) ||
       r < 0 ||
-      r > 96
+      r > 80
     )
-      throw new RangeError("Expected local millimetres and a 0–96 mm radius");
+      throw new RangeError("Expected local millimetres and a 0–80 mm radius");
     const dirty = new Set();
     // Check capacity first so an exhausted atlas never leaves a partial cut.
     let missing = 0;

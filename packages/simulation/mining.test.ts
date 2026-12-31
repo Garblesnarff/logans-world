@@ -105,9 +105,12 @@ describe("mining.json content validation", () => {
       { ...mining, reachMetres: 21 },
       { ...mining, strikeHeightMetres: -0.1 },
       { ...mining, pickaxeCutRadiusMm: 0 },
-      { ...mining, pickaxeCutRadiusMm: 97 },
-      { ...mining, oreCutRadiusMm: 97 },
-      { ...mining, pillarCutRadiusMm: 97 },
+      { ...mining, pickaxeCutRadiusMm: 81 },
+      { ...mining, pickaxeCutRadiusMm: 96 },
+      { ...mining, oreCutRadiusMm: 81 },
+      { ...mining, pillarCutRadiusMm: 81 },
+      { ...mining, thrownCutRadiusMm: 0 },
+      { ...mining, thrownCutRadiusMm: 49 },
       { ...mining, aimHelpReachMetres: -0.1 },
       { ...mining, aimHelpReachMetres: 21 },
       { ...mining, aimHelpArcDegrees: -1 },
@@ -571,6 +574,7 @@ describe("createMining, stepMining, resetMining, and replayMining", () => {
       reachMetres: 2.0,
       strikeHeightMetres: 0.75,
       pickaxeCutRadiusMm: 20,
+      thrownCutRadiusMm: 20,
       aimHelpReachMetres: 2.0,
       aimHelpArcDegrees: 54,
       rootTicksAfterPress: 7,
@@ -876,6 +880,141 @@ describe("createMining, stepMining, resetMining, and replayMining", () => {
       }),
     );
     expect(run.strikeTickEvents.filter((e) => e.type === "carve")).toEqual([]);
+  });
+
+  test("thrown shots use their own small thrownCutRadiusMm (28 mm), not pickaxeCutRadiusMm (75 mm)", () => {
+    const pillarOnly: readonly MiningPropSpec[] = [
+      { propId: "pillar-1", material: "pillar", minMm: { x: -256, y: 550, z: -1456 } },
+    ];
+    const shot: PropStrikeSegment = {
+      attackId: "ball-1",
+      slot: 1,
+      startMm: { x: 0, y: 750, z: 0 },
+      endMm: { x: 0, y: 750, z: -1500 },
+    };
+    const res = stepMining(createMining(pillarOnly), pillarOnly, [], [shot]);
+    const carve = res.events.find((e) => e.type === "carve");
+    expect(carve).toEqual(
+      expect.objectContaining({
+        type: "carve",
+        propId: "pillar-1",
+        hitId: "ball-1",
+        cutRadiusMm: mining.thrownCutRadiusMm,
+      }),
+    );
+    expect(mining.thrownCutRadiusMm).toBeLessThan(mining.pickaxeCutRadiusMm);
+    expect(carve && carve.type === "carve" ? carve.cutRadiusMm : 999).toBe(28);
+  });
+
+  test("validator rejects 96 mm page-budget overflow, and the review example (0.483, 0.550) facing 3.928 rad succeeds across 4 hits at max valid radius (80 mm) and default (75 mm)", () => {
+    expect(() =>
+      readMining({
+        ...mining,
+        pickaxeCutRadiusMm: 96,
+        oreCutRadiusMm: 96,
+        pillarCutRadiusMm: 96,
+      }),
+    ).toThrow();
+
+    const originPillar: readonly MiningPropSpec[] = [
+      { propId: "p0", material: "pillar", minMm: { x: -256, y: 550, z: -256 } },
+    ];
+    const sizeMm = { x: 512, y: 512, z: 512 };
+
+    for (const radius of [mining.pickaxeCutRadiusMm, 80]) {
+      const cfg = readMining({
+        ...mining,
+        pickaxeCutRadiusMm: radius,
+        oreCutRadiusMm: radius,
+        pillarCutRadiusMm: radius,
+      });
+      const stone = new Stone();
+      let state = createMining(originPillar, cfg);
+
+      for (let hit = 1; hit <= 4; hit++) {
+        const before = stone.removed;
+        const run = runFullSwing(
+          state,
+          originPillar,
+          [
+            minerAt(1, 0.483, 0.55, Math.sin(3.928), Math.cos(3.928), {
+              swingPressed: true,
+              swingId: `budget-${radius}-${hit}`,
+            }),
+          ],
+          cfg,
+        );
+        state = run.state;
+        const struck = run.strikeTickEvents.find((e) => e.type === "swingStruck");
+        const carve = run.strikeTickEvents.find((e) => e.type === "carve");
+        expect(struck?.type).toBe("swingStruck");
+        expect(carve?.type).toBe("carve");
+        if (struck?.type === "swingStruck" && carve?.type === "carve") {
+          const cell = resolveCarvePoint(
+            carve.pointMm,
+            {
+              x: struck.segment.endMm.x - struck.segment.startMm.x,
+              y: struck.segment.endMm.y - struck.segment.startMm.y,
+              z: struck.segment.endMm.z - struck.segment.startMm.z,
+            },
+            sizeMm,
+            (x, y, z) => stone.solid(x, y, z),
+          );
+          expect(cell).not.toBeNull();
+          stone.cut(cell!.x, cell!.y, cell!.z, carve.cutRadiusMm);
+          expect(stone.removed).toBeGreaterThan(before);
+        }
+      }
+      expect(stone.used).toBeLessThanOrEqual(512);
+      expect(state.breakables.props[0].broken).toBe(true);
+    }
+  });
+
+  test("aim help ignores props beyond aimHelpReachMetres and skips already-broken props", () => {
+    // 1. Beyond aimHelpReachMetres (straight ahead at 0 deg, nearest point at 2.0 m > 1.45 m) -> null
+    const farPillar: readonly MiningPropSpec[] = [
+      { propId: "pillar-far", material: "pillar", minMm: { x: -256, y: 550, z: -2512 } },
+    ];
+    const farPress = stepMining(createMining(farPillar), farPillar, [
+      minerAt(1, 0, 0, 0, -1, { swingPressed: true, swingId: "far-reach" }),
+    ]);
+    expect(farPress.state.swings[0].aimTargetPropId).toBeNull();
+    expect(farPress.events).toContainEqual({
+      type: "swingStarted",
+      slot: 1,
+      swingId: "far-reach",
+      aimTargetPropId: null,
+    });
+
+    // 2. Broken prop nearer than intact prop -> skips broken prop and picks intact prop
+    const oneHitCfg = readMining({
+      ...mining,
+      pillarIntegrityLossPerHit: mining.pillarMaxIntegrity,
+    });
+    const twoProps: readonly MiningPropSpec[] = [
+      { propId: "pillar-near", material: "pillar", minMm: { x: -256, y: 550, z: -1256 } },
+      { propId: "pillar-back", material: "pillar", minMm: { x: 244, y: 550, z: -1556 } },
+    ];
+    let state = createMining(twoProps, oneHitCfg);
+    // Break pillar-near in 1 hit
+    state = runFullSwing(
+      state,
+      twoProps,
+      [minerAt(1, 0, 0, 0, -1, { swingPressed: true, swingId: "break-near" })],
+      oneHitCfg,
+    ).state;
+    expect(state.breakables.props[0].broken).toBe(true);
+    expect(state.breakables.props[1].broken).toBe(false);
+
+    // Next press must skip broken pillar-near and target intact pillar-back
+    const nextPress = stepMining(
+      state,
+      twoProps,
+      [minerAt(1, 0, 0, 0, -1, { swingPressed: true, swingId: "skip-broken" })],
+      [],
+      oneHitCfg,
+    );
+    expect(nextPress.state.swings[0].aimTargetPropId).toBe("pillar-back");
   });
 });
 

@@ -41,7 +41,7 @@ interface Slime {
     bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
     wakeRadius: number;
   };
-  look: { name?: string; x?: number; y?: number; z?: number; yaw?: number; bursts: number; layer: number };
+  look: { name?: string; x?: number; y?: number; z?: number; yaw?: number; bursts: number; layer: number; drawn: boolean };
 }
 interface DebugFrame {
   tick: number;
@@ -440,7 +440,7 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     const start = await play(page);
     const { place } = start.slime;
     expect(start.slime).toMatchObject({ active: true, phase: "hidden", targetSlot: null, silver: 0 });
-    expect(start.slime.look).toMatchObject({ name: "Hidden", layer: 0, bursts: 0 });
+    expect(start.slime.look).toMatchObject({ name: "Hidden", layer: 0, bursts: 0, drawn: true });
     expect(await silver(page)).toBeNull();
     await view(page, "low");
     await shot(page, info, "hidden-low");
@@ -586,7 +586,7 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     ] as const) {
       await page.keyboard.press(key);
       const hidden = await until(page, "the drill", on);
-      expect(hidden.slime).toMatchObject({ active: false, phase: "hidden" });
+      expect(hidden.slime).toMatchObject({ active: false, phase: "hidden", look: { drawn: false } });
       // A hero stands where the slime sleeps, and nothing wakes.
       const { x, z } = hidden.slime.place.position;
       if (key === "KeyB") {

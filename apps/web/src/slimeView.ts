@@ -198,7 +198,7 @@ export function slimeView(
     /** What the kit draws, for tests. */
     read() {
       const seen = kit?.read();
-      return kit && { ...seen!.slimes[0], bursts: seen!.bursts, shown: seen!.shown, layer };
+      return kit && { ...seen!.slimes[0], bursts: seen!.bursts, shown: seen!.shown, layer, drawn: root.visible };
     },
   };
 }

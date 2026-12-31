@@ -28,19 +28,19 @@ interface Look {
 const LOOKS: Record<Boss, Look> = {
   tree: {
     sky: 0xbfe3b0,
-    land: [0x2f6b3c, 0x4b8f45, 0x86b84f],
+    land: [0x1f5236, 0x37763b, 0x74a845],
     stone: 0x9fce62,
     light: mood(0xbfe3b0, 0.004, 0xfff2c8, 1.9, 0xe6ffd8, 0x5a6a3a, 1.5),
   },
   dragon: {
     sky: 0xe8a878,
-    land: [0x6d2a1d, 0x96402a, 0xffa53a],
+    land: [0x4a1a18, 0x6d2a1d, 0xff8a1f],
     stone: 0xffb45c,
     light: mood(0xe8a878, 0.004, 0xffd0a0, 1.9, 0xffd8b8, 0x7a3420, 1.5),
   },
   ice: {
     sky: 0x9cc8f0,
-    land: [0x3f74b4, 0x6fa5dc, 0xe4f6ff],
+    land: [0x2b5c9c, 0x5f98d4, 0xd6eeff],
     stone: 0xe4f6ff,
     light: mood(0x9cc8f0, 0.004, 0xe8f6ff, 1.9, 0xdaf0ff, 0x4a68a8, 1.5),
   },
@@ -75,8 +75,8 @@ void main(){
         ? "edge < .07 ? uLand[2] : mix(uLand[0], uLand[1], floor(tone * 3.) / 2.)"
         : "edge < .10 ? uLand[0] : mix(uLand[1], uLand[2], floor(tone * 3.) / 2.)"
   };
-  float haze = 1. - exp(-pow(distance(vAt, cameraPosition) * .021, 1.6));
-  haze = floor(min(.999, .18 + haze) * 10. + bayer(gl_FragCoord.xy)) / 10.;
+  float haze = 1. - exp(-pow(distance(vAt, cameraPosition) * .016, 2.2));
+  haze = floor(min(.999, haze) * 10. + bayer(gl_FragCoord.xy)) / 10.;
   gl_FragColor = vec4(mix(c, uSky, min(1., haze)), 1.);
   #include <colorspace_fragment>
 }`,
@@ -93,7 +93,7 @@ function soon(look: Look, still: boolean) {
     const stone = new T.Mesh(
       box,
       new T.ShaderMaterial({
-        uniforms: { uTone: { value: new T.Color(look.stone) }, uThere: { value: 0.62 - 0.19 * i } },
+        uniforms: { uTone: { value: new T.Color(look.stone) }, uThere: { value: 0.8 - 0.22 * i } },
         vertexShader: `varying float vUp; void main(){ vUp = normal.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
         fragmentShader: `uniform vec3 uTone; uniform float uThere; varying float vUp; ${BAYER}
 void main(){ if (uThere < bayer(gl_FragCoord.xy)) discard; gl_FragColor = vec4(uTone * (.6 + .4 * vUp), 1.);

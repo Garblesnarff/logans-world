@@ -27,7 +27,7 @@ import { roomView, swingTurn } from "./roomView";
 import { journeyPlay } from "./journeyPlay";
 import { farAt, type Boss } from "./far";
 import { farView } from "./farView";
-import { alsoSee } from "./framing";
+import { alsoSee, cutAway, wideNeed } from "./framing";
 import { slimePlay } from "./slimePlay";
 import { slimeView } from "./slimeView";
 import { THROW_RANGE } from "./throws";
@@ -104,8 +104,8 @@ const holder = () =>
 const hasPickaxe = () => lent || (game?.duel.pickaxe ?? false);
 /** For tests of the meadow: ?debug&start=meadow begins, and begins again, where the game began before the hut. */
 const inMeadow = debug && query.get("start") === "meadow";
-/** For tests of the portals: ?debug&start=room begins, and begins again, at the foot of the stairs, when the room is there. */
-const inRoom = debug && query.get("start") === "room";
+/** For tests of the portals: ?debug&start=room begins at the foot of the stairs, when all is loaded. Enter then goes home as always. */
+let inRoom = debug && query.get("start") === "room";
 /** For tests of the secret door: ?debug&beaten=tree,mars,ice reports these bosses, one after the other, when the party is in the room. */
 const trip = journeyPlay(
   route,
@@ -159,6 +159,7 @@ async function loadRoute() {
     console.error("The far sides did not load. The portals stay asleep.", error);
   }
   if (inRoom) reset();
+  inRoom = false;
 }
 const drawTrainer = trainer(scene);
 const tags = document.querySelectorAll<HTMLElement>(".runner");
@@ -187,7 +188,7 @@ const notice = document.querySelector("#notice")!;
 const modes = ["free", "low", "high"] as const;
 function begin() {
   const world = createSession();
-  if (inRoom && roomReady)
+  if (inRoom && farReady)
     world.players.forEach((p, i) => Object.assign(p, route.fromRoom({ x: i ? 0.8 : -0.8, z: -1.5 })));
   else if (dwelling && !inMeadow)
     world.players.forEach((p, i) => Object.assign(p, route.home.start[i]));
@@ -560,7 +561,7 @@ function facts(): Facts {
   const hero = (i: 0 | 1) => {
     const p = state.players[i],
       stones = !game && !round ? (scenery.debug() ?? []) : [],
-      below = route.zone(p) === "room" && isOpen(),
+      below = route.zone(p) === "room" && isOpen() && !trip.crossing,
       cube = (reach: number, dig: boolean) =>
         below &&
         room.centres.some(
@@ -731,11 +732,12 @@ function draw(t: number) {
     state.tick / TICKS_PER_SECOND,
     { near, all: roomReady && zones.every((z) => z === "room") },
     homeNight,
+    cutAway(eye, target, away ? 0 : wideNeed(positions, camera.aspect, route), route),
   );
   const sight = away
     ? null
     : passage &&
-    dwelling?.draw(renderer, camera, positions, state.tick, passage.mood, {
+      dwelling?.draw(renderer, camera, positions, state.tick, passage.mood, {
       on: homely,
       night: homeNight * (1 - dark),
       started: under?.started ?? false,

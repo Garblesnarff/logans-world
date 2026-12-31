@@ -312,6 +312,7 @@ export function routeView(
      * started, and whether the meadow itself still needs to be drawn.
      * home: how much of the night is the night of the hut. Its own sky then
      * covers the entrance, so at 1 the entrance is not drawn.
+     * cut: what is nearer than this to the camera, in metres, is not drawn.
      */
     draw(
       camera: T.PerspectiveCamera,
@@ -322,6 +323,7 @@ export function routeView(
       seconds: number,
       room = { near: 0, all: false },
       home = 0,
+      cut = 0,
     ) {
       show(active && !!kit);
       const k = Math.max(dark, home),
@@ -338,7 +340,14 @@ export function routeView(
         return { started: false, stairs: false, meadow: meadowSeen(), shown, mood: moodApplied };
       }
       lens.projectionMatrix.copy(camera.projectionMatrix);
-      lens.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
+      if (cut > camera.near) {
+        // The room is drawn with this lens too, so their depths still agree.
+        const { elements } = lens.projectionMatrix,
+          { far } = camera;
+        elements[10] = (far + cut) / (cut - far);
+        elements[14] = (2 * far * cut) / (cut - far);
+      }
+      lens.projectionMatrixInverse.copy(lens.projectionMatrix).invert();
       lens.matrixWorld.multiplyMatrices(inverse, camera.matrixWorld);
       lens.matrixWorld.decompose(lens.position, lens.quaternion, size);
       // The dark of the room hides everything of the entrance but the stairs.

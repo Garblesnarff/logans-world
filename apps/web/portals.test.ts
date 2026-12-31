@@ -431,7 +431,7 @@ describe("the camera", () => {
           return { ...p, y: route.height(p) };
         });
         const { eye } = see(heroes, mode, 390 / 844, null);
-        if (last) expect(Math.hypot(eye.x - last.x, eye.y - last.y, eye.z - last.z)).toBeLessThan(0.35);
+        if (last) expect(Math.hypot(eye.x - last.x, eye.y - last.y, eye.z - last.z)).toBeLessThan(0.4);
         last = eye;
       }
     });

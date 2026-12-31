@@ -48,14 +48,24 @@ const CUT = { x: 0, y: -2.6, z: -8 };
  * What is nearer than this many metres, along the way that it looks, is then
  * not drawn: the gate and the upper stairs.
  */
-export function cutAway(eye: Vec3, target: Vec3, need: number, route: Route) {
+export function cutAway(
+  eye: Vec3,
+  target: Vec3,
+  need: number,
+  route: Route,
+  heroes: readonly Vec3[] = [],
+) {
   if (!need) return 0;
   const { y } = route.place.position,
     at = route.toWorld(CUT),
     f = { x: target.x - eye.x, y: target.y - eye.y, z: target.z - eye.z },
-    long = Math.hypot(f.x, f.y, f.z);
-  return Math.max(
-    0,
-    (need * ((at.x - eye.x) * f.x + (y + CUT.y - eye.y) * f.y + (at.z - eye.z) * f.z)) / long,
-  );
+    long = Math.hypot(f.x, f.y, f.z),
+    deep = (p: Vec3) => ((p.x - eye.x) * f.x + (p.y - eye.y) * f.y + (p.z - eye.z) * f.z) / long,
+    stairs = deep({ x: at.x, y: y + CUT.y, z: at.z });
+  // The free view can stand anywhere. When the stairs are not between the camera
+  // and the heroes, a cut would remove the room or the heroes: make none.
+  if (heroes.some((p) => stairs > deep(p) - CLEAR)) return 0;
+  return Math.max(0, need * stairs);
 }
+/** The cut stays at least this many metres short of the nearest hero. */
+const CLEAR = 1;

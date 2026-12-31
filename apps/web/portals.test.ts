@@ -414,7 +414,7 @@ describe("the camera", () => {
       const aspect = 390 / 844,
         heroes = [-0.8, 0.8].map((x) => ({ ...route.fromRoom({ x, z: -1.5 }), y: route.height(route.fromRoom({ x, z: -1.5 })) })),
         { eye, target } = see(heroes, mode, aspect),
-        cut = cutAway(eye, target, wideNeed(heroes, aspect, route), route),
+        cut = cutAway(eye, target, wideNeed(heroes, aspect, route), route, heroes),
         long = Math.hypot(target.x - eye.x, target.y - eye.y, target.z - eye.z),
         deep = (p: Vec) =>
           ((p.x - eye.x) * (target.x - eye.x) + (p.y - eye.y) * (target.y - eye.y) + (p.z - eye.z) * (target.z - eye.z)) / long;
@@ -422,6 +422,16 @@ describe("the camera", () => {
       for (const h of [0, 4]) expect(deep({ x, y: y + h, z })).toBeLessThan(cut); // the threshold of the gate
       for (const p of heroes) for (const h of [0, 1.73]) expect(deep({ ...p, y: p.y + h })).toBeGreaterThan(cut);
       expect(cutAway(eye, target, wideNeed(heroes, 16 / 9, route), route)).toBe(0);
+      // The free view turned to the side or to the far end: the stairs are not in front
+      // of the heroes, so nothing is cut. Before, the whole room vanished at 180 degrees.
+      const mid = { x: (heroes[0].x + heroes[1].x) / 2, y: heroes[0].y + 1, z: (heroes[0].z + heroes[1].z) / 2 },
+        back = Math.hypot(eye.x - mid.x, eye.z - mid.z),
+        from = Math.atan2(eye.x - mid.x, eye.z - mid.z);
+      for (const turn of [Math.PI / 2, Math.PI, -Math.PI / 2]) {
+        const around = { x: mid.x + Math.sin(from + turn) * back, y: eye.y, z: mid.z + Math.cos(from + turn) * back };
+        expect(cutAway(around, mid, 1, route, heroes)).toBe(0);
+      }
+      expect(cutAway(eye, target, 1, route, heroes)).toBeGreaterThan(0);
     });
     test(`${mode}: the pad shows the heroes and the whole portal with its sign`, () => {
       const { x, z } = layout.arrival.walk;

@@ -743,7 +743,7 @@ function draw(t: number) {
     state.tick / TICKS_PER_SECOND,
     { near, all: roomReady && zones.every((z) => z === "room") },
     homeNight,
-    cutAway(eye, target, away ? 0 : wideNeed(positions, camera.aspect, route), route),
+    cutAway(eye, target, away ? 0 : wideNeed(positions, camera.aspect, route), route, positions),
   );
   const sight = away
     ? null

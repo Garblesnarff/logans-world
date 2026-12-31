@@ -56,7 +56,7 @@ export type Change =
 /** Gold that a cube gave on this tick, and the middle of that cube. */
 export type Gain = { amount: number; at: { x: number; y: number; z: number } };
 
-const PILLARS = layout.pillars.length;
+export const PILLARS = layout.pillars.length;
 
 export function roomPlay(route: Route) {
   const quarter = (route.place.yaw / Math.PI) * 2;
@@ -67,7 +67,7 @@ export function roomPlay(route: Route) {
     ...route.fromRoom({ x, z }),
     y: floor + y,
   });
-  /** The four pillars, then the two cubes of the ore. */
+  /** The four pillars, then the four cubes of the ore. */
   const centres = [...layout.pillars.map((p) => p.core), ...layout.seam.cores].map(at);
   const props: MiningPropSpec[] = centres.map((c, i) => {
     const material = i < PILLARS ? "pillar" : "ore",

@@ -702,8 +702,9 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
       expect(f.hud.prompts[0]).not.toBe("swing");
       const beat = beats(f, "gold").at(-1)!;
       expect(beat.amount).toBe(gain);
-      // It starts at the cube.
-      const [left, top, right, bottom] = f.screen.ore[0];
+      // It starts at the cube in front of the hero, the second of the four.
+      expect(f.screen.ore).toHaveLength(4);
+      const [left, top, right, bottom] = f.screen.ore[1];
       expect(beat.x).toBeGreaterThan(left);
       expect(beat.x).toBeLessThan(right);
       expect(beat.y).toBeGreaterThan(top);

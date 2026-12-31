@@ -13,7 +13,7 @@ const actions = {
   "Camera (C)": () => { mode = mode === "low" ? "high" : "low"; orbit = null; },
   "Hit the nearest pillar (E)": () => { const i = near(), now = stage.room.read().pillars[i].state; stage.dress(i, next(R.layout.pillar.states, now), { tick: stage.tick }); },
   "Door (O)": () => stage.room.door(next(R.layout.door.states, stage.room.read().door), { tick: stage.tick }),
-  "Ore chips (G)": () => stage.room.burst("ore-" + (stage.tick % 2), { tick: stage.tick, pointMm: { x: 250, y: 260, z: 511 }, seed: stage.tick }),
+  "Ore chips (G)": () => stage.room.burst("ore-" + (stage.tick % 4), { tick: stage.tick, pointMm: { x: 250, y: 260, z: 511 }, seed: stage.tick }),
   "Reduced motion": () => { reduced = !reduced; build(); },
   "Detail": () => { detail = detail === "full" ? "low" : "full"; build(); },
   "Other seed": () => { seed++; build(); },

@@ -7,7 +7,8 @@ PATH = [(2, 0), (2, -1), (5, -4), (5, -8), (3, -10), (-3, -10), (-5, -8), (-5, -
 RISE = [1, 1, 1, 1, 1, 2, 2, 3, 4, 5, 6, 6, 6, 7, 7, 8, 9, 9, 10, 9, 6, 3, 1, 1, 1, 1]
 PILLARS = [(-2.75, -3.9), (2.8, -4.0), (3.25, -7.1), (-3.3, -7.3)]
 CORE = .806            # centre height of a voxel cube: the waystone convention of the game
-SEAM = {"x": -1, "z": -10, "cores": [[-1.26, CORE, -9.95], [-.74, CORE, -9.95]]}
+# Four cubes side by side: the whole 2 m of the ore can be mined. They touch, so no swing goes between two of them.
+SEAM = {"x": -1, "z": -10, "cores": [[-1.768, CORE, -9.95], [-1.256, CORE, -9.95], [-.744, CORE, -9.95], [-.232, CORE, -9.95]]}
 DOOR = {"x": 2, "z": -10, "width": 2, "height": 2.5}
 POOL = {"x": -3.85, "z": -5.55, "r": .72}
 # The pale road: from the stairs to the ore, and a curl to the left. It does not lead to the door.

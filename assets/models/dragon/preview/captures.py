@@ -1,4 +1,4 @@
-"""Raw pictures to the sheets in captures/: python captures.py RAW"""
+"""Raw pictures to the sheets in captures/: python captures.py RAW [OLD]. OLD: raw pictures "review" of the kit before #123, for the before and after sheets"""
 import io
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -45,6 +45,17 @@ SAY = {"TurnL": "Turn"}
 for name, kind in (("clips", "clip"), ("reduced-motion", "calm")):
     pairs = [("Idle", "Stomp"), ("TurnL", "Breath"), ("Tail", "Hurt"), ("Healed", "Stuck"), ("Defeat", "Beaten"), ("Exit", "Return")]
     sheet(name, [[tile(f"{kind}-{c}-{i}", SAY.get(c, c), 180) for c in pair for i in range(4)] for pair in pairs], 74)
+if len(sys.argv) > 2:  # issue #123: the same call and the same tick on the old kit and on the new one
+    old = Path(sys.argv[2]).resolve()
+
+    def pair(name, items, width=440, crop=None):
+        sheet(name, [[tile(str(old / f"review-{f}") if k else f"review-{f}", ("BEFORE. " if k else "AFTER. ") + t, width, crop) for f, t in items] for k in (1, 0)])
+
+    pair("review-tail", [("tail44", "Reduced motion, tick 44"), ("tail50", "Tick 50"), ("tail57", "Tick 57"), ("tail63", "Tick 63")], crop=(240, 0, 800, 315))
+    pair("review-fire", [("fire100", "Tick 100"), ("fire115", "Tick 115"), ("fire118", "Tick 118, fire still falls"), ("fire127", "Tick 127")], crop=(240, 0, 800, 315))
+    pair("review-goo", [("goo1", "Stuck"), ("goo2", "then Hurt"), ("goo3", "then Defeat"), ("goo4", "Defeat, tick 126")], crop=(440, 0, 960, 292))
+    pair("review-behind", [("behind20-low", "Low camera, tick 20"), ("behind50-low", "Low camera, tick 50"), ("behind20-high", "High camera, tick 20"), ("behind50-high", "High camera, tick 50")], crop=(240, 0, 800, 315))
+    sheet("review-scale", [[tile(str(old / f) if k else f, ("BEFORE. " if k else "AFTER. ") + t, w) for f, t, w in (("front-high", "High camera", 640), ("tall-low", "Low, portrait", 202), ("tall-high", "High, portrait", 202))] for k in (1, 0)])
 film = [Image.open(p).convert("RGB") for p in sorted(raw.glob("film-*.png"))]
 
 

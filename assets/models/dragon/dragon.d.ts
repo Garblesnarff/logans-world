@@ -24,7 +24,7 @@ export interface Dragon {
   facts: DragonFacts;
   /** yaw 0: the face looks along -Z. Call it each frame while he moves. y: without it, the ground. */
   place(at: { x: number; z: number; y?: number; yaw?: number }): void;
-  /** then: the loop after the clip. Without it: next in dragon.json. rate for Stomp: speed / 1.8. */
+  /** then: the loop after the clip. Without it: next in dragon.json. In the goo, Hurt and Healed go back to Stuck. rate for Stomp: speed / 1.8. */
   play(clip: Clip, o: { tick: number; rate?: number; then?: Loop }): void;
   /** Hearts fly from the tree to his chest. Returns the tick on which the first one arrives. */
   heal(o: { tick: number; from: Point; hearts?: number }): number;

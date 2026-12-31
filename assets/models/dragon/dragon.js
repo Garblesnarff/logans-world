@@ -32,6 +32,19 @@ function warning(T, { reach, inner, arc }) { // a flat mark: a dark field that f
   return [edge, new T.BufferGeometry().setAttribute("position", new T.Float32BufferAttribute(at.slice(), 3))];
 }
 
+/** Light that rises from the line of the fire warning, so that it shows behind him too. y is 1 at its top. */
+function rising(T, { reach, inner, arc }) {
+  const half = (arc / 2) * RAD, at = [], color = [], wall = ([x0, z0], [x1, z1], h0, h1) => { for (const [lo, hi] of [[0, 0.22], [0.22, 1]]) for (const [x, z, y] of [[x0, z0, lo * h0], [x1, z1, lo * h1], [x1, z1, hi * h1], [x0, z0, lo * h0], [x1, z1, hi * h1], [x0, z0, hi * h0]]) { const up = y / (x === x0 && z === z0 ? h0 : h1); at.push(x, y, z); color.push(1, mix(0.9, 0.62, up), mix(0.5, 0.16, up), up < 0.1 ? 0.95 : up < 0.5 ? 0.32 : 0); } }, on = (r, a) => [-Math.sin(a) * r, -Math.cos(a) * r];
+  for (let i = 0; i < 24; i++) wall(on(reach, mix(-half, half, i / 24)), on(reach, mix(-half, half, (i + 1) / 24)), 1, 1);
+  for (const a of [-half, half]) wall(on(inner, a), on(reach, a), 0.25, 1);
+  return new T.BufferGeometry().setAttribute("position", new T.Float32BufferAttribute(at, 3)).setAttribute("color", new T.Float32BufferAttribute(color, 4));
+}
+/** A ring in steps of two: one from each side of the tail, until they meet in front of his face. */
+function closing(T, { reach }, n = 32) {
+  const at = []; for (let i = 0; i < n; i++) for (const s of [-1, 1]) { const [a, b] = [i, i + 1].map((k) => Math.PI + (s * Math.PI * k) / n); at.push(...[[reach - 0.75, a], [reach, a], [reach, b], [reach - 0.75, a], [reach, b], [reach - 0.75, b]].flatMap(([r, q]) => [-Math.sin(q) * r, 0, -Math.cos(q) * r])); }
+  return new T.BufferGeometry().setAttribute("position", new T.Float32BufferAttribute(at, 3));
+}
+
 export async function createDragon(T, GLTFLoader, { reducedMotion = false, ground = () => null } = {}) {
   const root = new T.Group(), geometries = new Set(), materials = new Set(); root.name = "dragon-kit";
   const [model, fx] = await Promise.all([new GLTFLoader().loadAsync(new URL("./dragon.glb", import.meta.url).href), createFx(T, GLTFLoader, root, { Blob: 150, Puff: 28, Star: 8, Heart: 14 })]);
@@ -53,6 +66,9 @@ export async function createDragon(T, GLTFLoader, { reducedMotion = false, groun
   const flat = (color, opacity) => { const m = new T.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }); materials.add(m); return m; }, edgeColor = flat(0xfff3c4, 1), fillColor = flat(0x4a0a3c, 0.5), marks = {};
   for (const [name, a] of [["Breath", BREATH], ["Tail", TAIL]]) { const [edge, fill] = warning(T, a); marks[name] = [new T.Mesh(edge, edgeColor), new T.Mesh(fill, fillColor), a]; geometries.add(edge); geometries.add(fill); marks[name].slice(0, 2).forEach((m, i) => { m.renderOrder = 2 - i; m.visible = false; m.name = "Warning" + name + (i ? "Fill" : "Line"); root.add(m); }); }
 
+  const glowing = new T.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: T.DoubleSide }), rays = new T.Mesh(rising(T, BREATH), glowing), ring = new T.Mesh(closing(T, TAIL), flat(0xffd76a, 1)), extra = [rays, ring];
+  materials.add(glowing); rays.name = "WarningLight"; ring.name = "SweepRing"; for (const m of extra) { m.visible = false; m.renderOrder = 3; geometries.add(m.geometry); root.add(m); }
+
   let at = { x: 0, y: 0, z: 0, yaw: 0 }, act = null, last = null, links = [];
   const q = new T.Quaternion(), v = new T.Vector3(), num = (n, what) => { if (!Number.isFinite(n)) throw new TypeError(what + " must be a number"); return n; };
   const world = (x, y, z) => { const c = Math.cos(at.yaw), s = Math.sin(at.yaw); return [at.x + x * c + z * s, at.y + y, at.z - x * s + z * c]; }, round = (a, r, y) => world(-Math.sin(a) * r, y, -Math.cos(a) * r); // a: from his face, plus is to his left
@@ -60,9 +76,10 @@ export async function createDragon(T, GLTFLoader, { reducedMotion = false, groun
   /** Which clip plays, and how far it is. */
   function now(act, tick) {
     let { name } = act, t = Math.max(0, tick - act.tick) * act.rate, c = facts.clips[name];
-    if (!c.loop && t >= c.ticks) { if (!act.then) return { name, k: c.ticks, over: true }; t -= c.ticks; name = act.then; c = facts.clips[name]; }
+    if (!c.loop && t >= c.ticks) { if (!act.then) return { name, k: c.ticks, over: true }; t -= c.ticks; name = act.then; const from = act.then === facts.clips[act.name].next ? null : act.name; c = facts.clips[name]; return { name, k: t % c.ticks, turns: Math.floor(t / c.ticks), from, into: t }; }
     return { name, k: c.loop ? t % c.ticks : t, turns: c.loop ? Math.floor(t / c.ticks) : 0 };
   }
+  const HELD = ["Stuck", "Hurt", "Healed", "Defeat", "Beaten"], held = (act, n) => !!act.goo && (HELD.includes(n.name) || (n.name === "Exit" && n.k <= 25)), low = (act, n) => (held(act, n) && ["Hurt", "Healed"].includes(n.name) ? facts.stuck.depth : 0); // Hurt and Healed are made for the floor: in the goo he stays as deep as in Stuck
   function pose({ name, k }, share) {
     for (const t of clips[name + (reducedMotion ? "Calm" : "")]) {
       const to = t.read.evaluate(k / HZ), p = joints[t.node][t.prop];
@@ -87,6 +104,8 @@ export async function createDragon(T, GLTFLoader, { reducedMotion = false, groun
     Stomp(k, turns) { for (const [t, s] of [[k, -1], [k - 28, 1]]) if (t >= 0 && t < 24 && (turns || s > 0)) for (const i of [0, 1, 2]) { const a = i * 2.1 + s, [x, y, z] = world(s * 0.55 + Math.sin(a) * 0.45, 0.1, -0.3 + Math.cos(a) * 0.45); smoke(i, x, y, z, t, 24, 0.6, DUST, 0.3, 0.2); } },
     Breath(k) {
       if (k >= 14 && k < 60) for (let i = 0; i < 6; i++) { const t0 = 14 + i * 7, s = i % 2 ? 1 : -1; if (k < t0) continue; joints.Head.localToWorld(v.set(s * 0.24, 0.4, -1.32)); smoke(i, v.x, v.y, v.z, k - t0, 24, 0.75, i > 3 ? 0xffd9a0 : 0xffffff, 1.1, 0.3); } // smoke, faster than the head: the kettle boils
+      const crown = step(0, 30, k) * (1 - step(60, 72, k)); // a flame grows between his horns: the tell that all sides see
+      if (crown > 0.02) { joints.Head.localToWorld(v.set(0, 1.0, 0.1)); for (let i = 0; i < 12; i++) { const f = reducedMotion ? i / 12 : (i / 12 + k / 26) % 1, a = i * 2.4; fx.emit("Blob", v.x + Math.sin(a) * 0.42 * crown * (1 - f), v.y + 1.5 * f * crown, v.z + Math.cos(a) * 0.42 * crown * (1 - f), 1.35 * crown * (1 - 0.75 * f), HOT[1 + Math.min(3, Math.floor(f * 4))], { turn: a }); } }
       const [s0, s1] = BREATH.strike, mouth = BREATH.mouth;
       for (let i = 0; i < (s1 - s0) * 2; i++) {
         const t = k - s0 - i / 2, r = (n) => rand(7, i, n); if (t < 0) break; if (t > BREATH.land + 20) continue;
@@ -99,7 +118,11 @@ export async function createDragon(T, GLTFLoader, { reducedMotion = false, groun
     },
     Tail(k) {
       const [a, b] = TAIL.strike;
-      if (!reducedMotion) for (let i = 0; i < 12; i++) { const t0 = mix(a, b, i / 12), t = k - t0; const [x, y, z] = round(Math.PI + ((t0 - a) / (b - a)) * TAU, TAIL.reach - 0.75, 0.2); smoke(i, x, y, z, t, 20, 1.15, DUST, 0.45, 0.35); }
+      if (!reducedMotion) for (let i = 0; i < 12; i++) { const t0 = mix(a, b, i / 12), t = k - t0, [x, y, z] = round(Math.PI + ((t0 - a) / (b - a)) * TAU, TAIL.reach - 0.75, 0.2); smoke(i, x, y, z, t, 20, 1.15, DUST, 0.45, 0.35); }
+      else if (k >= a && k < b + 10) { // the tail only swings to one side here. The ring and the dust show the whole circle of the hit
+        ring.visible = true; ring.position.set(at.x, at.y + 0.03, at.z); ring.rotation.y = at.yaw; ring.geometry.setDrawRange(0, 12 * Math.min(32, Math.ceil(((k - a + 1) / (b - a)) * 32)));
+        for (let i = 0; i < 18; i++) { const far = Math.abs(i - 8.5) / 9, t = k - mix(a, b, 1 - far), [x, y, z] = round((i - 8.5) / 9 * Math.PI, TAIL.reach - 0.4, 0.2); smoke(i, x, y, z, t, 24, 1.1, DUST, 0.45, 0.35); }
+      }
       if (k >= facts.cues.Tail.dizzy && k < 100) dizzy(k);
     },
     Hurt(k) { if (k < 10) { joints.Body.localToWorld(v.set(0, 0.8, -1.1)); fx.emit("Star", v.x, v.y, v.z, 1.2 * (1 - k / 11), 0xffffff, { face: true, turn: 0.4 }); fx.emit("Star", v.x, v.y, v.z, 1.7 * (1 - k / 11), 0xffd23c, { face: true }); } },
@@ -119,11 +142,11 @@ export async function createDragon(T, GLTFLoader, { reducedMotion = false, groun
     place(p) { at = { x: num(p?.x, "x"), z: num(p?.z, "z"), y: num(p.y ?? ground(p.x, p.z) ?? 0, "y"), yaw: num(p.yaw ?? 0, "yaw") }; },
     /** Starts a clip. The old pose goes over into it in 8 ticks. then: the loop after it. Without it: the one in dragon.json. */
     play(name, { tick, rate = 1, then } = {}) {
-      num(tick, "tick"); const c = facts.clips[name], next = then ?? c?.next ?? null;
+      num(tick, "tick"); const c = facts.clips[name], inGoo = !!act && held(act, now(act, tick)), next = then ?? (inGoo && ["Hurt", "Healed"].includes(name) ? "Stuck" : c?.next ?? null);
       if (!c || (next && !facts.clips[next]?.loop)) throw new Error(`no clip ${name}, or ${next} is not a loop`);
       if (!(rate > 0)) throw new RangeError("rate must be more than 0");
       if (name === act?.name && c.loop) { act = { ...act, tick: tick - Math.max(0, tick - act.tick) * act.rate / rate, rate }; return; } // the same loop at another speed: the feet go on from where they are
-      last = act; act = { name, tick, rate, then: next, start: tick, goo: name === "Stuck" || (["Defeat", "Beaten", "Exit"].includes(name) && !!act?.goo) }; // beaten in the pool: the mixture still holds him, until he jumps out
+      last = act; act = { name, tick, rate, then: next, start: tick, goo: name === "Stuck" || (inGoo && (HELD.includes(name) || name === "Exit")) }; // hit, healed or beaten in the pool: the mixture still holds him, until he jumps out or the game plays a clip in which he is free
     },
     /** Hearts fly from the tree to his chest. Returns the tick on which the first one arrives. */
     heal({ tick, from, hearts = 4 }) { num(tick, "tick"); for (const k of ["x", "y", "z"]) num(from?.[k], k); if (links.length > 2) links.shift(); links.push({ tick, from: { x: from.x, y: from.y, z: from.z }, hearts: Math.min(6, Math.max(1, hearts)) }); return tick + HEAL.travel; },
@@ -131,18 +154,23 @@ export async function createDragon(T, GLTFLoader, { reducedMotion = false, groun
     socket(name) { const p = { chest: ["Body", 0, 0.75, -0.8], head: ["Head", 0, 1.0, -0.16], nose: ["Head", 0, 0.36, -1.3], mouth: ["Jaw", 0, 0.08, -0.96] }[name]; if (!p) throw new Error("no socket " + name); holder.updateMatrixWorld(true); joints[p[0]].localToWorld(v.set(p[1], p[2], p[3])); return { x: v.x, y: v.y, z: v.z }; },
     view(camera) { fx.view(camera); },
     sample(tick) {
-      fx.begin(); for (const m of Object.values(marks)) m[0].visible = m[1].visible = false;
+      fx.begin(); for (const m of [...Object.values(marks).flatMap((m) => m.slice(0, 2)), ...extra]) m.visible = false;
       const n = act && now(act, tick); holder.visible = !!act && !n.over;
       if (holder.visible) {
         holder.position.set(at.x, at.y, at.z); holder.rotation.y = at.yaw;
         const age = tick - act.start, share = (age + 1) / BLEND;
-        if (last && share < 1) { const was = now(last, act.start); if (!was.over) pose(was, 1); pose(n, was.over ? 1 : share); } else pose(n, 1);
+        let deep = low(act, n);
+        if (last && share < 1) { const was = now(last, act.start); if (!was.over) { pose(was, 1); deep = mix(low(last, was), deep, share); } pose(n, was.over ? 1 : share); }
+        else if (n.from && (n.into + 1) / BLEND < 1) { const f = (n.into + 1) / BLEND, was = { name: n.from, k: facts.clips[n.from].ticks }; pose(was, 1); pose(n, f); deep = mix(low(act, was), deep, f); } // not the usual loop after this clip: go over into it
+        else pose(n, 1);
+        holder.position.y -= deep;
         for (const m of meshes) if (m.name.startsWith("Eyes")) m.visible = m.scale.x > TINY;
         const light = joints.Fire.scale; for (const [name, m] of glow) m.emissiveIntensity = name === "Throat" ? light.z : name === "Belly" ? light.x * 1.1 : light.x * 0.32;
         root.updateMatrixWorld(true);
         const mark = marks[n.name];
-        if (mark) { const [edge, fill, a] = mark, [t0, t1] = a.tell, end = a.strike[1] + (n.name === "Breath" ? 10 : 0); if (n.k >= t0 && n.k < end) { const f = Math.min(1, (n.k - t0) / (t1 - t0)); for (const m of [edge, fill]) { m.visible = true; m.position.set(at.x, at.y + 0.02, at.z); m.rotation.y = at.yaw; } edge.scale.setScalar(1); fill.scale.set(a.reach * Math.max(0.02, f), 1, a.reach * Math.max(0.02, f)); } }
-        effects[n.name]?.(n.k, n.turns); if (act.goo && n.name !== "Stuck" && !(n.name === "Exit" && n.k > 25)) goo();
+        if (mark) { const [edge, fill, a] = mark, [t0, t1] = a.tell, end = n.name === "Breath" ? a.strike[1] + a.land : a.strike[1]; if (n.k >= t0 && n.k <= end + (n.name === "Breath" ? 18 : 0)) { // the fire falls for `land` ticks more. After fireAt() ends only the line stays, until the last flame is out
+          const f = Math.min(1, (n.k - t0) / (t1 - t0)); for (const m of [edge, fill, ...(n.name === "Breath" ? [rays] : [])]) { m.visible = m === edge || n.k <= end; m.position.set(at.x, at.y + 0.02, at.z); m.rotation.y = at.yaw; } edge.scale.setScalar(1); fill.scale.set(a.reach * Math.max(0.02, f), 1, a.reach * Math.max(0.02, f)); rays.scale.set(1, 0.4 + 2 * f * (1 - 0.5 * step(t1, t1 + 12, n.k)), 1); glowing.opacity = 0.4 + 0.55 * f; } }
+        effects[n.name]?.(n.k, n.turns); if (n.name !== "Stuck" && held(act, n)) goo();
       }
       for (const l of links) { // a dotted green line, and hearts that run along it
         const t = tick - l.tick, end = HEAL.travel + (l.hearts - 1) * HEAL.every; if (t < 0 || t > end || !holder.visible) continue;
@@ -153,7 +181,7 @@ export async function createDragon(T, GLTFLoader, { reducedMotion = false, groun
       fx.end();
     },
     read() { return { act: act && { ...act, ...at }, links: links.length }; },
-    clear() { act = last = null; links = []; at = { x: 0, y: 0, z: 0, yaw: 0 }; holder.visible = false; for (const m of Object.values(marks)) m[0].visible = m[1].visible = false; fx.begin(); fx.end(); },
+    clear() { act = last = null; links = []; at = { x: 0, y: 0, z: 0, yaw: 0 }; holder.visible = false; for (const m of [...Object.values(marks).flatMap((m) => m.slice(0, 2)), ...extra]) m.visible = false; fx.begin(); fx.end(); },
     dispose() { kit.clear(); root.removeFromParent(); fx.dispose(); for (const x of [...geometries, ...materials]) x.dispose(); },
   };
   return kit;

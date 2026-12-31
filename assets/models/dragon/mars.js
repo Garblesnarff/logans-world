@@ -10,11 +10,11 @@
 // The game decides when there is enough water. This kit only draws it.
 import facts from "./dragon.json" with { type: "json" };
 import { createFx, mix, rand, step, TAU } from "./fx.js";
-const M = facts.mars, FLY = 26;
+const M = facts.mars, FLY = 26, POURS = 4, BUBBLES = 9, STEAM = 16; // a pour has at most one drop for each tick of its flight
 
 export async function createMars(T, GLTFLoader, { modules = [], pools = [], springs = [], reducedMotion = false } = {}) {
   const root = new T.Group(), parts = {}, own = new Set(), old = new Set(); root.name = "mars";
-  const [model, fx] = await Promise.all([new GLTFLoader().loadAsync(new URL("./mars.glb", import.meta.url).href), createFx(T, GLTFLoader, root, { Blob: 96, Puff: 64 })]);
+  const [model, fx] = await Promise.all([new GLTFLoader().loadAsync(new URL("./mars.glb", import.meta.url).href), createFx(T, GLTFLoader, root, { Blob: POURS * (FLY + 1) + BUBBLES * pools.length, Puff: POURS * 3 + STEAM * pools.length })]);
   model.scene.traverse((n) => { if (n.isMesh) { parts[n.name] = n.geometry; own.add(n.geometry); old.add(n.material); } });
   const lit = new T.MeshLambertMaterial({ vertexColors: true, flatShading: true }), bright = new T.MeshBasicMaterial({ vertexColors: true }), o = new T.Object3D(); for (const m of [lit, bright, ...old]) own.add(m);
   const all = [...modules, ...pools.map((p) => ({ ...p, name: "Rim" })), ...springs.map((p) => ({ ...p, name: "Spring" }))], put = (mesh, i, p, y = 0) => { o.position.set(p.x, (p.y ?? 0) + y, p.z); o.rotation.y = p.turn ?? 0; o.scale.setScalar(p.size ?? 1); o.updateMatrix(); mesh.setMatrixAt(i, o.matrix); };
@@ -28,7 +28,7 @@ export async function createMars(T, GLTFLoader, { modules = [], pools = [], spri
   const kit = {
     root,
     /** ticks: how long the water runs. */
-    pour({ tick, from, to, ticks = 60 }) { for (const p of [from, to]) for (const k of ["x", "y", "z"]) num(p?.[k]); num(tick); if (pours.length > 3) pours.shift(); pours.push({ tick, from: { ...from }, to: { ...to }, ticks }); return tick + FLY; },
+    pour({ tick, from, to, ticks = 60 }) { for (const p of [from, to]) for (const k of ["x", "y", "z"]) num(p?.[k]); num(tick); if (pours.length >= POURS) pours.shift(); pours.push({ tick, from: { ...from }, to: { ...to }, ticks }); return tick + FLY; },
     mix(i, { tick }) { need(i); mixed[i] = num(tick); },
     lava(i) { need(i); mixed[i] = null; },
     view(camera) { fx.view(camera); },
@@ -36,11 +36,11 @@ export async function createMars(T, GLTFLoader, { modules = [], pools = [], spri
       fx.begin();
       pools.forEach((p, i) => {
         const t = mixed[i] === null ? -1 : tick - mixed[i], f = t < 0 ? 0 : step(0, M.pool.mixTicks, t), r = M.pool.radius * f, y = M.pool.surface; tops[i].visible = f > 0; tops[i].scale.set(Math.max(0.01, f), 1, Math.max(0.01, f));
-        for (let b = 0; b < 9; b++) { // bubbles: they swell and are gone
+        for (let b = 0; b < BUBBLES; b++) { // bubbles: they swell and are gone
           const long = 70 + 30 * rand(i, b, 0), k = (tick + rand(i, b, 1) * long) / long, n = Math.floor(k), s = k - n, a = rand(i, b * 31 + (n % 97), 2) * TAU, far = Math.sqrt(rand(i, b * 17 + (n % 89), 3)) * (M.pool.radius - 0.35), goo = far < r;
           fx.emit("Blob", p.x + Math.sin(a) * far, y, p.z + Math.cos(a) * far, (reducedMotion ? 0.5 : 0.95) * step(0, 0.8, s) * (s < 0.93 ? 1 : 0), goo ? 0xb068ea : b % 2 ? 0xffd23c : 0xff8a1e, { flat: 0.7 });
         }
-        if (f > 0) for (let b = 0; b < 16; b++) { const long = 60, k = t - (b * long) / 16; if (k < 0 || (f === 1 && b % 4)) continue; const n = Math.floor(k / long), a = rand(i + 3, b + n * 16, 0) * TAU, strong = f < 1 ? 1.5 : 0.5, at = f < 1 ? r : Math.sqrt(rand(i + 3, b + n * 16, 1)) * r; steam(b, p.x + Math.sin(a) * at, y, p.z + Math.cos(a) * at, k % long, long, strong); }
+        if (f > 0) for (let b = 0; b < STEAM; b++) { const long = 60, k = t - (b * long) / STEAM; if (k < 0 || (f === 1 && b % 4)) continue; const n = Math.floor(k / long), a = rand(i + 3, b + n * 16, 0) * TAU, strong = f < 1 ? 1.5 : 0.5, at = f < 1 ? r : Math.sqrt(rand(i + 3, b + n * 16, 1)) * r; steam(b, p.x + Math.sin(a) * at, y, p.z + Math.cos(a) * at, k % long, long, strong); }
       });
       for (const w of pours) for (let i = 0; i < w.ticks; i++) {
         const t = tick - w.tick - i, f = t / FLY; if (t < 0 || f > 1.6) continue; const x = mix(w.from.x, w.to.x, Math.min(1, f)), z = mix(w.from.z, w.to.z, Math.min(1, f)), s = rand(5, i, 0);

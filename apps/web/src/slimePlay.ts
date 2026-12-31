@@ -50,8 +50,8 @@ const HERO = 0.3;
 const FRIEND_TICKS = 240;
 /**
  * A PROPOSAL. The rules say needsFriend when the blow of a lone hero lands on
- * the red side. The slime turns so fast that this almost never happens: two
- * times in 300 minutes of wild play. So the picture also comes with this
+ * the red side. The slime turns so fast that this almost never happens: one
+ * time in 300 minutes of wild play. So the picture also comes with this
  * safe hit of a lone hero, and with each one after it.
  */
 const LONE_HITS = 3;

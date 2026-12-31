@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { mining, readMining } from "@logans-world/content";
+import { Stone } from "../../apps/web/voxel/field";
+import { resolveCarvePoint } from "./src/carvePoint";
 import {
   buildMiningBreakableConfig,
   createMining,
@@ -103,9 +105,19 @@ describe("mining.json content validation", () => {
       { ...mining, reachMetres: 21 },
       { ...mining, strikeHeightMetres: -0.1 },
       { ...mining, pickaxeCutRadiusMm: 0 },
-      { ...mining, pickaxeCutRadiusMm: 49 },
-      { ...mining, oreCutRadiusMm: 49 },
-      { ...mining, pillarCutRadiusMm: 49 },
+      { ...mining, pickaxeCutRadiusMm: 97 },
+      { ...mining, oreCutRadiusMm: 97 },
+      { ...mining, pillarCutRadiusMm: 97 },
+      { ...mining, aimHelpReachMetres: -0.1 },
+      { ...mining, aimHelpReachMetres: 21 },
+      { ...mining, aimHelpArcDegrees: -1 },
+      { ...mining, aimHelpArcDegrees: 361 },
+      { ...mining, rootTicksAfterPress: -1 },
+      {
+        ...mining,
+        rootTicksAfterPress:
+          mining.windupTicks + mining.strikeTicks + mining.recoverTicks + 1,
+      },
       { ...mining, oreSizeMm: 4097 },
       { ...mining, pillarSizeMm: 0 },
       { ...mining, oreIntegrityLossPerHit: mining.oreMaxIntegrity + 1 },
@@ -135,8 +147,14 @@ describe("createMining, stepMining, resetMining, and replayMining", () => {
     state = tick0.state;
     expect(state.swings[0].phase).toBe("windup");
     expect(state.swings[0].age).toBe(0);
+    expect(state.swings[0].aimTargetPropId).toBe("ore-1");
     expect(tick0.events).toEqual([
-      { type: "swingStarted", slot: 1, swingId: "swing-1" },
+      {
+        type: "swingStarted",
+        slot: 1,
+        swingId: "swing-1",
+        aimTargetPropId: "ore-1",
+      },
     ]);
 
     // Tick 1 with another press while swinging -> rejected as already_swinging
@@ -387,6 +405,7 @@ describe("createMining, stepMining, resetMining, and replayMining", () => {
       windupTicks: 4,
       strikeTicks: 1,
       recoverTicks: 3,
+      rootTicksAfterPress: 5,
       oreMaxIntegrity: 50,
       oreIntegrityLossPerHit: 25,
       goldPerOreCut: 10,
@@ -552,6 +571,9 @@ describe("createMining, stepMining, resetMining, and replayMining", () => {
       reachMetres: 2.0,
       strikeHeightMetres: 0.75,
       pickaxeCutRadiusMm: 20,
+      aimHelpReachMetres: 2.0,
+      aimHelpArcDegrees: 54,
+      rootTicksAfterPress: 7,
       oreSizeMm: 512,
       oreCutRadiusMm: 20,
       oreMaxIntegrity: 50,
@@ -599,6 +621,261 @@ describe("createMining, stepMining, resetMining, and replayMining", () => {
         height: 1.2,
       },
     ]);
+  });
+
+  test("each of the four pickaxe hits carves a visible ~150 mm hole along the swing path and breaks on hit 4", () => {
+    const stone = new Stone();
+    const oreProps: readonly MiningPropSpec[] = [
+      { propId: "ore-1", material: "ore", minMm: { x: -256, y: 550, z: -1456 } },
+    ];
+    const sizeMm = {
+      x: mining.oreSizeMm,
+      y: mining.oreSizeMm,
+      z: mining.oreSizeMm,
+    };
+
+    let state = createMining(oreProps);
+    const hitVolumesMm3: number[] = [];
+    const hitDepthsMm: number[] = [];
+
+    for (let hit = 1; hit <= 4; hit++) {
+      const prevRemoved = stone.removed;
+      const run = runFullSwing(state, oreProps, [
+        minerAt(1, 0, -0.3, 0, -1, {
+          swingPressed: true,
+          swingId: `vol-hit-${hit}`,
+        }),
+      ]);
+      state = run.state;
+
+      const struck = run.strikeTickEvents.find((e) => e.type === "swingStruck");
+      const carve = run.strikeTickEvents.find((e) => e.type === "carve");
+      expect(struck?.type).toBe("swingStruck");
+      expect(carve?.type).toBe("carve");
+      if (struck?.type !== "swingStruck" || carve?.type !== "carve") {
+        throw new Error("Expected swingStruck and carve on strike tick");
+      }
+
+      expect(carve.cutRadiusMm).toBe(mining.pickaxeCutRadiusMm);
+      expect(carve.cutRadiusMm * 2).toBe(150);
+
+      const cell = resolveCarvePoint(
+        carve.pointMm,
+        {
+          x: struck.segment.endMm.x - struck.segment.startMm.x,
+          y: struck.segment.endMm.y - struck.segment.startMm.y,
+          z: struck.segment.endMm.z - struck.segment.startMm.z,
+        },
+        sizeMm,
+        (x, y, z) => stone.solid(x, y, z),
+      );
+      expect(cell).not.toBeNull();
+      stone.cut(cell!.x, cell!.y, cell!.z, carve.cutRadiusMm);
+
+      const deltaRemoved = stone.removed - prevRemoved;
+      hitVolumesMm3.push(deltaRemoved);
+      hitDepthsMm.push(cell!.z);
+    }
+
+    // Hit 1 cuts a hemisphere of radius 75 mm (~883,573 mm³), hits 2-4 cut deeper along the swing path.
+    expect(hitVolumesMm3[0]).toBeGreaterThan(800_000);
+    for (let i = 1; i < 4; i++) {
+      expect(hitVolumesMm3[i]).toBeGreaterThan(800_000);
+      expect(hitDepthsMm[i]).toBeLessThan(hitDepthsMm[i - 1]);
+    }
+    expect(state.breakables.props[0].broken).toBe(true);
+  });
+
+  test("aim help turns a 60 cm off-centre strike inside the arc onto the prop, publishes target on wind-up, and misses outside the arc", () => {
+    const pillarOnly: readonly MiningPropSpec[] = [
+      { propId: "pillar-a", material: "pillar", minMm: { x: -256, y: 550, z: -1456 } },
+    ];
+
+    // 60 cm off-centre (x = 0.60, z = 0.0) facing straight -Z (0, -1):
+    // without aim help x = 0.60 misses [-0.256, +0.256] by 34.4 cm; nearest point is (0.256, -0.944) at 20.0 deg (inside 54 deg arc).
+    let state = createMining(pillarOnly);
+    const press = stepMining(state, pillarOnly, [
+      minerAt(1, 0.6, 0, 0, -1, {
+        swingPressed: true,
+        swingId: "aim-in-arc",
+      }),
+    ]);
+    state = press.state;
+    expect(state.swings[0].aimTargetPropId).toBe("pillar-a");
+    expect(press.events).toContainEqual({
+      type: "swingStarted",
+      slot: 1,
+      swingId: "aim-in-arc",
+      aimTargetPropId: "pillar-a",
+    });
+
+    let struckEvent: MiningEvent | undefined;
+    let carveEvent: MiningEvent | undefined;
+    for (let tick = 1; tick <= mining.windupTicks; tick++) {
+      const step = stepMining(state, pillarOnly, [
+        minerAt(1, 0.6, 0, 0, -1),
+      ]);
+      state = step.state;
+      if (tick === mining.windupTicks) {
+        struckEvent = step.events.find((e) => e.type === "swingStruck");
+        carveEvent = step.events.find((e) => e.type === "carve");
+      }
+    }
+
+    expect(struckEvent?.type).toBe("swingStruck");
+    if (struckEvent?.type === "swingStruck") {
+      expect(struckEvent.hitPropId).toBe("pillar-a");
+      // Returned segment is already turned inward toward the prop (-X from startMm.x = 600)
+      expect(struckEvent.segment.endMm.x).toBeLessThan(struckEvent.segment.startMm.x);
+    }
+    expect(carveEvent).toEqual(
+      expect.objectContaining({ type: "carve", propId: "pillar-a", hitId: "aim-in-arc" }),
+    );
+
+    // Outside the 54 deg arc: facing (+0.65, -0.76) is ~40.5 deg away from -Z (> 27 deg half-arc) -> misses!
+    const outsideRun = runFullSwing(createMining(pillarOnly), pillarOnly, [
+      minerAt(1, 0.6, 0, 0.65, -0.76, {
+        swingPressed: true,
+        swingId: "aim-out-arc",
+      }),
+    ]);
+    expect(outsideRun.events).toContainEqual({
+      type: "swingStarted",
+      slot: 1,
+      swingId: "aim-out-arc",
+      aimTargetPropId: null,
+    });
+    expect(outsideRun.strikeTickEvents).toContainEqual(
+      expect.objectContaining({
+        type: "swingStruck",
+        swingId: "aim-out-arc",
+        hitPropId: null,
+      }),
+    );
+    expect(outsideRun.strikeTickEvents.filter((e) => e.type === "carve")).toEqual([]);
+  });
+
+  test("with two props in the arc, aim help picks the nearer prop and breaks ties by lower propId", () => {
+    // Nearer wins: pillar-b is closer (z min = -1.256) than pillar-a (z min = -1.656)
+    const nearerProps: readonly MiningPropSpec[] = [
+      { propId: "pillar-a", material: "pillar", minMm: { x: -756, y: 550, z: -1656 } },
+      { propId: "pillar-b", material: "pillar", minMm: { x: 244, y: 550, z: -1256 } },
+    ];
+    const nearRun = runFullSwing(createMining(nearerProps), nearerProps, [
+      minerAt(1, 0, 0, 0, -1, { swingPressed: true, swingId: "aim-near" }),
+    ]);
+    expect(nearRun.events).toContainEqual(
+      expect.objectContaining({ type: "swingStarted", aimTargetPropId: "pillar-b" }),
+    );
+    expect(nearRun.strikeTickEvents).toContainEqual(
+      expect.objectContaining({ type: "swingStruck", hitPropId: "pillar-b" }),
+    );
+
+    // Exact distance tie: pillar-b listed first, symmetric about x = 0 -> lower propId ("pillar-a") wins!
+    const tieProps: readonly MiningPropSpec[] = [
+      { propId: "pillar-b", material: "pillar", minMm: { x: 244, y: 550, z: -1456 } },
+      { propId: "pillar-a", material: "pillar", minMm: { x: -756, y: 550, z: -1456 } },
+    ];
+    const tieRun = runFullSwing(createMining(tieProps), tieProps, [
+      minerAt(1, 0, 0, 0, -1, { swingPressed: true, swingId: "aim-tie" }),
+    ]);
+    expect(tieRun.events).toContainEqual(
+      expect.objectContaining({ type: "swingStarted", aimTargetPropId: "pillar-a" }),
+    );
+    expect(tieRun.strikeTickEvents).toContainEqual(
+      expect.objectContaining({ type: "swingStruck", hitPropId: "pillar-a" }),
+    );
+  });
+
+  test("roots the hero from press through strike tick, frees movement after strike, and dodge cancel frees immediately", () => {
+    let state = createMining(ROOM_PROPS);
+    const totalTicks =
+      mining.windupTicks + mining.strikeTicks + mining.recoverTicks;
+
+    for (let tick = 0; tick <= totalTicks; tick++) {
+      const step = stepMining(state, ROOM_PROPS, [
+        minerAt(1, 0, -0.3, 0, -1, {
+          moveX: 1,
+          moveZ: 0,
+          swingPressed: tick === 0,
+          swingId: "root-swing",
+        }),
+      ]);
+      state = step.state;
+      const shouldBeRooted = tick < mining.rootTicksAfterPress;
+      expect(state.swings[0].rooted).toBe(shouldBeRooted);
+      expect(step.rootedBySlot[1]).toBe(shouldBeRooted);
+      expect(step.movementIgnoredBySlot[1]).toBe(shouldBeRooted);
+      expect(step.rootedBySlot[2]).toBe(false);
+      expect(step.movementIgnoredBySlot[2]).toBe(false);
+    }
+
+    // Dodge before strike cancels swing and immediately releases root
+    let dodgeState = createMining(ROOM_PROPS);
+    const press = stepMining(dodgeState, ROOM_PROPS, [
+      minerAt(1, 0, -0.3, 0, -1, {
+        moveX: 1,
+        swingPressed: true,
+        swingId: "root-dodge",
+      }),
+    ]);
+    dodgeState = press.state;
+    expect(press.rootedBySlot[1]).toBe(true);
+    expect(press.movementIgnoredBySlot[1]).toBe(true);
+
+    const cancel = stepMining(dodgeState, ROOM_PROPS, [
+      minerAt(1, 0, -0.3, 0, -1, {
+        moveX: 1,
+        dodging: true,
+      }),
+    ]);
+    expect(cancel.state.swings[0].phase).toBe("idle");
+    expect(cancel.state.swings[0].rooted).toBe(false);
+    expect(cancel.rootedBySlot[1]).toBe(false);
+    expect(cancel.movementIgnoredBySlot[1]).toBe(false);
+    expect(cancel.events).toContainEqual(
+      expect.objectContaining({
+        type: "swingCancelled",
+        slot: 1,
+        swingId: "root-dodge",
+        reason: "dodge",
+      }),
+    );
+  });
+
+  test("an alternate validated data profile turns aim help off", () => {
+    const noAimConfig = readMining({
+      ...mining,
+      aimHelpArcDegrees: 0,
+    });
+    const pillarOnly: readonly MiningPropSpec[] = [
+      { propId: "pillar-a", material: "pillar", minMm: { x: -256, y: 550, z: -1456 } },
+    ];
+    const run = runFullSwing(
+      createMining(pillarOnly, noAimConfig),
+      pillarOnly,
+      [
+        minerAt(1, 0.6, 0, 0, -1, {
+          swingPressed: true,
+          swingId: "no-aim-1",
+        }),
+      ],
+      noAimConfig,
+    );
+    expect(run.events).toContainEqual({
+      type: "swingStarted",
+      slot: 1,
+      swingId: "no-aim-1",
+      aimTargetPropId: null,
+    });
+    expect(run.strikeTickEvents).toContainEqual(
+      expect.objectContaining({
+        type: "swingStruck",
+        swingId: "no-aim-1",
+        hitPropId: null,
+      }),
+    );
+    expect(run.strikeTickEvents.filter((e) => e.type === "carve")).toEqual([]);
   });
 });
 

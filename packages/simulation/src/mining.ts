@@ -40,6 +40,9 @@ export interface MiningPlayerInput {
   /** Facing direction on the world XZ plane (normalized defensively). */
   readonly facingX: number;
   readonly facingZ: number;
+  /** Optional movement input on the XZ plane; ignored and reported while rooted. */
+  readonly moveX?: number;
+  readonly moveZ?: number;
   /** Whether this player currently holds the golden pickaxe. */
   readonly hasPickaxe: boolean;
   /** Rising edge to start a pickaxe swing. */
@@ -60,6 +63,10 @@ export interface SlotSwingState {
   readonly age: number;
   /** Next auto-generated swing sequence number for this slot. */
   readonly nextSeq: number;
+  /** Aim-help target prop ID published on wind-up so the view can turn the hero, or null. */
+  readonly aimTargetPropId: string | null;
+  /** True while the hero is rooted by an active swing (from press through strike tick). */
+  readonly rooted: boolean;
 }
 
 export interface PillarCoverRecord {
@@ -82,6 +89,7 @@ export interface MiningSwingStartedEvent {
   readonly type: "swingStarted";
   readonly slot: Slot;
   readonly swingId: string;
+  readonly aimTargetPropId: string | null;
 }
 
 export interface MiningSwingCancelledEvent {
@@ -149,6 +157,10 @@ export interface MiningStepResult {
   readonly events: readonly MiningEvent[];
   /** Raw contacts returned by propContacts.ts on this tick. */
   readonly contacts: readonly PropContact[];
+  /** Whether each hero slot is rooted on this tick (from press until after strike). */
+  readonly rootedBySlot: Readonly<Record<Slot, boolean>>;
+  /** Whether non-zero movement input was ignored on this tick due to being rooted. */
+  readonly movementIgnoredBySlot: Readonly<Record<Slot, boolean>>;
 }
 
 export interface MiningTickInput {
@@ -176,7 +188,12 @@ export function buildMiningBreakableConfig(
 
   return readBreakable({
     version: 1,
-    maxCutRadiusMm: breakableConfig.maxCutRadiusMm,
+    maxCutRadiusMm: Math.max(
+      breakableConfig.maxCutRadiusMm,
+      config.pickaxeCutRadiusMm,
+      config.oreCutRadiusMm,
+      config.pillarCutRadiusMm,
+    ),
     maxReplaysPerProp: breakableConfig.maxReplaysPerProp,
     materials: {
       ...breakableConfig.materials,
@@ -198,6 +215,15 @@ export function buildMiningBreakableConfig(
 
 export const miningBreakableConfig: BreakableConfig =
   buildMiningBreakableConfig(mining);
+
+const AIM_EPSILON = 1e-9;
+const DEG_TO_RAD = Math.PI / 180;
+
+function clamp(value: number, min: number, max: number): number {
+  if (value < min) return min;
+  if (value > max) return max;
+  return value;
+}
 
 function normalizeFacing(fx: number, fz: number): Vec2XZ {
   if (!Number.isFinite(fx) || !Number.isFinite(fz)) {
@@ -234,16 +260,105 @@ function buildPropBounds(
   });
 }
 
+interface AimHelpTarget {
+  readonly propId: string;
+  readonly aimFacing: Vec2XZ;
+}
+
+/**
+ * Selects the nearest unbroken mineable prop inside `aimHelpReachMetres` and
+ * `aimHelpArcDegrees` in front of the hero. Ties in distance go to the lower propId.
+ */
+function findAimHelpTarget(
+  player: MiningPlayerInput,
+  propBounds: readonly PropBoundsMm[],
+  config: MiningConfig,
+): AimHelpTarget | null {
+  if (config.aimHelpReachMetres <= 0 || config.aimHelpArcDegrees <= 0) {
+    return null;
+  }
+  const px = Number.isFinite(player.x) ? player.x : 0;
+  const py =
+    player.y !== undefined && Number.isFinite(player.y) ? player.y : 0;
+  const pz = Number.isFinite(player.z) ? player.z : 0;
+  const startY = Math.round((py + config.strikeHeightMetres) * 1000);
+  const facing = normalizeFacing(player.facingX, player.facingZ);
+  const halfArcRad = (config.aimHelpArcDegrees * DEG_TO_RAD) / 2;
+  const minDot = Math.cos(halfArcRad) - AIM_EPSILON;
+
+  let bestPropId: string | null = null;
+  let bestDist = Number.POSITIVE_INFINITY;
+  let bestAimFacing: Vec2XZ = facing;
+
+  for (const prop of propBounds) {
+    if (prop.broken) continue;
+    const minY = prop.minMm.y;
+    const maxY = prop.minMm.y + prop.sizeMm.y;
+    if (startY < minY || startY > maxY) continue;
+
+    const minX = prop.minMm.x / 1000;
+    const maxX = (prop.minMm.x + prop.sizeMm.x) / 1000;
+    const minZ = prop.minMm.z / 1000;
+    const maxZ = (prop.minMm.z + prop.sizeMm.z) / 1000;
+
+    const nearX = clamp(px, minX, maxX);
+    const nearZ = clamp(pz, minZ, maxZ);
+    const dx = nearX - px;
+    const dz = nearZ - pz;
+    const dist = Math.hypot(dx, dz);
+
+    if (dist > config.aimHelpReachMetres + AIM_EPSILON) continue;
+
+    if (dist > AIM_EPSILON && config.aimHelpArcDegrees < 360) {
+      const dot = (dx / dist) * facing.x + (dz / dist) * facing.z;
+      if (dot < minDot) continue;
+    }
+
+    const isCloser = dist < bestDist - AIM_EPSILON;
+    const isTieWithLowerId =
+      Math.abs(dist - bestDist) <= AIM_EPSILON &&
+      bestPropId !== null &&
+      prop.propId < bestPropId;
+
+    if (bestPropId === null || isCloser || isTieWithLowerId) {
+      bestPropId = prop.propId;
+      bestDist = dist;
+      // Nudge 1 mm inside the box face/corner so integer mm rounding always enters the prop cleanly.
+      const insetX = Math.min(0.001, (maxX - minX) * 0.25);
+      const insetZ = Math.min(0.001, (maxZ - minZ) * 0.25);
+      const aimX = clamp(px, minX + insetX, maxX - insetX);
+      const aimZ = clamp(pz, minZ + insetZ, maxZ - insetZ);
+      const adx = aimX - px;
+      const adz = aimZ - pz;
+      const alen = Math.hypot(adx, adz);
+      if (alen > AIM_EPSILON) {
+        bestAimFacing = { x: adx / alen, z: adz / alen };
+      } else {
+        const cx = (minX + maxX) * 0.5 - px;
+        const cz = (minZ + maxZ) * 0.5 - pz;
+        const clen = Math.hypot(cx, cz);
+        bestAimFacing =
+          clen > AIM_EPSILON ? { x: cx / clen, z: cz / clen } : facing;
+      }
+    }
+  }
+
+  return bestPropId === null
+    ? null
+    : { propId: bestPropId, aimFacing: bestAimFacing };
+}
+
 function buildPickaxeStrikeSegment(
   player: MiningPlayerInput,
   swingId: string,
   config: MiningConfig,
+  facingOverride?: Vec2XZ,
 ): PropStrikeSegment {
   const px = Number.isFinite(player.x) ? player.x : 0;
   const py =
     player.y !== undefined && Number.isFinite(player.y) ? player.y : 0;
   const pz = Number.isFinite(player.z) ? player.z : 0;
-  const facing = normalizeFacing(player.facingX, player.facingZ);
+  const facing = facingOverride ?? normalizeFacing(player.facingX, player.facingZ);
 
   const startY = Math.round((py + config.strikeHeightMetres) * 1000);
   return {
@@ -288,6 +403,8 @@ export function createMining(
       swingId: null,
       age: -1,
       nextSeq: 1,
+      aimTargetPropId: null,
+      rooted: false,
     })),
     goldBySlot: { 1: 0, 2: 0 },
     partyGold: 0,
@@ -325,6 +442,14 @@ export function stepMining(
   const totalSwingTicks =
     config.windupTicks + config.strikeTicks + config.recoverTicks;
 
+  const propBounds = buildPropBounds(props, state.breakables, bConfig);
+  const propSpecById = new Map<string, MiningPropSpec>(
+    props.map((p) => [p.propId, p]),
+  );
+  const propBoundsById = new Map<string, PropBoundsMm>(
+    propBounds.map((p) => [p.propId, p]),
+  );
+
   const playerBySlot = new Map<Slot, MiningPlayerInput>();
   for (const player of players) {
     if (player.slot === 1 || player.slot === 2) {
@@ -342,6 +467,8 @@ export function stepMining(
   const events: MiningEvent[] = [];
   const nextSwings: SlotSwingState[] = [];
   const pickaxeStrikes: PropStrikeSegment[] = [];
+  const rootedBySlot: Record<Slot, boolean> = { 1: false, 2: false };
+  const movementIgnoredBySlot: Record<Slot, boolean> = { 1: false, 2: false };
 
   // 1. Advance per-slot swing state machines in deterministic slot order [1, 2].
   for (const slot of SLOTS) {
@@ -351,6 +478,8 @@ export function stepMining(
       swingId: null,
       age: -1,
       nextSeq: 1,
+      aimTargetPropId: null,
+      rooted: false,
     };
     const input = playerBySlot.get(slot);
 
@@ -358,6 +487,7 @@ export function stepMining(
     let swingId: string | null = prev.swingId;
     let age = prev.age;
     let nextSeq = prev.nextSeq;
+    let aimTargetPropId: string | null = prev.aimTargetPropId ?? null;
 
     if (phase !== "idle") {
       const nextAge = age + 1;
@@ -366,6 +496,7 @@ export function stepMining(
         phase = "idle";
         swingId = null;
         age = -1;
+        aimTargetPropId = null;
       } else if (nextAge < config.windupTicks) {
         // Still in wind-up (before strike tick): dodge or hit cancels the swing.
         if (input?.hit === true || input?.dodging === true) {
@@ -379,16 +510,30 @@ export function stepMining(
           phase = "idle";
           swingId = null;
           age = -1;
+          aimTargetPropId = null;
         } else {
           age = nextAge;
           phase = "windup";
+          if (input) {
+            aimTargetPropId =
+              findAimHelpTarget(input, propBounds, config)?.propId ?? null;
+          }
         }
       } else if (nextAge === config.windupTicks) {
-        // Strike tick! Produce a PropStrikeSegment and execute regardless of later cancels.
+        // Strike tick! Produce a PropStrikeSegment (aim-assisted if a prop is in arc/reach).
         age = nextAge;
         phase = "strike";
         if (input && swingId !== null) {
-          pickaxeStrikes.push(buildPickaxeStrikeSegment(input, swingId, config));
+          const aimTarget = findAimHelpTarget(input, propBounds, config);
+          aimTargetPropId = aimTarget?.propId ?? null;
+          pickaxeStrikes.push(
+            buildPickaxeStrikeSegment(
+              input,
+              swingId,
+              config,
+              aimTarget?.aimFacing,
+            ),
+          );
         }
       } else if (nextAge < config.windupTicks + config.strikeTicks) {
         age = nextAge;
@@ -396,6 +541,7 @@ export function stepMining(
       } else {
         age = nextAge;
         phase = "recover";
+        aimTargetPropId = null;
       }
     }
 
@@ -448,13 +594,29 @@ export function stepMining(
         phase = "windup";
         swingId = requestedId;
         age = 0;
+        aimTargetPropId =
+          findAimHelpTarget(input, propBounds, config)?.propId ?? null;
         events.push({
           type: "swingStarted",
           slot,
           swingId: requestedId,
+          aimTargetPropId,
         });
       }
     }
+
+    const rooted =
+      phase !== "idle" && age >= 0 && age < config.rootTicksAfterPress;
+    rootedBySlot[slot] = rooted;
+    const hasMoveInput =
+      input !== undefined &&
+      ((typeof input.moveX === "number" &&
+        Number.isFinite(input.moveX) &&
+        Math.abs(input.moveX) > AIM_EPSILON) ||
+        (typeof input.moveZ === "number" &&
+          Number.isFinite(input.moveZ) &&
+          Math.abs(input.moveZ) > AIM_EPSILON));
+    movementIgnoredBySlot[slot] = rooted && hasMoveInput;
 
     nextSwings.push({
       slot,
@@ -462,17 +624,12 @@ export function stepMining(
       swingId,
       age,
       nextSeq,
+      aimTargetPropId,
+      rooted,
     });
   }
 
   // 2. Filter thrown shots against ore (thrown shots cannot damage ore; pickaxe damages all materials).
-  const propBounds = buildPropBounds(props, state.breakables, bConfig);
-  const propSpecById = new Map<string, MiningPropSpec>(
-    props.map((p) => [p.propId, p]),
-  );
-  const propBoundsById = new Map<string, PropBoundsMm>(
-    propBounds.map((p) => [p.propId, p]),
-  );
 
   const allowedThrownShots: PropStrikeSegment[] = [];
   if (Array.isArray(thrownShots) && thrownShots.length > 0) {
@@ -631,6 +788,8 @@ export function stepMining(
     },
     events,
     contacts: propStep.contacts,
+    rootedBySlot,
+    movementIgnoredBySlot,
   };
 }
 

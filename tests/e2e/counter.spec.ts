@@ -402,10 +402,6 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     return frame(page);
   }
 
-  const cameraLabel = (page: Page) =>
-    page.evaluate(() => document.querySelector("#camera")!.textContent);
-  const playersLabel = (page: Page) =>
-    page.evaluate(() => document.querySelector("#players")!.textContent);
   const dialogOpen = (page: Page) =>
     page.evaluate(() => document.querySelector("dialog")!.open);
 

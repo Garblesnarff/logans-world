@@ -396,10 +396,6 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     return frame(page);
   }
 
-  const cameraLabel = (page: Page) =>
-    page.evaluate(() => document.querySelector("#camera")!.textContent);
-  const playersLabel = (page: Page) =>
-    page.evaluate(() => document.querySelector("#players")!.textContent);
   const dialogOpen = (page: Page) =>
     page.evaluate(() => document.querySelector("dialog")!.open);
 
@@ -416,6 +412,8 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     page.evaluate(() =>
       [...document.querySelectorAll<HTMLElement>(".runner")].map((el) => ({
         text: el.textContent,
+        slot: el.dataset.slot,
+        colour: getComputedStyle(el, "::after").backgroundColor,
         hidden: el.hidden,
         left: parseFloat(el.style.left),
         top: parseFloat(el.style.top),
@@ -603,7 +601,7 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     await gotoArena(page);
     const started = await startTree(page);
     expect(started.casting!.caster.phase).toBe("windup");
-    await expect.poll(() => treeButton(page)).toContain("Exit · B");
+    await expect.poll(() => treeButton(page)).toBe("Leave tree drill · B");
     await expect
       .poll(() => castingHud(page), { timeout: 10_000 })
       .toContain("Circle the tree together");
@@ -663,7 +661,7 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     await page.keyboard.press("KeyB");
     await waitForFrame(page, (f) => !f.casting, "B exits tree drill");
     await expect.poll(() => castingHud(page)).toBe("");
-    await expect.poll(() => treeButton(page)).toContain("Tree · B");
+    await expect.poll(() => treeButton(page)).toBe("Tree drill · B");
     expectNoErrors(page);
   });
 
@@ -823,7 +821,13 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
       description: `players ${JSON.stringify(meeting.players.map((p) => p.x.toFixed(2)))} tags ${JSON.stringify(tagsAtMeeting)}`,
     });
     expect(tagsAtMeeting.every((t) => !t.hidden)).toBe(true);
-    expect(tagsAtMeeting.map((t) => t.text)).toEqual(["P1", "P2"]);
+    // An arrow in the colour of each hero's ring, and no words.
+    expect(tagsAtMeeting.map((t) => t.slot)).toEqual(["1", "2"]);
+    expect(tagsAtMeeting.map((t) => t.text)).toEqual(["", ""]);
+    expect(tagsAtMeeting.map((t) => t.colour)).toEqual([
+      "rgb(255, 90, 40)",
+      "rgb(197, 138, 255)",
+    ]);
     await shot(page, testInfo, "tree-labels-meeting");
     const crossed = await crossedPromise;
     await page.keyboard.up("KeyD");

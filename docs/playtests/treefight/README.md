@@ -20,7 +20,7 @@ Enter puts everything back. M turns the sound off and on, and the browser rememb
 - `defeatedTicks` in `tree-fight.json` is 200: the longest ball (54 ticks) plus the landing of the reward (145). Nobody can take the pickaxe in the air.
 - `defeatView.ts` draws with the tree-defeat kit. `sounds.ts` plays the first-sounds kit. Both load when the first fight starts.
 - After `gone` the trunk no longer blocks the way.
-- `treeHearts.ts` is temporary. The HUD kit (#105) replaces it.
+- The picture HUD shows the health of the tree as leaves. See [the HUD](../hud/README.md).
 
 ## Proposals: Logan or Rob says yes or no
 

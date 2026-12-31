@@ -19,7 +19,9 @@ Logan decided: there is a dragon, he is on Mars, the tree heals him, and water w
 | 7 | What do water and lava make? | Purple goo that holds him like glue |
 | 8 | How does he lose? | He takes a big breath and only a small puff comes out. He sits down, laughs and waves with a wing |
 | 9 | What does Mars look like? | Red ground, dark rocks, pink sky, two small moons. The water comes from blue ice |
-| 10 | What does he do when he comes back? | Idea only, not built: he flies over the arena and makes new lava pools. He then needs a loop in the air |
+| 10 | What does the dragon do when he comes back? | Idea only, not built: he flies over the arena and makes new lava pools. He then needs a loop in the air |
+
+| 11 | Is the dragon a "he"? | Not decided. These files say "he" only to keep the text short. Nothing in the model or the names depends on it |
 
 The earlier idea that lava surrounds him is not used: one pool leaves space for two heroes. That is also open.
 
@@ -34,6 +36,24 @@ The earlier idea that lava surrounds him is not used: one pool leaves space for 
 | All clips, and with reduced motion | `captures/clips.webp`, `captures/reduced-motion.webp` |
 
 To see it move, start `node assets/environments/first-room/preview/server.mjs`, open the printed address and replace `environments/first-room` with `models/dragon`. Press **Story**.
+
+## Corrections of issue #123
+
+Each picture has the same call and the same tick on the old kit (above) and on the new kit (below).
+
+![Reduced motion: the tail](captures/review-tail.webp)
+![The fire warning stays](captures/review-fire.webp)
+![The goo stays](captures/review-goo.webp)
+![The fire warning from behind](captures/review-behind.webp)
+![The scale pictures with the tree](captures/review-scale.webp)
+
+1. **Tail with reduced motion.** The tail still swings to one side, but now a ring closes round him from tick 44 to 63, with dust on all sides. The picture is the full circle, as the rule is.
+2. **Fire warning.** The whole warning stays until `fireAt()` ends, on tick 128. Its line stays until the last flame is out, on tick 146.
+3. **Goo.** It stays through `Hurt` and `Healed`, and he stays as deep in it as before. Then he goes back to `Stuck`. The goo ends when he jumps out in `Exit`, or when the game plays a clip in which he is free.
+4. **From behind.** Light rises from the line of the warning, beyond him, and a flame grows between his horns.
+5. **Water.** The pool has a place for each drop of four pours that overlap, and for all bubbles. The kit keeps the last four pours.
+6. **Scale pictures.** The tree is in the high camera and in portrait. For these pictures it stands next to him.
+7. **"He"** is question 11 above.
 
 ## Use
 
@@ -54,9 +74,9 @@ for (const kit of [dragon, mars]) { kit.view(camera); kit.sample(tick); }
 - **The pictures never decide damage.** `fireAt(k)` says where the fire is on the floor. `dragon.json` has reach, arc, tells, strikes, sockets, bounds and every cue.
 - `TurnL` and `TurnR` move the body. The game turns him by `turnAt(k)`, up to 90 degrees in one clip.
 - `Stomp`: rate = speed / 1.8.
-- For the goo, put him on the pool and play `Stuck`. After that `Defeat`, `Beaten` and the start of `Exit` keep the strings.
+- For the goo, put him on the pool and play `Stuck`. After that `Hurt`, `Healed`, `Defeat`, `Beaten` and the start of `Exit` keep the strings.
 - The warnings are flat and lie at the height of his feet. They need a flat floor.
-- The tail in reduced motion swings to one side. The warning and the numbers are still the full circle.
+- The tail in reduced motion swings to one side. A ring that closes shows the full circle.
 
 ## Numbers
 
@@ -65,10 +85,10 @@ for (const kit of [dragon, mars]) { kit.view(camera); kit.sample(tick); }
 | Fire | 60 ticks of warning, 46 of fire. 1.2 to 5 m, 60 degrees. The fire needs 22 ticks to the floor |
 | Tail | 44 ticks of warning, 20 of sweep. 3.84 m, all round |
 | Size | 4.0 m high, 5.3 m with open wings |
-| He adds, with shadows | 38 to 43 draw calls, 20 000 to 27 000 triangles |
+| He adds, with shadows | 38 to 45 draw calls, 20 000 to 27 000 triangles |
 | The Mars patch adds | 17 draw calls, 40 000 triangles |
 | Files | `dragon.glb` 850 KB, `mars.glb` 313 KB, `effects.glb` 33 KB |
-| Frame time, no graphics card, 640 x 360 | heroes and tree 15 ms, with the Mars patch 28 ms, with him 31 ms, with his fire 33 ms |
+| Frame time, no graphics card, 640 x 360 | heroes and tree 12 ms, with the Mars patch 23 ms, with him 26 ms, with his fire 27 ms |
 
 `node assets/models/dragon/preview/check.mjs` proves these, and that he fits in both cameras in 16:9, 19:9 and 9:16 when the heroes stand at the end of his fire. It also makes a production build and draws the built page.
 
@@ -81,7 +101,6 @@ for (const kit of [dragon, mars]) { kit.view(camera); kit.sample(tick); }
 - Nobody showed it to Logan. If he finds the dragon funny or scary is not known.
 - The game draws the heroes over the world in a second pass (`main.ts`). This preview uses one pass, so here he can stand before a hero. Look at that when he goes into the game.
 - No real phone, no real graphics card, no sound, no game code.
-- In the high camera, seen from behind, his body covers a part of the fire warning. The open wings and the smoke then give the warning.
 - Two reviewers who did not make it saw earlier pictures. Both said that the goo was not clear. It was made again after that, and nobody new has seen the new one.
 
 ## Times

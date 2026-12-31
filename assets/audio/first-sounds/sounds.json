@@ -1,5 +1,5 @@
 {
- "version": 1,
+ "version": 2,
  "ticksPerSecond": 60,
  "acts": {
   "defeat": {
@@ -82,6 +82,75 @@
     [30, "slime-pop"],
     [38, "slime-win"],
     [42, "slime-drops"]
+   ]
+  },
+  "swing": {
+   "ticks": 36,
+   "cues": [
+    [12, "pick-swing"]
+   ]
+  },
+  "miss": {
+   "ticks": 40,
+   "cues": [
+    [0, "pick-miss"]
+   ]
+  },
+  "ore": {
+   "ticks": 60,
+   "cues": [
+    [0, ["pick-ore-1", "pick-ore-2", "pick-ore-3"]]
+   ]
+  },
+  "stone": {
+   "ticks": 60,
+   "cues": [
+    [0, ["pick-stone-1", "pick-stone-2"]]
+   ]
+  },
+  "gold": {
+   "ticks": 60,
+   "cues": [
+    [4, ["gold-1", "gold-2", "gold-3", "gold-4"]]
+   ]
+  },
+  "bonus": {
+   "ticks": 120,
+   "cues": [
+    [0, "pick-break"],
+    [10, "gold-bonus"]
+   ]
+  },
+  "collapse": {
+   "ticks": 90,
+   "cues": [
+    [0, "room-crack"],
+    [20, "room-fall"]
+   ]
+  },
+  "step-1": {
+   "ticks": 24,
+   "cues": [
+    [0, ["room-boot-1", "room-boot-2", "room-boot-3"]]
+   ]
+  },
+  "step-2": {
+   "ticks": 24,
+   "cues": [
+    [0, ["room-shoe-1", "room-shoe-2", "room-shoe-3"]]
+   ]
+  },
+  "arrive": {
+   "ticks": 150,
+   "cues": [
+    [0, "room-arrive"]
+   ]
+  },
+  "room": {
+   "ticks": 0,
+   "hold": true,
+   "cues": [
+    [0, "room-tone"]
    ]
   }
  },
@@ -259,6 +328,145 @@
    "attack": 0.0001,
    "level": -15,
    "group": "music"
+  },
+  "pick-swing": {
+   "seconds": 0.47,
+   "attack": 0.0025,
+   "level": -21,
+   "group": "effect"
+  },
+  "pick-miss": {
+   "seconds": 0.637,
+   "attack": 0.0078,
+   "level": -24,
+   "group": "effect"
+  },
+  "pick-ore-1": {
+   "seconds": 0.9,
+   "attack": 0.0001,
+   "level": -17,
+   "group": "effect"
+  },
+  "pick-ore-2": {
+   "seconds": 0.9,
+   "attack": 0.0002,
+   "level": -17,
+   "group": "effect"
+  },
+  "pick-ore-3": {
+   "seconds": 0.9,
+   "attack": 0.0001,
+   "level": -17,
+   "group": "effect"
+  },
+  "pick-stone-1": {
+   "seconds": 0.364,
+   "attack": 0.0003,
+   "level": -14,
+   "group": "effect"
+  },
+  "pick-stone-2": {
+   "seconds": 0.407,
+   "attack": 0.0003,
+   "level": -14,
+   "group": "effect"
+  },
+  "pick-break": {
+   "seconds": 1.509,
+   "attack": 0.0004,
+   "level": -13,
+   "group": "effect"
+  },
+  "gold-1": {
+   "seconds": 0.42,
+   "attack": 0.0001,
+   "level": -25,
+   "group": "effect"
+  },
+  "gold-2": {
+   "seconds": 0.42,
+   "attack": 0.0001,
+   "level": -25,
+   "group": "effect"
+  },
+  "gold-3": {
+   "seconds": 0.42,
+   "attack": 0.0001,
+   "level": -25,
+   "group": "effect"
+  },
+  "gold-4": {
+   "seconds": 0.42,
+   "attack": 0.0,
+   "level": -25,
+   "group": "effect"
+  },
+  "gold-bonus": {
+   "seconds": 1.35,
+   "attack": 0.0001,
+   "level": -15,
+   "group": "music"
+  },
+  "room-crack": {
+   "seconds": 0.7,
+   "attack": 0.0005,
+   "level": -14,
+   "group": "effect"
+  },
+  "room-fall": {
+   "seconds": 1.079,
+   "attack": 0.0004,
+   "level": -11,
+   "group": "effect"
+  },
+  "room-boot-1": {
+   "seconds": 0.291,
+   "attack": 0.0013,
+   "level": -27,
+   "group": "effect"
+  },
+  "room-boot-2": {
+   "seconds": 0.294,
+   "attack": 0.0021,
+   "level": -27,
+   "group": "effect"
+  },
+  "room-boot-3": {
+   "seconds": 0.312,
+   "attack": 0.0012,
+   "level": -27,
+   "group": "effect"
+  },
+  "room-shoe-1": {
+   "seconds": 0.254,
+   "attack": 0.0016,
+   "level": -30,
+   "group": "effect"
+  },
+  "room-shoe-2": {
+   "seconds": 0.253,
+   "attack": 0.0017,
+   "level": -30,
+   "group": "effect"
+  },
+  "room-shoe-3": {
+   "seconds": 0.256,
+   "attack": 0.0024,
+   "level": -30,
+   "group": "effect"
+  },
+  "room-arrive": {
+   "seconds": 2.45,
+   "attack": 0.0001,
+   "level": -18,
+   "group": "music"
+  },
+  "room-tone": {
+   "seconds": 12.25,
+   "attack": 0.0009,
+   "level": -36,
+   "loop": 12.0,
+   "group": "effect"
   }
  }
 }

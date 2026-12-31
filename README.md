@@ -34,10 +34,14 @@ Press H for controls. Move together with WASD and arrows. Dodge with Space and r
 
 See [architecture and balance settings](docs/architecture.md). Run `bun run validate:content` to check the game data.
 
+**Picture HUD** · No words in normal play. H opens a help page for a grown-up. `?debug` shows the words of a developer. See [the HUD](docs/playtests/hud/README.md).
+
 **Sweep drill** · T enters or leaves practice. F3 toggles trainer details. Enter resets both players. See [controls and evidence](docs/playtests/trainer/README.md).
 
 **Beat the tree** · Press B, or throw at the tree in the meadow from near. Three team hits win the golden pickaxe. M mutes. See [rules and evidence](docs/playtests/treefight/README.md).
 
 **Dig for gold** · Go down the blue stairs with the golden pickaxe. E (P1) or K (P2) swings at the gold wall and at the pillars. See [the first room](docs/playtests/first-room/README.md).
+
+**Secret slime** · It hides in the bushes on the left of the meadow. One hero stands before it, the other hits its red side. It gives silver. The place is a proposal. See [the slime](docs/playtests/slime/README.md).
 
 **Blue stairs** · Walk past the tree on the right and follow the pale road. The gate opens by itself. See [route and evidence](docs/playtests/route/README.md).

@@ -2,7 +2,7 @@
 //
 //   const room = await createFirstRoom(T, GLTFLoader, { seed: 1 });
 //   scene.add(room.root);                       // lights and dark are inside root
-//   room.coreMatrix(0, cube.matrix);            // your voxel cubes: pillar 0 to 3. seamMatrix(0 or 1) for the ore
+//   room.coreMatrix(0, cube.matrix);            // your voxel cubes: pillar 0 to 3. seamMatrix(0 to 3) for the ore
 //   room.pillar(0, "collapsed", { tick });      // the caller decides when. The kit holds no damage state
 //   room.reveal(0.5);                           // how much of the door shows. 0 is plain wall
 //   room.door("open", { tick });
@@ -45,7 +45,7 @@ export async function createFirstRoom(T, GLTFLoader, options = {}) {
     uGlint: { value: 1 }, uMove: { value: reducedMotion ? 0 : 1 }, uFound: { value: 0 }, uHint: { value: 0 }, uHome: { value: new T.Matrix4() }, uGhost: { value: 0 }, uCave: { value: 1 },
   };
 
-  /** Lambert stone with four additions: a dithered window in front of a hero, gold that glints, the picture of the moon on the landing, and dark with distance. */
+  /** Lambert stone with five additions: a dithered window in front of a hero, gold that glints, the shine of the gold wall on the stone round it, the picture of the moon on the landing, and dark with distance. */
   function stone(door) {
     const material = own(new T.MeshLambertMaterial({ vertexColors: true, flatShading: true, map }));
     material.onBeforeCompile = (s) => {
@@ -62,7 +62,8 @@ vIn = (uHome * vec4(vAt, 1.)).xyz;`);
 uniform float uTime, uGlint, uMove, uFound, uHint, uGhost, uCave; uniform vec3 uHero[2]; varying vec3 vAt, vIn; varying float vGlow;${BAYER}${MOON}`)
         .replace("#include <color_fragment>", `#include <color_fragment>
 ${door ? "if (uGhost > frBayer(gl_FragCoord.xy)) discard;" : ""}
-for (int i = 0; i < 2; i++) { // stone between the eye and a hero opens in a dithered window
+if (vGlow > .4 && vGlow < .6 && uCave * 1.5 < frBayer(gl_FragCoord.xy)) discard; // the rock behind the walls comes with the dark of the cave: from the gate nobody sees it
+if (vGlow < .2 || vGlow > .3) for (int i = 0; i < 2; i++) { // rubble is low and stays solid. Other stone between the eye and a hero opens in a dithered window
   vec3 d = uHero[i] - cameraPosition; float t = dot(vAt - cameraPosition, d) / dot(d, d);
   if (t > 0. && t < .97 && vIn.y > .1) {
     float r = length(vAt - cameraPosition - d * t) / t;
@@ -70,6 +71,9 @@ for (int i = 0; i < 2; i++) { // stone between the eye and a hero opens in a dit
         .replace("#include <opaque_fragment>", `
 { vec2 l = floor((vIn.xz - vec2(${layout.door.x.toFixed(2)}, ${(layout.door.z + 0.05).toFixed(2)})) * 16.) / 16.; float k = length(l * vec2(.8, 1.)); // light from the gap of the door lies on the floor
   if (vIn.y < .06) outgoingLight += (diffuseColor.rgb + .05) * vec3(.40, .80, 1.) * uHint * 1.6 * floor(6. * max(0., 1. - k / 1.5) + frBayer(gl_FragCoord.xy)) / 6.; }
+{ vec3 l = floor(vIn * 14.) / 14.; float k = length(max(abs(l - vec3(-1., .8, -9.8)) - vec3(.95, .2, .15), 0.) * vec3(1., .8, .7)); // the gold wall shines warm on the stone round it
+  k = uGlint * (.85 + .1 * sin(uTime * 1.3) * uMove) * floor(7. * pow(max(0., 1. - k / 1.35), 1.2) + frBayer(gl_FragCoord.xy)) / 7.;
+  outgoingLight = mix(outgoingLight, vec3(1., .46, .07) * (.17 + 2.5 * dot(outgoingLight, vec3(.3, .5, .2))), min(.9, k)); }
 { vec2 p = floor(vec2(vIn.x + .12, -(vIn.z + 1.2)) * 17.); vec4 moon = frMoon(p); // the moon shines down the stairs
   if (vIn.y < .06 && vIn.y > -.05) outgoingLight = mix(outgoingLight * mix(.5, 1., smoothstep(16., 27., length(p))), moon.rgb * vec3(.62, .68, .86) * (.45 + .55 * diffuseColor.g), moon.a * .82); }
 ${door ? "outgoingLight = mix(outgoingLight, vec3(.55, .88, 1.) * (.85 + .15 * sin(uTime * 3.) * uMove), step(.97, vGlow) * uFound);"
@@ -113,6 +117,10 @@ ${door ? "outgoingLight = mix(outgoingLight, vec3(.55, .88, 1.) * (.85 + .15 * s
   const lit = items.filter((i) => /^tuft/.test(i.mesh)), solid = items.filter((i) => !lit.includes(i));
   const body = batch([...solid, ...feet, ...covers], [..."abc"].map((k) => "foot-cracked-" + k), kit, "RoomStone");
   body.mesh.castShadow = body.mesh.receiveShadow = true;
+  // The game draws its heroes in a pass of their own, over the world. These copies of the rubble have depth but no colour: in that pass they hide the feet of a hero who stands behind the low wall.
+  const cover = new T.Group(), unseen = own(new T.MeshBasicMaterial({ colorWrite: false }));
+  cover.name = "RubbleDepth";
+  for (const c of covers) { const n = new T.Mesh(source[c.mesh], unseen); n.renderOrder = -1; n.layers.set(1); n.visible = false; n.matrixAutoUpdate = false; cover.add(n); }
   const snails = solid.filter((i) => i.mesh === "snail"), shells = snails.map((s) => ({ ...s, mesh: "shell" }));
   const glows = batch([...lit, ...shells], [], glow, "RoomGlow");
 
@@ -230,7 +238,8 @@ void main(){ vec3 p = position; float t = uTime * uMove; p.y = mod(p.y + t * (.0
     body.mesh.setVisibleAt(feet[i].id, !!foot);
     body.mesh.setVisibleAt(covers[i].id, !!down);
     if (foot) body.mesh.setMatrixAt(feet[i].id, place(spot.x, -foot.drop, spot.z, feet[i].yaw, 1, foot.tilt));
-    if (down) body.mesh.setMatrixAt(covers[i].id, place(spot.x, -down.cover.drop, spot.z, covers[i].yaw));
+    const hides = cover.children[i]; hides.visible = !!down;
+    if (down) { hides.matrix.copy(place(spot.x, -down.cover.drop, spot.z, covers[i].yaw)); hides.matrixWorldNeedsUpdate = true; body.mesh.setMatrixAt(covers[i].id, hides.matrix); }
     p.moving = !!down?.foot;
     moon.shadow.needsUpdate = true;
   }
@@ -239,11 +248,13 @@ void main(){ vec3 p = position; float t = uTime * uMove; p.y = mod(p.y + t * (.0
 
   return {
     root, layout,
+    /** The depth of the rubble, on layer 1 and without colour. A game with a pass of its own for the heroes adds it to that scene, at the place of root. */
+    cover,
     get activeChips() { return puff.count; },
     get lights() { return [moon, shade, ...lamps]; },
     /** Where the 512 mm cube of a pillar stands, in the space of root. Set cube.matrixAutoUpdate = false when you write into cube.matrix. */
     coreMatrix(i, target = new T.Matrix4()) { pillar(i); return target.makeTranslation(...layout.pillars[i].core); },
-    /** The two cubes of the ore: 0 is left, 1 is right. */
+    /** The four cubes of the ore, 0 to 3 from left to right. */
     seamMatrix(i, target = new T.Matrix4()) { const c = layout.seam.cores[i]; if (!c) throw new RangeError("Unknown ore cube " + i); return target.makeTranslation(...c); },
     /** "intact" | "damaged" | "collapsed". Any order, any number of times. With a tick the foot sinks and the broken shaft rises as low cover. Without it the change is at once. */
     pillar(i, to, { tick } = {}) {
@@ -271,9 +282,9 @@ void main(){ vec3 p = position; float t = uTime * uMove; p.y = mod(p.y + t * (.0
     ambience,
     /** The ore glints until you say that it is empty. */
     glint(on) { state.seam = !!on; },
-    /** Chips from a hit. on is a pillar 0 to 3, or "ore-0" or "ore-1". pointMm is the hit on the cube in its own 0 to 511 millimetres. */
+    /** Chips from a hit. on is a pillar 0 to 3, or "ore-0" to "ore-3". pointMm is the hit on the cube in its own 0 to 511 millimetres. */
     burst(on, options) {
-      const tick = tickOf(options), { pointMm = null, seed = 0 } = options, ore = /^ore-([01])$/.exec(on);
+      const tick = tickOf(options), { pointMm = null, seed = 0 } = options, ore = /^ore-([0-3])$/.exec(on);
       const at = ore ? layout.seam.cores[ore[1]] : pillar(on) && layout.pillars[on].core;
       const point = pointMm && { x: pointMm.x / 1000 - 0.256, y: pointMm.y / 1000 - 0.256 + at[1], z: pointMm.z / 1000 - 0.256 };
       throwChips(at[0], at[2], tick, seed, ore ? gold : point ? teal : pale, point ?? (ore ? { x: 0, y: at[1], z: 0.27 } : null));
@@ -323,7 +334,7 @@ void main(){ vec3 p = position; float t = uTime * uMove; p.y = mod(p.y + t * (.0
     dispose() {
       if (disposed) return;
       disposed = true;
-      root.removeFromParent();
+      root.removeFromParent(); cover.removeFromParent();
       live.length = 0;
       body.mesh.dispose(); glows.mesh.dispose(); puff.dispose(); moon.dispose();
       for (const x of owned) x.dispose();

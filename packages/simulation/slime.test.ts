@@ -83,7 +83,7 @@ describe("slime.json content validation", () => {
       { ...slime, hopCooldownTicks: -1 },
       { ...slime, safeHitTicks: 0 },
       { ...slime, redHitCueTicks: 0 },
-      { ...slime, dropGold: -1 },
+      { ...slime, dropSilver: -1 },
       { ...slime, wakeTicks: 3601 },
     ];
 
@@ -312,7 +312,7 @@ describe("createSlime, stepSlime, resetSlime, and replaySlime", () => {
       }),
     );
 
-    // Advance redHitCueTicks -> explodes once and emits party dropGold
+    // Advance redHitCueTicks -> explodes once and emits party dropSilver
     for (let t = 0; t < slime.redHitCueTicks; t++) {
       const sStep = stepSlime(state, players, [], ROOM_BOUNDS);
       state = sStep.state;
@@ -322,12 +322,17 @@ describe("createSlime, stepSlime, resetSlime, and replaySlime", () => {
     expect(state.phase).toBe("exploded");
     expect(state.exploded).toBe(true);
     expect(collected.filter((e) => e.type === "exploded")).toHaveLength(1);
+    // Logan: the slime gives silver. No event of it is gold, and a reset takes the silver back.
+    expect(state.partySilver).toBe(slime.dropSilver);
+    expect(collected.some((e) => (e.type as string) === "goldGained")).toBe(false);
+    expect(resetSlime().partySilver).toBe(0);
     expect(collected).toContainEqual({
-      type: "goldGained",
+      type: "silverGained",
       slot: 2,
       hitId: "coop-pick-1",
-      amount: slime.dropGold,
+      amount: slime.dropSilver,
       reason: "slime_drop",
+      partySilver: slime.dropSilver,
       position: { x: state.x, z: state.z },
     });
 
@@ -519,7 +524,7 @@ describe("createSlime, stepSlime, resetSlime, and replaySlime", () => {
     );
   });
 
-  test("two red hits on the same tick produce strictly one redHit, one explosion, and one gold drop, and deduplicates hitIds", () => {
+  test("two red hits on the same tick produce strictly one redHit, one explosion, and one silver drop, and deduplicates hitIds", () => {
     const ahead: readonly Player[] = [
       { slot: 1, x: slime.spawnXMetres, z: slime.spawnZMetres - 1.5, dodgeTicks: 0 },
     ];
@@ -558,7 +563,7 @@ describe("createSlime, stepSlime, resetSlime, and replaySlime", () => {
 
     expect(allEvents.filter((e) => e.type === "redHit")).toHaveLength(1);
     expect(allEvents.filter((e) => e.type === "exploded")).toHaveLength(1);
-    expect(allEvents.filter((e) => e.type === "goldGained")).toHaveLength(1);
+    expect(allEvents.filter((e) => e.type === "silverGained")).toHaveLength(1);
   });
 
   test("resetSlime returns exact initial state, replaySlime reproduces identical state, and frozen inputs are never mutated", () => {
@@ -630,7 +635,7 @@ describe("createSlime, stepSlime, resetSlime, and replaySlime", () => {
       redArcDegrees: 60, // narrower 60 deg red arc (+/- 30 deg from rear)
       turnRateDegPerTick: 2,
       redHitCueTicks: 4,
-      dropGold: 120,
+      dropSilver: 120,
     });
 
     let state = createSlime(altConfig);
@@ -673,7 +678,7 @@ describe("createSlime, stepSlime, resetSlime, and replaySlime", () => {
       expect.objectContaining({ type: "safeHit", hitId: "alt-45" }),
     );
 
-    // Direct rear hit (+Z) explodes in 4 ticks and drops 120 gold
+    // Direct rear hit (+Z) explodes in 4 ticks and drops 120 silver
     const rearStrike: PropStrikeSegment = {
       attackId: "alt-rear",
       slot: 2,
@@ -699,11 +704,12 @@ describe("createSlime, stepSlime, resetSlime, and replaySlime", () => {
     }
     expect(state.phase).toBe("exploded");
     expect(popEvents).toContainEqual({
-      type: "goldGained",
+      type: "silverGained",
       slot: 2,
       hitId: "alt-rear",
       amount: 120,
       reason: "slime_drop",
+      partySilver: 120,
       position: { x: 2, z: -2 },
     });
   });

@@ -32,12 +32,14 @@ export interface FirstRoomLayout {
 }
 export interface FirstRoom<Group = object, Matrix4 = object> {
   readonly root: Group;
+  /** The depth of the rubble, on layer 1 and without colour. Add it to the scene of the heroes, at the place of root, when the heroes have a pass of their own: then low rubble hides the feet of a hero behind it. */
+  readonly cover: Group;
   readonly layout: FirstRoomLayout;
   readonly activeChips: number;
   readonly lights: object[];
   /** Place of the 512 mm cube of pillar 0 to 3, in the space of root. */
   coreMatrix(pillar: number, target?: Matrix4): Matrix4;
-  /** Place of the ore cubes: 0 left, 1 right. */
+  /** Place of the four ore cubes, 0 to 3 from left to right. */
   seamMatrix(cube: number, target?: Matrix4): Matrix4;
   pillar(id: number, state: PillarState, at?: { tick?: number }): void;
   door(state: DoorState, at?: { tick?: number }): void;
@@ -47,7 +49,7 @@ export interface FirstRoom<Group = object, Matrix4 = object> {
   ambience(mood: { lights?: number; cave?: number }): void;
   glint(on: boolean): void;
   /** Chips from a hit on pillar 0 to 3 or on the ore. pointMm is the hit on the cube in its own 0 to 511 millimetres. */
-  burst(on: number | "ore-0" | "ore-1", at: { tick: number; pointMm?: Point | null; seed?: number }): void;
+  burst(on: number | "ore-0" | "ore-1" | "ore-2" | "ore-3", at: { tick: number; pointMm?: Point | null; seed?: number }): void;
   read(): { seed: number; pillars: { state: PillarState; variant: string }[]; door: DoorState; reveal: number; glint: boolean; lights: number; cave: number };
   sample(tick: number): void;
   view(camera: object, heroes: { x: number; y?: number; z: number }[]): void;

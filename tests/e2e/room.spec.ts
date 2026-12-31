@@ -70,7 +70,7 @@ if (!isBun) {
   register(pw.test, pw.expect);
 }
 
-/** In front of the ore, between its two cubes. */
+/** In front of the ore, at the middle of its four cubes. */
 const ORE = [6.4, -49.4] as const;
 /** The right pillar at the entrance of the room, and a place south of it. */
 const PILLAR = { id: 1, x: 10.2, z: -44.62 };
@@ -340,8 +340,9 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
   const sum = (list: Cube[], key: "hp" | "removed") => list.reduce((n, c) => n + c[key], 0);
   const goldShown = (page: Page) =>
     page.evaluate(() => {
-      const el = document.querySelector<HTMLElement>("#gold")!;
-      return el.hidden ? null : el.innerText.trim();
+      const el = document.querySelector<HTMLElement>("#hud .lw-gold")!;
+      const digits = [...el.querySelectorAll<HTMLElement>(".lw-digits i")];
+      return el.hidden ? null : digits.map((n) => n.dataset.sprite!.slice(-1)).join("");
     });
   function expectFramed(f: DebugFrame) {
     for (const [x, y, z] of f.heads) {
@@ -387,9 +388,9 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     const start = await open(page, { size: { width: 390, height: 844 } });
     await view(page, "low");
     await arrive(page, info, "portrait", start);
-    await expect(page.locator("header h1")).toHaveText("First Room");
+    await expect(page).toHaveTitle(/ · First Room$/);
     await page.keyboard.press("Enter");
-    await expect(page.locator("header h1")).toHaveText("Windfall Meadow");
+    await expect(page).toHaveTitle(/ · Windfall Meadow$/);
     expect(errors.get(page)).toEqual([]);
   });
 
@@ -447,21 +448,21 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
       expect(sum(cubes(swinging, "ore"), "removed")).toBe(0);
       const one = await until(page, "the first gold", (f) => f.room.gold.party > 0);
       expect(one.room.gold).toEqual({ party: 10, players: { 1: 10, 2: 0 } });
-      expect(sum(cubes(one, "ore"), "hp")).toBe(175);
+      expect(sum(cubes(one, "ore"), "hp")).toBe(375);
       expect(sum(cubes(one, "ore"), "removed")).toBeGreaterThan(10_000);
       expect(await goldShown(page)).toBe("10");
       await until(page, "the pickaxe to go away", (f) => f.clips[0][0] === "Idle");
       const rest = await ticks(page, 10);
       expect(rest.room.held).toEqual([false, false]);
-      // Swing at 0, whoosh at 14, the strike at 18 and the gold 4 later.
+      // Swing at 0, whoosh at 12, the strike at 18 and the gold 4 later.
       const [whoosh, hit, coins, ...more] = rest.sound.fired;
       expect([whoosh.sound, hit.sound, coins.sound]).toEqual([
-        "slime-turn",
-        "slime-rattle",
-        "slime-drops",
+        "pick-swing",
+        "pick-ore-1",
+        "gold-1",
       ]);
       expect(more).toEqual([]);
-      expect([hit.tick - whoosh.tick, coins.tick - hit.tick]).toEqual([STRIKE - 14, 4]);
+      expect([hit.tick - whoosh.tick, coins.tick - hit.tick]).toEqual([STRIKE - 12, 4]);
 
       // The same place again: the hero did not move.
       const two = await swing(page, 0);
@@ -479,7 +480,7 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
 
       // The fourth strike breaks the cube and pays the bonus once.
       const [hurt] = cubes(await frame(page), "ore").filter((c) => c.hp === 25);
-      const x = hurt.propId === "ore-0" ? 6.14 : 6.66;
+      const x = [5.632, 6.144, 6.656, 7.168][Number(hurt.propId.slice(4))];
       await drive(page, [[x, ORE[1]], null], 0.2);
       await north(page, 0);
       const four = await swing(page, 0);

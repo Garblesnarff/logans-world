@@ -1,11 +1,34 @@
-// The sounds of the tree, the secret slime and the reward. Web Audio only: it never changes the game.
+// The sounds of the tree, the secret slime, the reward, the golden pickaxe and the first room. Web Audio only: it never changes the game.
 // Each address is a literal, so that a production build finds the files.
 import facts from "./sounds.json";
 export { facts };
 
 const FILES = {
+  "gold-1": new URL("./sounds/gold-1.mp3", import.meta.url).href,
+  "gold-2": new URL("./sounds/gold-2.mp3", import.meta.url).href,
+  "gold-3": new URL("./sounds/gold-3.mp3", import.meta.url).href,
+  "gold-4": new URL("./sounds/gold-4.mp3", import.meta.url).href,
+  "gold-bonus": new URL("./sounds/gold-bonus.mp3", import.meta.url).href,
+  "pick-break": new URL("./sounds/pick-break.mp3", import.meta.url).href,
+  "pick-miss": new URL("./sounds/pick-miss.mp3", import.meta.url).href,
+  "pick-ore-1": new URL("./sounds/pick-ore-1.mp3", import.meta.url).href,
+  "pick-ore-2": new URL("./sounds/pick-ore-2.mp3", import.meta.url).href,
+  "pick-ore-3": new URL("./sounds/pick-ore-3.mp3", import.meta.url).href,
+  "pick-stone-1": new URL("./sounds/pick-stone-1.mp3", import.meta.url).href,
+  "pick-stone-2": new URL("./sounds/pick-stone-2.mp3", import.meta.url).href,
+  "pick-swing": new URL("./sounds/pick-swing.mp3", import.meta.url).href,
   "reward-land": new URL("./sounds/reward-land.mp3", import.meta.url).href,
   "reward-take": new URL("./sounds/reward-take.mp3", import.meta.url).href,
+  "room-arrive": new URL("./sounds/room-arrive.mp3", import.meta.url).href,
+  "room-boot-1": new URL("./sounds/room-boot-1.mp3", import.meta.url).href,
+  "room-boot-2": new URL("./sounds/room-boot-2.mp3", import.meta.url).href,
+  "room-boot-3": new URL("./sounds/room-boot-3.mp3", import.meta.url).href,
+  "room-crack": new URL("./sounds/room-crack.mp3", import.meta.url).href,
+  "room-fall": new URL("./sounds/room-fall.mp3", import.meta.url).href,
+  "room-shoe-1": new URL("./sounds/room-shoe-1.mp3", import.meta.url).href,
+  "room-shoe-2": new URL("./sounds/room-shoe-2.mp3", import.meta.url).href,
+  "room-shoe-3": new URL("./sounds/room-shoe-3.mp3", import.meta.url).href,
+  "room-tone": new URL("./sounds/room-tone.mp3", import.meta.url).href,
   "slime-bounce": new URL("./sounds/slime-bounce.mp3", import.meta.url).href,
   "slime-crumble": new URL("./sounds/slime-crumble.mp3", import.meta.url).href,
   "slime-drops": new URL("./sounds/slime-drops.mp3", import.meta.url).href,
@@ -46,7 +69,9 @@ const hash = (text) => { let h = 2166136261; for (const c of String(text)) h = M
 export async function createFirstSounds({ output = null, fetch: get = (...a) => fetch(...a) } = {}) {
   const bytes = new Map(await Promise.all(Object.entries(FILES).map(async ([name, url]) => { const r = await get(url); if (!r.ok) fail(`${url} gave ${r.status}`); return [name, await r.arrayBuffer()]; })));
   let context = null, own = false, bus = null, limit = null, top = null, ready = null, dead = false, last = null;
-  const buffers = new Map(), skip = new Map(), groups = { voice: 1, effect: 1, music: 1 }, nodes = {}, running = new Map(), seen = new Set(), live = new Set();
+  const buffers = new Map(), skip = new Map(), groups = { voice: 1, effect: 1, music: 1 }, nodes = {}, running = new Map(), seen = new Set(), live = new Set(), turns = new Map();
+  /** A cue with some sounds takes them in turn, so none comes two times in a row. */
+  const pick = (cue, act) => { const [at, name] = cue; if (typeof name === "string") return name; const key = act + at, n = turns.get(key) ?? 0; turns.set(key, n + 1); return name[n % name.length]; };
 
   async function open() {
     if (output) context = output.context; else { context = new AudioContext({ latencyHint: "interactive" }); own = true; }
@@ -67,14 +92,17 @@ export async function createFirstSounds({ output = null, fetch: get = (...a) => 
   }
   function sound(name, id, key, { gain = 1, pan = 0 }) {
     if (!buffers.has(name) || dead) return null;
-    const same = [...live].filter((v) => v.name === name); if (same.length >= SAME) end(same[0]); if (live.size >= VOICES) end([...live][0]);
-    const source = context.createBufferSource(), level = context.createGain(), side = context.createStereoPanner(), group = facts.sounds[name].group, voice = { name, id, source, level, side };
+    const { loop } = facts.sounds[name], short = [...live].filter((v) => !v.loop), same = short.filter((v) => v.name === name); if (!loop) { if (same.length >= SAME) end(same[0]); if (short.length >= VOICES) end(short[0]); }
+    const source = context.createBufferSource(), level = context.createGain(), side = context.createStereoPanner(), group = facts.sounds[name].group, voice = { name, id, source, level, side, loop };
     source.buffer = buffers.get(name); level.gain.value = gain; side.pan.value = Math.max(-0.8, Math.min(0.8, pan));
     // The same event always has the same small change of pitch. Music keeps its pitch, and so does a sound that must fill a set time.
     if (group === "effect" && !["slime-swell", "tree-drill", "tree-burst"].includes(name)) source.playbackRate.value = 0.95 + 0.1 * hash(key + name);
-    source.connect(level); level.connect(side); side.connect(nodes[group]); source.onended = () => { live.delete(voice); side.disconnect(); }; source.start(context.currentTime, skip.get(name)); live.add(voice); return voice;
+    source.connect(level); level.connect(side); side.connect(nodes[group]); source.onended = () => { live.delete(voice); side.disconnect(); }; 
+    // A loop goes round inside its file, one whole period, so it has no seam. It comes in softly.
+    if (loop) { source.loop = true; source.loopStart = skip.get(name) + 0.1; source.loopEnd = source.loopStart + loop; source.playbackRate.value = 1; const t = context.currentTime; level.gain.setValueAtTime(0, t); level.gain.linearRampToValueAtTime(gain, t + 0.5); }
+    source.start(context.currentTime, skip.get(name)); live.add(voice); return voice;
   }
-  function end(voice) { if (!live.delete(voice)) return; const t = context.currentTime; voice.level.gain.setValueAtTime(voice.level.gain.value, t); voice.level.gain.linearRampToValueAtTime(0, t + 0.03); voice.source.stop(t + 0.035); }
+  function end(voice) { if (!live.delete(voice)) return; const t = context.currentTime, long = voice.loop ? 0.4 : 0.03; voice.level.gain.cancelScheduledValues(t); voice.level.gain.setValueAtTime(voice.level.gain.value, t); voice.level.gain.linearRampToValueAtTime(0, t + long); voice.source.stop(t + long + 0.005); }
 
   const kit = {
     facts,
@@ -84,25 +112,27 @@ export async function createFirstSounds({ output = null, fetch: get = (...a) => 
     start(act, { id, tick, gain = 1, pan = 0 } = {}) {
       if (!Object.hasOwn(facts.acts, act)) fail(`no act "${act}"`); if (id === undefined || id === null) fail("start() needs the id of the event"); if (!Number.isFinite(tick)) fail("start() needs a tick"); if (!Number.isFinite(gain) || !Number.isFinite(pan)) fail("gain and pan must be numbers");
       if (seen.has(id)) return false; seen.add(id);
-      running.set(id, { act: facts.acts[act], tick, gain, pan, next: tick }); return true;
+      running.set(id, { name: act, act: facts.acts[act], tick, gain, pan, next: tick }); return true;
     },
     /** Plays each cue up to this tick, one time. A cue that is more than 12 ticks late (a sleeping tab) is left out. */
     sample(tick) {
       if (!Number.isFinite(tick)) fail("sample() needs a tick"); last = tick; const played = [];
       for (const [id, r] of running) {
-        const { cues, ticks, loop } = r.act; if (tick < r.next) continue;
+        const { cues, ticks, loop, hold } = r.act; if (tick < r.next) continue;
+        // A sound that stays: it starts as soon as the audio is awake, and ends only with stop() or clear().
+        if (hold) { if (ready && !r.voice && (r.voice = sound(cues[0][1], id, id, r))) played.push(cues[0][1]); continue; }
         const from = Math.max(r.next, tick - LATE), first = loop ? Math.max(0, Math.floor((from - r.tick) / ticks)) : 0, to = loop ? Math.floor((tick - r.tick) / ticks) : 0;
-        for (let k = first; k <= to; k++) for (const [at, name] of cues) { const due = r.tick + k * ticks + at; if (due >= from && due <= tick) { played.push(name); if (ready) sound(name, id, `${id}:${k}:${at}`, r); } }
+        for (let k = first; k <= to; k++) for (const cue of cues) { const at = cue[0], due = r.tick + k * ticks + at; if (due >= from && due <= tick) { const name = pick(cue, r.name); played.push(name); if (ready) sound(name, id, `${id}:${k}:${at}`, r); } }
         r.next = tick + 1e-6; if (!loop && tick - r.tick > ticks) running.delete(id);
       }
       return played;
     },
-    /** Stops one act, with a fade of 30 ms: the act that takes its place starts under a new ID. */
+    /** Stops one act, with a fade of 30 ms (a sound that stays: 0.4 s). The act that takes its place starts under a new ID. */
     stop(id) { running.delete(id); for (const v of [...live]) if (v.id === id) end(v); },
     /** group: "voice", "effect" or "music". value: 0 to 1. */
     volume(group, value) { if (!Object.hasOwn(groups, group)) fail(`no group "${group}"`); if (!(value >= 0 && value <= 1)) fail("a volume is from 0 to 1"); groups[group] = value; nodes[group]?.gain.setTargetAtTime(value, context.currentTime, 0.02); },
     /** Silence, and no memory of an event. For a new round. */
-    clear() { running.clear(); seen.clear(); for (const v of [...live]) end(v); last = null; },
+    clear() { running.clear(); seen.clear(); turns.clear(); for (const v of [...live]) end(v); last = null; },
     read() { return { tick: last, state: context?.state ?? "locked", acts: running.size, sounding: [...live].map((v) => v.name), volumes: { ...groups } }; },
     async dispose() { if (dead) return; dead = true; running.clear(); seen.clear(); for (const v of [...live]) end(v); try { await ready; } catch { /* the load failed: there is nothing to free */ } limit?.disconnect(); top?.disconnect(); bytes.clear(); buffers.clear(); if (own) await context.close(); },
   };

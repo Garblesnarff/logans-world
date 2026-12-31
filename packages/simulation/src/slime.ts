@@ -72,6 +72,8 @@ export interface SlimeState {
   readonly redHitBy: SlimeRedHitSource | null;
   /** True once the slime has exploded (guards once-only explosion and drop). */
   readonly exploded: boolean;
+  /** Silver that this slime gave to the party. Gold comes only from mining. */
+  readonly partySilver: number;
 }
 
 export interface SlimeWokeEvent {
@@ -121,12 +123,14 @@ export interface SlimeExplodedEvent {
   readonly yaw: number;
 }
 
-export interface SlimeGoldDroppedEvent {
-  readonly type: "goldGained";
+export interface SlimeSilverGainedEvent {
+  readonly type: "silverGained";
   readonly slot: Slot;
   readonly hitId: string;
   readonly amount: number;
   readonly reason: "slime_drop";
+  /** The silver of the party after this drop. */
+  readonly partySilver: number;
   readonly position: Vec2XZ;
 }
 
@@ -137,7 +141,7 @@ export type SlimeEvent =
   | SlimeNeedsFriendEvent
   | SlimeRedHitEvent
   | SlimeExplodedEvent
-  | SlimeGoldDroppedEvent;
+  | SlimeSilverGainedEvent;
 
 export interface SlimeStepResult {
   readonly state: SlimeState;
@@ -391,6 +395,7 @@ export function createSlime(config: SlimeConfig = slime): SlimeState {
     seenHitIds: [],
     redHitBy: null,
     exploded: false,
+    partySilver: 0,
   };
 }
 
@@ -443,6 +448,7 @@ export function stepSlime(
     ? { slot: state.redHitBy.slot, hitId: state.redHitBy.hitId }
     : null;
   let exploded = state.exploded;
+  let partySilver = state.partySilver;
 
   const events: SlimeEvent[] = [];
   const nearest = findNearestPlayer(x, z, players);
@@ -513,13 +519,15 @@ export function stepSlime(
         position: { x, z },
         yaw,
       });
-      if (config.dropGold > 0 && redHitBy !== null) {
+      if (config.dropSilver > 0 && redHitBy !== null) {
+        partySilver += config.dropSilver;
         events.push({
-          type: "goldGained",
+          type: "silverGained",
           slot: redHitBy.slot,
           hitId: redHitBy.hitId,
-          amount: config.dropGold,
+          amount: config.dropSilver,
           reason: "slime_drop",
+          partySilver,
           position: { x, z },
         });
       }
@@ -786,6 +794,7 @@ export function stepSlime(
       seenHitIds,
       redHitBy,
       exploded,
+      partySilver,
     },
     events,
     contacts,

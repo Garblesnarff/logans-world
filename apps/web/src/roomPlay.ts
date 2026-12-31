@@ -10,13 +10,14 @@ import {
   createMining,
   miningBreakableConfig,
   stepMining,
+  type MiningEvent,
   type MiningPropSpec,
   type PillarCoverRecord,
 } from "../../../packages/simulation/src/mining";
 import { resolveCarvePoint } from "../../../packages/simulation/src/carvePoint";
 import type { Vec3Mm } from "../../../packages/simulation/src/breakable";
-import { type Player, TICKS_PER_SECOND, type Slot } from "@logans-world/simulation";
-import { WALK_SPEED_MPS } from "../../../packages/simulation/src/movement";
+import type { Player, Slot } from "@logans-world/simulation";
+import { pushOut } from "./pushOut";
 import { Stone } from "../voxel/field";
 import { layout } from "./roomFloor";
 import type { Route } from "./route";
@@ -52,9 +53,10 @@ export type Change =
     }
   | { type: "broken"; cube: number };
 
-/** The most that rubble moves a hero in one tick, in metres: walking speed. */
-const PUSH = WALK_SPEED_MPS / TICKS_PER_SECOND;
-const PILLARS = layout.pillars.length;
+/** Gold that a cube gave on this tick, and the middle of that cube. */
+export type Gain = { amount: number; at: { x: number; y: number; z: number } };
+
+export const PILLARS = layout.pillars.length;
 
 export function roomPlay(route: Route) {
   const quarter = (route.place.yaw / Math.PI) * 2;
@@ -65,7 +67,7 @@ export function roomPlay(route: Route) {
     ...route.fromRoom({ x, z }),
     y: floor + y,
   });
-  /** The four pillars, then the two cubes of the ore. */
+  /** The four pillars, then the four cubes of the ore. */
   const centres = [...layout.pillars.map((p) => p.core), ...layout.seam.cores].map(at);
   const props: MiningPropSpec[] = centres.map((c, i) => {
     const material = i < PILLARS ? "pillar" : "ore",
@@ -91,6 +93,8 @@ export function roomPlay(route: Route) {
   const throws = throwing(centres, () => floor);
   let state = createMining(props);
   const moments: RoomMoment[] = [];
+  let gains: Gain[] = [];
+  let events: readonly MiningEvent[] = [];
 
   /** Broken pillars block with the low cover that the rules publish. */
   function solid(): { centre: Point; radius: number }[] {
@@ -108,6 +112,13 @@ export function roomPlay(route: Route) {
     get state() {
       return state;
     },
+    get gains(): readonly Gain[] {
+      return gains;
+    },
+    /** What the mining rules said on this tick, as they said it. A pickaxe swing can hit more than cubes. */
+    get events() {
+      return events;
+    },
     /** Ticks since the press of this swing, or -1. */
     swingAge: (i: number) => state.swings[i].age,
     reset() {
@@ -115,22 +126,12 @@ export function roomPlay(route: Route) {
       cores.forEach((c) => c.reset());
       throws.reset();
       moments.length = 0;
+      gains = [];
+      events = [];
     },
     /** Keeps a hero out of the pillars. Fresh rubble pushes out at walking speed. */
     keepOut(from: Point, to: Point): Point {
-      let { x, z } = to;
-      for (const { centre, radius } of solid()) {
-        const dx = x - centre.x,
-          dz = z - centre.z,
-          d = Math.hypot(dx, dz);
-        if (d >= radius) continue;
-        const was = Math.hypot(from.x - centre.x, from.z - centre.z),
-          wide = Math.max(d, Math.min(radius, was + PUSH)),
-          a = Math.atan2(dz, dx);
-        x = centre.x + wide * Math.cos(a);
-        z = centre.z + wide * Math.sin(a);
-      }
-      return { x, z };
+      return pushOut(from, to, solid());
     },
     step(
       tick: number,
@@ -162,8 +163,10 @@ export function roomPlay(route: Route) {
         landed,
       );
       state = result.state;
+      events = result.events;
       const changes: Change[] = [],
         paths = new Map(landed.map((s) => [s.attackId, { strike: s, swing: null as Slot | null }]));
+      gains = [];
       const say = (act: RoomMoment["act"], id: string) =>
         moments.push({ act, id: `${act}-${id}`, tick });
       for (const e of result.events) {
@@ -172,8 +175,14 @@ export function roomPlay(route: Route) {
           say("swing", e.swingId);
         } else if (e.type === "swingStruck")
           paths.set(e.swingId, { strike: e.segment, swing: e.slot });
-        else if (e.type === "goldGained")
+        else if (e.type === "goldGained") {
           say(e.reason === "ore_cut" ? "gold" : "bonus", e.hitId);
+          // A cut that breaks the cube pays twice. That is one gain.
+          const at = centres[indexOf.get(e.propId)!],
+            same = gains.find((g) => g.at === at);
+          if (same) same.amount += e.amount;
+          else gains.push({ amount: e.amount, at });
+        }
         else if (e.type === "collapsed") say("collapse", e.propId);
         else if (e.type === "broken")
           changes.push({ type: "broken", cube: indexOf.get(e.propId)! });

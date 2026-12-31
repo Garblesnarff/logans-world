@@ -458,3 +458,25 @@ test("the high view does not tilt when both heroes walk from wall to wall in the
   for (let x = -4.2; x <= 4.2; x += 0.2)
     for (const z of [-4.5, -7]) expect(pitch(x, z)).toBeCloseTo(middle, 6);
 });
+
+test("the gold of one tick is one gain at the cube, and it lasts one tick", () => {
+  const s = scene();
+  const gains: { amount: number; at: { x: number } }[][] = [];
+  for (let i = 0; i < 4; i++) {
+    s.step({ swing: true });
+    for (let t = 0; t < SWING; t++) {
+      s.step();
+      if (s.room.gains.length) gains.push(s.room.gains.map((g) => ({ ...g })));
+    }
+  }
+  // The fourth cut breaks the cube: the cut and the bonus are one gain.
+  expect(gains.map((g) => g.map((x) => x.amount))).toEqual([
+    [mining.goldPerOreCut],
+    [mining.goldPerOreCut],
+    [mining.goldPerOreCut],
+    [mining.goldPerOreCut + mining.oreBreakBonusGold],
+  ]);
+  for (const [g] of gains) expect(s.room.centres).toContain(g.at as never);
+  s.room.reset();
+  expect(s.room.gains).toEqual([]);
+});

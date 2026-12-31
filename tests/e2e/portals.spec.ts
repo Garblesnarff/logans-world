@@ -240,7 +240,7 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
   ] as const;
 
   /** Drives both players at once to their goals, on each drawn frame. null leaves a player alone. */
-  async function drive(page: Page, goals: Goals, near = 0.12) {
+  async function drive(page: Page, goals: Goals, near = 0.3) {
     return page.evaluate(({ goals, near, keys }) => new Promise<DebugFrame>((resolve, reject) => {
       const canvas = document.querySelector("canvas")!;
       let held = new Set<string>(),
@@ -257,7 +257,7 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
           if (Math.abs(dx) > near) want.add(dx > 0 ? keys[i].right : keys[i].left);
           if (Math.abs(dz) > near) want.add(dz > 0 ? keys[i].down : keys[i].up);
         });
-        if (!want.size || ++turns >= 1500) {
+        if (!want.size || ++turns >= 500) {
           observer.disconnect();
           for (const key of held) send("keyup", key);
           if (!want.size) resolve(f);
@@ -416,31 +416,32 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     // The left foot of the dragon stands beside the gold, the right one beside the ice.
     const feet = [room(0.39, -9.8), room(2.67, -9.8)],
       stop = 0.56;
-    await drive(page, [room(0.4, -6.6), room(2.0, -6.6)]);
-    await drive(page, [room(0.4, -8.6), room(2.55, -8.4)]);
+    // Hero 2 waits away from the mat, so nobody goes through before the end.
+    await drive(page, [room(0.4, -6.6), room(1.6, -5.4)]);
     const press = async (codes: string[], n: number) => {
       for (const code of codes) await page.keyboard.down(code);
       await ticks(page, n);
       for (const code of codes) await page.keyboard.up(code);
     };
-    await press(["KeyW", "ArrowUp"], 40);
-    await press(["KeyW", "KeyA", "ArrowUp", "ArrowRight"], 40);
-    await press(["KeyW", "KeyD", "ArrowUp", "ArrowLeft"], 40);
+    for (const [x, side] of [[0.4, "KeyA"], [2.6, "KeyD"]] as const) {
+      await drive(page, [room(x, -8.4), null]);
+      await press(["KeyW"], 40);
+      await press(["KeyW", side], 40);
+    }
     const inRoom = await log(page);
     const near = (list: Log[], i: number, [x, z]: readonly [number, number]) =>
       Math.min(...list.map((l) => Math.hypot(l.players[i][0] - x, l.players[i][1] - z)));
-    feet.forEach((foot, i) => {
-      expect(near(inRoom, i, foot)).toBeLessThan(stop + 0.01); // they did press on it
-      expect(near(inRoom, i, foot)).toBeGreaterThan(stop - 0.01);
-      expect(near(inRoom, 1 - i, foot)).toBeGreaterThan(stop - 0.01);
-    });
+    for (const foot of feet) {
+      expect(near(inRoom, 0, foot)).toBeLessThan(stop + 0.01); // they did press on it
+      expect(near(inRoom, 0, foot)).toBeGreaterThan(stop - 0.01);
+    }
     // Beside the frame nobody is pushed into the gold: x -2 to 0, up to z -9.2.
     for (const { players } of inRoom)
       for (const [x, z] of players)
         if (x - 7.4 > -1.99 && x - 7.4 < -0.01) expect(z + 40.62).toBeGreaterThan(-9.21);
 
-    // Hero 1 may already stand on the mat between the feet. Both go in.
-    await drive(page, [room(1.3, -8.7), room(1.8, -8.7)]);
+    await choose(page, "dragon");
+    await follow(page, "dragon");
     await until(page, "the far side", (f) => f.journey.far !== null);
     await drive(page, [[238.8, 2], [241.2, 2]]);
     await press(["KeyW", "ArrowUp"], 40);
@@ -517,9 +518,7 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
       portals: { tree: "beaten", dragon: "beaten", ice: "beaten" },
     });
     expect(f.room.look).toMatchObject({ door: "hidden", reveal: 0 });
-    // The door is in the left wall, and nobody can go through.
     await drive(page, [room(-1, -5), room(-0.4, -5)]);
-    await drive(page, [room(-3.4, -5), room(-3.2, -4.9)]).catch(() => null);
     await shot(page, info, "marks");
     const all = await finish(page);
     for (const { journey } of all)

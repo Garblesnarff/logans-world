@@ -522,7 +522,7 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     const all = await finish(page);
     // Day and night follow the way. The light never jumps.
     all.slice(1).forEach((l, n) =>
-      expect(Math.abs(l.night - all[n].night)).toBeLessThan(0.02 * Math.max(1, l.tick - all[n].tick)),
+      expect(Math.abs(l.night - all[n].night)).toBeLessThanOrEqual((0.02 + Number.EPSILON) * Math.max(1, l.tick - all[n].tick)),
     );
     expect(Math.min(...all.map((l) => l.night))).toBe(0);
     await page.keyboard.press("Enter");

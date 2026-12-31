@@ -165,6 +165,7 @@ function begin() {
 let state = begin(),
   prev = state,
   acc = 0;
+homestead.reset(state.players);
 const held = [0, 0];
 /** The way each hero looks: the angle about +Y, 0 looks along +Z. */
 const looks = [0, 0];

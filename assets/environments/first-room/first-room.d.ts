@@ -26,8 +26,8 @@ export interface PortalLayout {
   gate: { width: number; height: number; arch: number; out: number; frame: [number, number]; sign: { y: number; size: [number, number] } };
   /** Ticks at 60 Hz after the call. */
   cues: { wake: { start: number; lit: number }; sleep: { start: number; dark: number }; choose: { start: number; ring: number }; enter: { start: number; first: number; second: number; white: number; end: number }; beat: { start: number; star: number; end: number }; mark: { start: number; lit: number } };
-  /** x, z, yaw: the foot of the portal in the wall. mat: the round spot of the leader. stand: hero 1 and hero 2 on it. go: walk to here and you are through. */
-  list: { id: Boss; x: number; z: number; yaw: number; mat: Spot & { r: number }; stand: [Spot, Spot]; go: Spot }[];
+  /** x, z, yaw: the foot of the portal in the wall. mat: the round spot of the leader. stand: hero 1 and hero 2 on it. go: walk to here and you are through. solid: the two feet of the frame, the centre of a hero stays stop away from each. */
+  list: { id: Boss; x: number; z: number; yaw: number; mat: Spot & { r: number }; stand: [Spot, Spot]; go: Spot; solid: [Spot & { stop: number }, Spot & { stop: number }] }[];
   /** Two more points for the camera at the foot of the stairs in a tall window. */
   look: [number, number][];
 }
@@ -73,7 +73,10 @@ export interface FirstRoom<Group = object, Matrix4 = object> {
   read(): { seed: number; pillars: { state: PillarState; variant: string }[]; door: DoorState; portals: { id: Boss; state: PortalState; leader: 0 | 1 }[]; marks: boolean[]; reveal: number; glint: boolean; lights: number; cave: number };
   sample(tick: number): void;
   view(camera: object, heroes: { x: number; y?: number; z: number }[]): void;
+  /** Ends every movement now. The states stay. */
   clear(): void;
+  /** A new game: clear(), and all portals asleep, no mark, the door hidden, all pillars up. */
+  reset(): void;
   dispose(): void;
 }
 /** The far side of one portal: a small floor and the way back. */

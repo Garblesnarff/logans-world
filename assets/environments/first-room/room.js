@@ -37,15 +37,16 @@ export function wallDistance(x, z) {
   return inside ? best : -best;
 }
 
-/** Keeps the centre of a hero on the floor: inside the walls, outside standing pillars, rubble and the ore. A helper for previews. The game has its own rules. */
+/** Keeps the centre of a hero on the floor: inside the walls, outside standing pillars, rubble, the frames of the portals and the ore. A helper for previews. The game has its own rules. */
 export function constrain(p, states = []) {
   let { x, z } = p;
   const m = layout.walk.margin, d = Math.SQRT1_2;
-  for (let pass = 0; pass < 3; pass++) {
+  for (let pass = 0; pass < 40; pass++) {
     layout.pillars.forEach((o, i) => {
       const r = states[i] === "collapsed" ? o.rubbleStop : o.stop, dx = x - o.x, dz = z - o.z, l = Math.hypot(dx, dz);
       if (l < r) { const k = r / (l || 1); x = o.x + (l ? dx * k : r); z = o.z + dz * k; }
     });
+    for (const g of layout.portals.list) for (const o of g.solid) { const dx = x - o.x, dz = z - o.z, l = Math.hypot(dx, dz); if (l < o.stop) { const k = o.stop / (l || 1); x = o.x + dx * k; z = o.z + dz * k; } }
     const s = layout.seam;
     if (Math.abs(x - s.x) < 1 && z < s.z + s.stop) z = s.z + s.stop;
     z = clamp(z, -10 + m, -m * 0);
@@ -114,7 +115,7 @@ export function plan(seed = 1, stairs = true) {
   });
   put("seam", S.x, 0, S.z);
   put("gate", D.x, 0, D.z, D.yaw);
-  const spots = [[-2.45, -9.93, 0], [2.93, -9.75, -0.4], [4.93, -5.1, -TAU / 4], [-4.93, -5.4, TAU / 4], [4.93, -7.3, -TAU / 4], [3.45, -2.53, -2.35]];
+  const spots = [[-2.45, -9.93, 0], [2.93, -9.75, -0.4], [4.93, -5.1, -TAU / 4], [-4.93, -7.6, TAU / 4], [4.93, -7.3, -TAU / 4], [3.45, -2.53, -2.35]];
   for (const [x, z, yaw] of spots) put("tuft-" + pick("ab"), x, 0, z, yaw, 1);
   layout.lanterns.forEach(([x, y, z, yaw, s], i) => put("snail", x, y, z, yaw, 1) && (out.at(-1).scale = s, out.at(-1).lantern = i));
   if (stairs) for (let j = 0; j < layout.stairs.count; j++) {

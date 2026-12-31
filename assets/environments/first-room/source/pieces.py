@@ -368,9 +368,9 @@ def door():
 
 
 def frame():
-    """The light round the slab. Hidden until the game asks for it. The right bar stands in front of the post of the wall, which covers the last 0.35 m of the slab."""
+    """The light round the slab. Hidden until the game asks for it."""
     m = Mesh("door-frame", "glow")
-    for size, at in (((.05, 2.5, .05), (-.985, 1.25, .09)), ((.05, 2.5, .05), (.63, 1.25, .09)), ((1.665, .05, .05), (-.1775, 2.5, .09))):
+    for size, at in (((.05, 2.5, .05), (-.985, 1.25, .09)), ((.05, 2.5, .05), (.985, 1.25, .09)), ((2.02, .05, .05), (0, 2.5, .09))):
         m.block(size, T(at), "white", (.55, .88, 1.0), 0)
     return m
 

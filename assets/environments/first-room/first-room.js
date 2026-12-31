@@ -70,7 +70,7 @@ vAt = (modelMatrix * vec4(transformed, 1.)).xyz;
 #endif
 vIn = (uHome * vec4(vAt, 1.)).xyz;`);
       s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>
-uniform float uTime, uGlint, uMove, uFound, uHint, uGhost, uCave; uniform vec3 uHero[2], uGate[3], uMark; varying vec3 vAt, vIn, vOwn; varying float vGlow;${BAYER}${MOON}${door ? MARK : ""}`)
+uniform float uTime, uGlint, uMove, uFound, uHint, uGhost, uCave; uniform vec3 uHero[2], uGate[3], uMark; varying vec3 vAt, vIn, vOwn; varying float vGlow;${BAYER}${MOON}${MARK}`)
         .replace("#include <color_fragment>", `#include <color_fragment>
 ${door ? "if (uGhost > frBayer(gl_FragCoord.xy)) discard;" : ""}
 if (vGlow > .4 && vGlow < .6 && uCave * 1.5 < frBayer(gl_FragCoord.xy)) discard; // the rock behind the walls comes with the dark of the cave: from the gate nobody sees it
@@ -89,8 +89,12 @@ ${layout.portals.list.map((p, i) => `{ vec3 l = floor((vIn - vec3(${p.x.toFixed(
   k = floor(8. * k * k + frBayer(gl_FragCoord.xy)) / 8.; outgoingLight += uGate[${i}] * k * (.03 + 1.3 * diffuseColor.rgb); }`).join("\n")}
 { vec2 p = floor(vec2(vIn.x + .12, -(vIn.z + 1.2)) * 17.); vec4 moon = frMoon(p); // the moon shines down the stairs
   if (vIn.y < .06 && vIn.y > -.05) outgoingLight = mix(outgoingLight * mix(.5, 1., smoothstep(16., 27., length(p))), moon.rgb * vec3(.62, .68, .86) * (.45 + .55 * diffuseColor.g), moon.a * .82); }
+${door ? "" : `if (vIn.y < .06 && vIn.y > -.05 && vIn.x < -3.9 && max(uMark.x, max(uMark.y, uMark.z)) > 0.) for (int i = 0; i < 3; i++) { // each lit mark also shines on the floor before the door, where the high camera sees it
+  vec2 q = vec2(vIn.x + 4.86, vIn.z - ${(layout.door.z - 1.13).toFixed(2)} - .76 * float(i)) / .078; float ink = frMark(q, i);
+  vec3 tone = i == 0 ? vec3(.35, 1., .22) : i == 1 ? vec3(1., .22, .01) : vec3(.55, .90, 1.); outgoingLight = mix(outgoingLight, tone * (.62 + .5 * diffuseColor.g), .85 * ink * uMark[i]); }
+`}
 ${door ? `if (max(uMark.x, max(uMark.y, uMark.z)) > 0. && vOwn.z > -.12) { // the marks. Before the first one lights there is nothing here: only wall
-  for (int i = 0; i < 3; i++) { vec2 q = vec2(vOwn.x + .30, 2.42 - .57 * float(i) - vOwn.y) / vec2(.10, .058); // wide on purpose: the players look along this wall
+  for (int i = 0; i < 3; i++) { vec2 q = vec2(vOwn.x + .81, 2.44 - .80 * float(i) - vOwn.y) / vec2(.18, .084); // wide on purpose: the players look along this wall
     float on = uMark[i], ink = frMark(q, i), near = max(frMark(q + vec2(1., 0.), i), max(frMark(q - vec2(1., 0.), i), max(frMark(q + vec2(0., 1.), i), frMark(q - vec2(0., 1.), i))));
     vec3 tone = i == 0 ? vec3(.35, 1., .22) : i == 1 ? vec3(1., .22, .01) : vec3(.55, .90, 1.);
     if (ink > .5) outgoingLight = mix(outgoingLight * .22, mix(tone, vec3(1.), .12) * (.95 + .12 * sin(uTime * 2. + float(i) * 2.) * uMove), on); // a mark that is still dark is only cut into the stone
@@ -357,12 +361,20 @@ void main(){ vec3 p = position; float t = uTime * uMove; p.y = mod(p.y + t * (.0
     },
     /** Tell the room who must stay visible: up to two { x, y, z } on the floor. */
     view(camera, heroes) { u.uHero.value.forEach((h, i) => (heroes[i] ? h.set(heroes[i].x, (heroes[i].y ?? 0) + 0.85, heroes[i].z) : h.set(0, -99, 0))); },
-    /** Ends every burst and every movement now. */
+    /** Ends every burst and every movement now. The states stay. */
     clear() {
       live.length = 0; puff.count = 0; puff.visible = false;
       state.door.since = -1e9; portals.clear();
       for (const s of state.marks) s.since = -1e9;
       state.pillars.forEach((p, i) => { p.since = -1e9; pose(i, now); });
+    },
+    /** A new game: everything that clear() does, all portals asleep, no mark, the door hidden and all pillars up. */
+    reset() {
+      live.length = 0; portals.reset();
+      for (const s of state.marks) Object.assign(s, { on: false, since: -1e9 });
+      state.door = { state: "hidden", since: -1e9 }; state.reveal = 0; state.seam = true;
+      for (const p of state.pillars) p.state = "intact";
+      this.clear();
     },
     /** Frees everything that this kit made and leaves the scene. Safe to call twice. */
     dispose() {

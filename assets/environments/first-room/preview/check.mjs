@@ -66,6 +66,8 @@ pass("floor and road are flat: nothing stands more than 2 cm above y 0");
     while (todo.length) { const [i, j] = todo.pop(); for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const k = key(i + a, j + b); if (free.has(k) && !seen.has(k)) { seen.add(k); todo.push([i + a, j + b]); } } }
     assert.equal(seen.size, free.size);
   }
+  for (const [i, o] of L.pillars.entries()) for (const q of L.pillars.slice(i + 1)) assert.ok(Math.hypot(o.x - q.x, o.z - q.z) >= 2, `pillars ${o.id} and ${q.id} are too near: a hero walks through the rubble`);
+  for (const o of L.pillars) { const side = Math.min(...[0, Math.PI].map((a) => R.wallDistance(o.x + Math.cos(a) * o.rubbleStop, o.z))) - L.walk.margin; assert.ok(side >= 0.2, `pillar ${o.id}: only ${side.toFixed(2)} m to pass beside the rubble`); }
   for (const o of L.pillars) for (let a = 0; a < 48; a++) { const p = { x: o.x + Math.cos(a / 24 * Math.PI) * (o.rubbleStop + 0.01), z: o.z + Math.sin(a / 24 * Math.PI) * (o.rubbleStop + 0.01) }; assert.ok(R.wallDistance(p.x, p.z) >= L.walk.margin, "a hero cannot walk round fallen pillar " + o.id); }
   pass("nobody gets stuck: 40,000 random places end on the floor, and every free place can be reached");
 }
@@ -98,12 +100,24 @@ if (part === "rebuild") {
 
 // --- Production build ------------------------------------------------------------------------
 if (part === "portals") {
-  const { portalAt } = await import("../portals.js"), list = L.portals.list, C = L.portals.cues, all = ["intact", "collapsed"], S = Math.hypot;
+  const { portalAt } = await import("../portals.js"), list = L.portals.list, C = L.portals.cues, all = ["intact", "collapsed"], S = Math.hypot, clear = [];
+  const raw = readFileSync(here + "portals.glb"), size = raw.readUInt32LE(12), doc = JSON.parse(raw.subarray(20, 20 + size)), bin = raw.subarray(28 + size);
+  const frameOf = (p) => { const a = doc.accessors[doc.meshes.find((m) => m.name === "portal-" + p.id).primitives[0].attributes.POSITION], o = doc.bufferViews[a.bufferView].byteOffset ?? 0, c = Math.cos(p.yaw), s = Math.sin(p.yaw); return Array.from({ length: a.count }, (_, i) => { const [x, y, z] = [0, 4, 8].map((k) => bin.readFloatLE(o + i * 12 + k)), out = z + L.portals.gate.out; return [p.x + c * x + s * out, y, p.z - s * x + c * out]; }); };
   for (const p of list) {
     assert.ok(Math.abs(R.wallDistance(p.x, p.z)) < 1e-6, p.id + " is in the wall");
     assert.ok(R.wallDistance(p.go.x, p.go.z) < 0, "go");
     for (const s of p.stand) for (const st of all) { const c = R.constrain(s, L.pillars.map(() => st)); assert.ok(S(c.x - s.x, c.z - s.z) < 1e-6, p.id + " stand " + st + JSON.stringify(c)); assert.ok(S(s.x - p.mat.x, s.z - p.mat.z) + 0.38 < p.mat.r); }
     for (const o of L.pillars) assert.ok(S(o.x - p.mat.x, o.z - p.mat.z) > p.mat.r + 0.5, "a pillar stands on the mat of " + p.id);
+    assert.ok(p.solid.every((o) => S(p.x - o.x, p.z - o.z) - o.stop > 0.42), "both heroes fit between the feet of " + p.id);
+    { // the real corners of the frame: clear of the door and of the gold, and inside the published feet
+      const v = frameOf(p); let door = 9, gold = 9;
+      for (const [x, y, z] of v) {
+        if (Math.abs(x + 5) < 1.5 && y < L.door.height) door = Math.min(door, Math.abs(z - L.door.z) - L.door.width / 2);
+        if (z > -10.3) gold = Math.min(gold, Math.abs(x + 1) - 1.024);
+        if (y < 1.6 && R.wallDistance(x, z) > 0) assert.ok(p.solid.some((o) => S(x - o.x, z - o.z) <= o.stop - 0.05), p.id + " solid " + [x, y, z]);
+      }
+      assert.ok(door > 0 && gold > 0, `${p.id} covers the door or the gold: ${door} ${gold}`); clear.push(p.id, +door.toFixed(2), +gold.toFixed(2));
+    }
     for (const o of list) if (o !== p) assert.ok(S(o.mat.x - p.mat.x, o.mat.z - p.mat.z) > p.mat.r * 2 - 0.02, "mats meet " + o.id + p.id + S(o.mat.x - p.mat.x, o.mat.z - p.mat.z));
   }
   for (const reduced of [false, true]) for (const a of L.portals.states) for (const b of L.portals.states) {
@@ -112,7 +126,8 @@ if (part === "portals") {
   }
   assert.equal(portalAt("awake", C.wake.lit).awake, 1); assert.equal(portalAt("chosen", C.choose.ring, "awake").chosen, 1); assert.equal(portalAt("entering", C.enter.first).first, 1); assert.equal(portalAt("entering", C.enter.second).second, 1); assert.equal(portalAt("entering", C.enter.white).white, 1); assert.equal(portalAt("beaten", C.beat.star, "awake").beaten, 1);
   assert.doesNotMatch(readFileSync(here + "portals.js", "utf8"), /Date\.now|performance\.now|Math\.random|requestAnimationFrame|setTimeout/);
-  pass("three portals in the wall; both heroes fit on each mat with all pillars up or down; each cue comes at its published tick");
+  console.log("    metres from each frame to the door and to the gold (9: not near)", clear.join(" "));
+  pass("three portals in the wall, clear of the door and the gold; both heroes fit on each mat with all pillars up or down; each cue comes at its published tick");
 }
 if (part === "production") {
   const dir = mkdtempSync(join(tmpdir(), "first-room-app-"));
@@ -150,6 +165,7 @@ if (part === "portals") {
     stage.tick = 300; stage.reset(foot);
     for (const [name, view, size] of [["low", { mode: "low" }, [640, 360]], ["high", { mode: "high" }, [640, 360]], ["tall low", { mode: "low" }, [390, 844]], ["tall high", { mode: "high" }, [390, 844]], ["tall low, look", { mode: "low", look: true }, [390, 844]], ["tall high, look", { mode: "high", look: true }, [390, 844]]]) {
       stage.gates({ p: ["awake", "awake", "awake"] }); const on = grab(view, size); stage.gates({ p: ["asleep", "asleep", "asleep"] }); const off = grab(view, size);
+      if (name === "low") r.hues = G.list.map((p) => { const l = points(p, size), s = [0, 0, 0]; for (const [x, y] of l) for (let k = 0; k < 3; k++) s[k] += off[(y * size[0] + x) * 4 + k] / l.length; return s.map(Math.round); });
       r.seen[name] = G.list.map((p) => { const l = points(p, size); return Math.round(100 * l.filter(([x, y]) => x >= 0 && y >= 0 && x < size[0] && y < size[1] && diff(on, off, (y * size[0] + x) * 4) > 24).length / l.length); });
     }
     const size = [640, 360], view = { mode: "low" }, mid = [{ x: -0.6, z: -6.6 }, { x: 1.5, z: -6.9 }]; stage.reset(mid);
@@ -161,7 +177,7 @@ if (part === "portals") {
     stage.gates(); r.back = changed(grab(view, size));
     // the same tick gives the same picture, and clear ends a movement
     stage.room.portal("ice", "entering", { tick: 280 }); const one = grab(view, size); stage.tick = 420; grab(view, size); stage.tick = 300; r.same = grab(view, size).every((x, i) => x === one[i]);
-    stage.room.clear(); r.read = stage.room.read();
+    stage.room.clear(); r.read = stage.room.read(); stage.room.pillar(1, "collapsed"); stage.room.door("open"); stage.room.mark("ice"); stage.room.reset(); r.reset = stage.room.read(); r.fresh = grab(view, size); stage.gates({ p: ["asleep", "asleep", "asleep"] }); r.fresh = grab(view, size).every((x, i) => x === r.fresh[i]);
     r.bad = []; for (const f of [() => stage.room.portal("fire", "awake"), () => stage.room.portal("ice", "open"), () => stage.room.portal("ice", "chosen", { leader: 2 }), () => stage.room.portal("ice", "awake", { tick: NaN }), () => stage.room.mark("fire")]) { try { f(); r.bad.push(String(f)); } catch (e) { if (!(e instanceof RangeError)) r.bad.push(String(e)); } }
     stage.dispose(); window.stage = await lib.createStage(renderer, { reducedMotion: true }); stage.tick = 300; stage.reset(mid); await shots(r.still);
     stage.gates({ p: ["awake", "awake", "awake"] }); const a = grab(view, size); stage.tick = 900; r.calm = grab(view, size).every((x, i) => x === a[i]);
@@ -180,6 +196,10 @@ if (part === "portals") {
   console.log("    pixels of the marks on the door: 1, 2, 3 marks", JSON.stringify(out.marks));
   assert.ok(out.back === 0 && out.marks[0] > 40 && out.marks[1] > out.marks[0] && out.marks[2] > out.marks[1], JSON.stringify(out.marks) + out.back);
   pass("the secret door has no mark at all before the first boss is beaten. Then the marks light one by one");
+  assert.ok(out.fresh && out.reset.portals.every((p) => p.state === "asleep") && !out.reset.marks.includes(true) && out.reset.door === "hidden" && out.reset.pillars.every((p) => p.state === "intact"), JSON.stringify(out.reset));
+  console.log("    average colour of each sleeping portal, 0 to 255 [red, green, blue]", JSON.stringify(out.hues));
+  { const [t, d, i] = out.hues; assert.ok(t[1] > t[0] * 1.2 && t[1] > t[2] * 1.2 && d[0] > d[1] * 1.3 && d[0] > d[2] * 1.3 && i[2] > i[0] * 1.3 && i[2] > i[1], "hues"); }
+  pass("asleep, the tree is green, the dragon is red and the ice is blue. reset() gives the first picture");
   assert.deepEqual(out.bad, []); assert.deepEqual(out.left[2], out.left[0]); assert.equal(out.left[0][1], 0, JSON.stringify(out.left));
   pass("wrong names are refused. The three far sides leave no geometry behind");
 }

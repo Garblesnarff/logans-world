@@ -16,7 +16,7 @@ A portal takes the party to one boss. From left to right: **tree** (two old trun
 
 | State | What it shows |
 |---|---|
-| `asleep` | Grey stone. Only a shadow of the boss |
+| `asleep` | The same shape in one dark colour: the tree green, the dragon red, the ice pale blue. The boss is there in the same colour. No light, no sign |
 | `awake` | Full colour, light on the stone. The sign shows two grey heroes on a mat |
 | `chosen` | A ring of light round the mat. On the sign the leader has his colour, and the other hero blinks: "you too" |
 | `entering` | Both heroes in colour. A wave when each goes in, then a flash |
@@ -37,7 +37,7 @@ With reduced motion nothing moves or blinks: a state changes in place, and the f
 
 ![Marks](captures/marks.webp)
 
-`mark("tree", true)` lights the leaf, then there are a flame and a snowflake. Before the first mark, the door is only wall. After it, the marks that are missing show as dark cuts.
+`mark("tree", true)` lights the leaf, then there are a flame and a snowflake. Before the first mark, the door is only wall. After it, the marks that are missing show as dark cuts. Each mark also shines on the floor before the door: the high camera sees the wall at a flat angle, but it sees the floor well.
 
 ### The far side
 
@@ -49,32 +49,37 @@ With reduced motion nothing moves or blinks: a state changes in place, and the f
 
 ![Portrait](captures/portrait.webp)
 
-In a window of 390 x 844, the camera of the game sees the dragon portal and only a part of the other two from the foot of the stairs. Give it the two points of `layout.portals.look` together with the heroes, and it sees all three.
+**In a tall window, the camera of the game must add the two points of `layout.portals.look` to the places of the heroes.** Without them, a window of 390 x 844 shows only 27 to 58% of the two outer portals from the foot of the stairs. With them it shows at least 97% of all three. The numbers are under "Measured".
 
 ### What moved
 
 | | Before | Now |
 |---|---|---|
-| Secret door | back wall, (2, -10) | left wall, (-5, -7), turned by 90 degrees |
-| Pillar 2 | (3.25, -7.1) | (3.6, -5.7) |
-| Pillar 3 | (-3.3, -7.3) | (-2.5, -5.65) |
-| Curl of the road | radius 2.05 at (-1.15, -5.9) | radius 1.55 at (-0.45, -5.75) |
+| Secret door | back wall, (2, -10) | left wall, (-5, -6), turned by 90 degrees |
+| Pillar 2 | (3.25, -7.1) | (3.42, -5.97) |
+| Pillar 3 | (-3.3, -7.3) | (-2.3, -5.95) |
+| Curl of the road | radius 2.05 at (-1.15, -5.9) | radius 1.3 at (-0.2, -5.75) |
+| Pool | (-3.85, -5.55) | (-3.9, -4.2) |
 
 The gold, pillars 0 and 1, the walls, the floor and the join to the stairs did not move.
+
+Each pair of pillars is at least 2.06 m apart, and there is at least 0.25 m for the centre of a hero to pass between fallen rubble and a wall. The check refuses less than 2.0 m and 0.2 m.
 
 ### Places
 
 | | Portal, on the wall | Middle of the mat | Way it looks |
 |---|---|---|---|
 | tree | (-4, -9) | (-3.151, -8.151) | 45 degrees |
-| dragon | (1.4, -10) | (1.4, -8.8) | 0 |
+| dragon | (1.53, -10) | (1.53, -8.8) | 0 |
 | ice | (4, -9) | (3.151, -8.151) | -45 degrees |
 
-`layout.portals.list` also has `stand` (the place of each hero on the mat) and `go` (walk to here and you are through). A mat has a radius of 0.88 m. The opening is 1.7 m wide and 2.35 m high. `layout.arrival` has the floor of the far side.
+`layout.portals.list` also has `stand` (the place of each hero on the mat) and `go` (walk to here and you are through). `solid` is the collision shape of the frame: two feet, each with a place and a `stop`. The centre of a hero stays `stop` away, the same as with a pillar. `constrain` uses it. The game must add it to its own rules. A mat has a radius of 0.88 m. The opening is 1.7 m wide and 2.35 m high. `layout.arrival` has the floor of the far side.
 
-### Proposals of #130: Logan says yes or no
+### Proposals of #130
 
-The three bosses, the secret door and "three beaten bosses open it" come from Logan. The portal room is a decision of Rob. **All of this is a proposal:**
+From Logan: the three bosses, the fight against all three together, and the secret door after the fight. From Rob: the dungeon entrance is a room with portals. From the director, a proposal: "beat all three bosses and the secret door opens", and this room as the portal room (`docs/world.md`).
+
+**All of the list below is a proposal. Logan and Rob decide:**
 
 1. The dragon portal is a dragon's mouth. The tree portal is made of two trees. The ice portal is a crown of ice.
 2. The ice boss in the picture is a white shape with two eyes. It has no name and no real shape yet.
@@ -116,7 +121,7 @@ The three bosses, the secret door and "three beaten bosses open it" come from Lo
 
 The four cubes are 48 mm wider than the opening. The outer two go 24 mm into the wall at each side, where nobody sees it.
 
-## Proposals: Logan says yes or no
+## Proposals: Logan and Rob decide
 
 Issue #80 leaves these open. None of them is decided.
 
@@ -180,7 +185,8 @@ room.door("found", { tick });                     // "hidden", "found", "open"
 room.sample(tick);                                // each frame, 60 ticks a second
 room.view(camera, heroes);                        // stone in front of a hero opens in a dither pattern
 room.ambience({ lights: 0.5, cave: 0.5 });        // blend from the night of the entrance
-room.clear();                                     // back to the first picture
+room.clear();                                     // ends every movement now. The states stay
+room.reset();                                     // a new game: portals asleep, no mark, door hidden, pillars up
 room.dispose();
 ```
 
@@ -217,28 +223,28 @@ Two heroes, eight cubes, full detail:
 |---|---|---|
 | Draw calls, room and cubes | 15 | 17 |
 | Draw calls with heroes | 33 | 35 |
-| Triangles, low camera | 71,234 | 75,996 |
-| Triangles, high camera | 63,226 | 68,016 |
+| Triangles, low camera | 71,234 | 76,392 |
+| Triangles, high camera | 63,226 | 68,484 |
 | Draw calls in a frame that redraws the shadow, with heroes | 37 | 40 |
-| Triangles in that frame, low camera | 141,736 | 151,158 |
-| One frame, middle of 60, 640 x 360 | 96 and 101 ms | 98 and 98 ms |
-| One frame, `detail: "low"` | 77 and 77 ms | 80 and 84 ms |
+| Triangles in that frame, low camera | 141,736 | 151,894 |
+| One frame, middle of 60, 640 x 360 | 60 and 60 ms | 67 and 66 ms |
+| One frame, `detail: "low"` | 49 and 49 ms | 55 and 55 ms |
 
 **The times come from SwiftShader, a software renderer without a graphics card.** They compare the two versions on one machine, in turns. They do not say how fast the room is on a real computer.
 
 | From the foot of the stairs, part of each portal in view | Tree | Dragon | Ice |
 |---|---|---|---|
-| Low camera | 97% | 99% | 92% |
+| Low camera | 100% | 100% | 86% |
 | High camera | 100% | 100% | 100% |
-| 390 x 844, low camera | 24% | 100% | 27% |
-| 390 x 844, high camera | 58% | 99% | 58% |
-| 390 x 844, with `look`, low camera | 100% | 99% | 98% |
+| 390 x 844, low camera | 27% | 100% | 27% |
+| 390 x 844, high camera | 58% | 100% | 58% |
+| 390 x 844, with `look`, low camera | 100% | 100% | 97% |
 | 390 x 844, with `look`, high camera | 100% | 100% | 100% |
 
 | A hero in view | Low camera | High camera |
 |---|---|---|
-| Middle of 460 places | 96% | 98% |
-| Worst place | 55% | 52% |
+| Middle of 446 places | 96% | 98% |
+| Worst place | 48% | 52% |
 
 Five builds and teardowns leave 0 geometries, and the texture count stays the same.
 
@@ -258,7 +264,7 @@ The first command prints the address of the walkthrough page. Add `--python PATH
 - Logan has not seen the portals. No child has said which boss is behind which.
 - Nothing is wired. The game does not know the portals, the marks or the far sides.
 - In the high camera at the foot of the stairs, the signs over the portals are cut off at the top of the picture. They show when the party walks in.
-- The secret door is on the side wall now, so both cameras see it at a flat angle. The marks are wide for that reason, but small in the high camera.
+- The secret door is on the side wall now, so both cameras see it at a flat angle. The marks are wide for that reason, and they also shine on the floor.
 - The portals have no sound.
 - Nobody has measured the room on a real graphics card.
 - A pillar is now a low stand and no longer a tall column. That is the price of five free faces.

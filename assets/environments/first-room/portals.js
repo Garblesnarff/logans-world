@@ -14,6 +14,8 @@ const clamp = (x) => Math.min(1, Math.max(0, x)), ease = (a, b, x) => ((x = clam
 /** The light that each portal throws on the stone, as linear colour. */
 export const SHINE = { tree: [0.42, 0.85, 0.20], dragon: [1.0, 0.30, 0.05], ice: [0.35, 0.80, 1.0] };
 
+/** The one colour of a portal that sleeps. */
+const SLEEP = [[0.42, 0.98, 0.26], [1.35, 0.42, 0.16], [0.50, 0.92, 1.45]], HUE = `vec3 poHue(float b){ return b < .5 ? vec3(${SLEEP[0].map((x) => x.toFixed(2))}) : b < 1.5 ? vec3(${SLEEP[1].map((x) => x.toFixed(2))}) : vec3(${SLEEP[2].map((x) => x.toFixed(2))}); }`;
 /** What one portal shows at an age in ticks after its last change. awake, chosen, beaten: 0 to 1. first and second: a hero who goes in. white: the flash. */
 export function portalAt(state, age, was = "asleep", reduced = false) {
   const up = (s) => ({ awake: s === "asleep" ? 0 : s === "beaten" ? 0.55 : 1, chosen: +(s === "chosen" || s === "entering"), beaten: +(s === "beaten") });
@@ -86,17 +88,18 @@ export function buildPortals(T, kit, spots, { reducedMotion = false, home = fals
   frames.name = "PortalFrames"; frames.castShadow = frames.receiveShadow = true;
   const window3 = `for (int i = 0; i < 2; i++) { vec3 d = uHero[i] - cameraPosition; float t = dot(vPo - cameraPosition, d) / dot(d, d); // opens in front of a hero
   if (t > 0. && t < .97 && vPo.y > uHero[i].y - .7) { float r = length(vPo - cameraPosition - d * t) / t; if ((1. - smoothstep(.95, 1.35, r)) * 1.02 > poBayer(gl_FragCoord.xy)) discard; } }`;
+  const boss = spots.map((s) => KINDS.indexOf(s.id)), bosses = `float b[${n}] = float[${n}](${boss.map((b) => b.toFixed(1)).join(", ")});`;
   frames.material.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, u);
-    s.vertexShader = s.vertexShader.replace("#include <common>", `#include <common>\nattribute float who; uniform vec4 uP[${n}]; varying vec3 vPo; varying vec4 vS; varying float vGlow, vWho;`)
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvPo = (modelMatrix * vec4(transformed, 1.)).xyz; vS = uP[int(who + .5)]; vGlow = color.a; vWho = who;");
-    s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>\nuniform float uTime, uMove; uniform vec3 uHero[2]; varying vec3 vPo; varying vec4 vS; varying float vGlow, vWho;${BAYER}`)
+    s.vertexShader = s.vertexShader.replace("#include <common>", `#include <common>\nattribute float who; uniform vec4 uP[${n}]; varying vec3 vPo; varying vec4 vS; varying float vGlow, vWho, vBoss;`)
+      .replace("#include <begin_vertex>", `#include <begin_vertex>\nvPo = (modelMatrix * vec4(transformed, 1.)).xyz; vS = uP[int(who + .5)]; vGlow = color.a; vWho = who; ${bosses} vBoss = b[int(who + .5)];`);
+    s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>\nuniform float uTime, uMove; uniform vec3 uHero[2]; varying vec3 vPo; varying vec4 vS; varying float vGlow, vWho, vBoss;${BAYER}${HUE}`)
       .replace("#include <color_fragment>", `#include <color_fragment>\n${window3}`)
       .replace("#include <opaque_fragment>", `
-{ float gray = dot(outgoingLight, vec3(.3, .55, .15)), on = vS.x; outgoingLight += diffuseColor.rgb * .32 * on; // asleep: grey blue stone, no light
-  outgoingLight = mix(gray * vec3(.55, .66, 1.) * .75, outgoingLight * (1.12 + .3 * vS.y), on);
+{ float gray = dot(outgoingLight, vec3(.3, .55, .15)), on = vS.x; outgoingLight += diffuseColor.rgb * .32 * on; // asleep: the same shape in one colour, with little light
+  outgoingLight = mix((gray * .75 + .012) * poHue(vBoss), outgoingLight * (1.12 + .3 * vS.y), on);
   float beat = .82 + .18 * sin(uTime * (2.2 + 2.6 * vS.y) + vPo.y * 2. + vWho * 2.) * uMove;
-  if (vGlow > .9) outgoingLight = mix(diffuseColor.rgb * .16 * vec3(.6, .7, 1.), diffuseColor.rgb * beat * (1.15 + .5 * vS.y), on); }
+  if (vGlow > .9) outgoingLight = mix(dot(diffuseColor.rgb, vec3(.4)) * .75 * poHue(vBoss), diffuseColor.rgb * beat * (1.15 + .5 * vS.y), on); }
 #include <opaque_fragment>`);
   };
   frames.material.customProgramCacheKey = () => "portal-frames-" + n;
@@ -117,13 +120,12 @@ export function buildPortals(T, kit, spots, { reducedMotion = false, home = fals
   const paper = merge(flats, ["position", "uv"]);
   paper.setAttribute("kind", new T.BufferAttribute(new Float32Array(kinds), 1));
   for (const g of made) g.dispose();
-  const boss = spots.map((s) => KINDS.indexOf(s.id));
   const pictures = new T.Mesh(paper, new T.ShaderMaterial({
     uniforms: u, side: T.DoubleSide,
     vertexShader: `attribute float who, kind; uniform vec4 uP[${n}], uQ[${n}], uSign[${n}]; varying vec2 vU; varying vec3 vPo; varying float vK, vBoss; varying vec4 vS, vQ, vG;
-void main(){ int i = int(who + .5); vU = uv; vK = kind; vS = uP[i]; vQ = uQ[i]; vG = uSign[i]; float b[${n}] = float[${n}](${boss.map((b) => b.toFixed(1)).join(", ")}); vBoss = b[i];
+void main(){ int i = int(who + .5); vU = uv; vK = kind; vS = uP[i]; vQ = uQ[i]; vG = uSign[i]; ${bosses} vBoss = b[i];
   vPo = (modelMatrix * vec4(position, 1.)).xyz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
-    fragmentShader: `uniform sampler2D uArt; uniform float uTime, uMove; uniform vec3 uHero[2]; varying vec2 vU; varying vec3 vPo; varying float vK, vBoss; varying vec4 vS, vQ, vG;${BAYER}
+    fragmentShader: `uniform sampler2D uArt; uniform float uTime, uMove; uniform vec3 uHero[2]; varying vec2 vU; varying vec3 vPo; varying float vK, vBoss; varying vec4 vS, vQ, vG;${BAYER}${HUE}
 vec4 cell(vec2 at, vec2 size, vec2 q){ return texture2D(uArt, (at + clamp(floor(q * size), vec2(0.), size - 1.) + .5) / vec2(256., 136.)); }
 vec3 tint(){ return vBoss < .5 ? vec3(.62, 1., .30) : vBoss < 1.5 ? vec3(1., .52, .10) : vec3(.62, .92, 1.); }
 void main(){
@@ -139,7 +141,7 @@ void main(){
     q = mix(q, vec2(.5, .5) + (q - .5) * (1. - .5 * vQ.z), step(.001, vQ.z)); // the place comes nearer
     float which = ${home ? "3." : "vBoss"}; c = cell(vec2(which * 42., 0.), vec2(41., 57.), clamp(q, 0., .999)).rgb;
     float gray = dot(c, vec3(.3, .55, .15));
-    vec3 sleep = mix(vec3(.016, .024, .07), vec3(.12, .15, .28), floor(gray * 5.) / 5.); // only a shadow of the boss
+    vec3 sleep = poHue(vBoss) * (.012 + .30 * floor(pow(gray, .8) * 7.) / 7.); // the boss in one colour, in the dark
     vec3 done = mix(vec3(gray), c, .35) * vec3(.62, .60, .52);
     c = mix(sleep, mix(c * (1. + .12 * chosen), done, beaten), awake > .5 ? 1. : awake * 2.);
     float rim = smoothstep(.74 - .10 * chosen, 1., edge), arms = .5 + .5 * sin(a * 3. - r * 7. + uTime * (2. + 3. * chosen) * move);
@@ -156,7 +158,7 @@ void main(){
   } else { // --- the mat of the leader
     vec4 k = cell(vec2(vBoss * 46., 88.), vec2(45.), vU); if (k.a < .5) discard;
     vec2 g = floor(vU * 45.) - 22.; float r = length(g) / 22.;
-    c = mix(dot(k.rgb, vec3(.3, .55, .15)) * vec3(.16, .20, .34), k.rgb * .8, awake * (1. - .55 * beaten));
+    c = mix(dot(k.rgb, vec3(.3, .55, .15)) * .30 * poHue(vBoss), k.rgb * .8, awake * (1. - .55 * beaten));
     float wave = move > 0. ? fract(uTime * .8) : .92; if (chosen > .5 && (r > .82 || abs(r - wave) < .06)) c = mix(vec3(1., .82, .24), vec3(1.), r > .9 ? .5 : 0.);
   }
   gl_FragColor = vec4(c, 1.);
@@ -193,6 +195,8 @@ void main(){
         u.uSign.value[i].set(s.state === "beaten" && age < C.beat.star / 2 ? 3 : s.state === "asleep" ? (s.was === "beaten" ? 4 : 0) : sign, show, 0, 0);
       });
     },
+    /** All portals asleep, at once. */
+    reset() { for (const s of state) Object.assign(s, { state: "asleep", was: "asleep", since: -1e9, leader: 0 }); this.sample(now); },
     clear() { for (const s of state) { s.was = s.state; s.since = -1e9; } this.sample(now); },
     dispose() { root.removeFromParent(); for (const m of [frames, pictures]) { m.geometry.dispose(); m.material.dispose(); } },
   };

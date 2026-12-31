@@ -35,7 +35,7 @@ sheet("reduced-motion", [[("reduced-0", "Reduced motion: at once"), ("reduced-1"
 if len(sys.argv) > 3:
     old = Path(sys.argv[3])
     pair = lambda f, t: [(old / (f + ".png"), "BEFORE. " + t), (f, "AFTER. " + t)]
-    sheet("before-after-gold", [pair("seam-close", "The gold wall"), pair("seam-low", "low camera"), pair("seam-high", "high camera")])
+    sheet("before-after-gold", [pair("seam-close", "The gold wall"), pair("seam-low", "The gold wall, low camera"), pair("seam-high", "The gold wall, high camera")])
     sheet("before-after-rubble", [pair("cover-low", "Rubble, low camera"), pair("cover-high", "Rubble, high camera")], 640)
     sheet("before-after-gate", [pair("gate-near", "From the terrace"), pair("gate-far", "From the road")], 640)
 film = [Image.open(p).convert("RGB") for p in sorted(moving.glob("*.png"))]

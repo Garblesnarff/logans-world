@@ -34,6 +34,7 @@ The room at the foot of the blue spiral: four pillars that break, gold ore in th
 ![Before and after: the gate from the terrace](captures/before-after-gate.webp)
 
 1. **All of the gold wall can be mined.** This is the preferred way of the director: four cubes side by side across the whole 2 m, all four in `layout.js`. The boulders at the sides are gone. The rock above the cubes is dark. Below the cubes lie only lumps that fell out, and nothing of them is above the underside of a cube. A test in `apps/web/room.test.ts` makes one real swing on each 5 cm of the wall, for each hero: all give gold.
+   The gold wall also shines warm on the stone round it, because without its arch it was too quiet. The shine goes off with `seam: false`.
 2. **Rubble is a closed low wall**, 0.69 m high. It does not open in a dither pattern any more, so it is not faint.
 3. **Nobody stands in the rubble.** The game draws its heroes over the world, so a hero behind the wall seemed to stand on it. `room.cover` holds the depth of the rubble for the pass of the heroes: now the wall hides the feet.
 4. **The dark rock beside the gate is gone.** It was the rock behind the walls of this room. It is there for the high camera inside the room, but its top is higher than the terrace. Now it comes with `cave`: at 0 it is not drawn, at 0.7 it is all there.

@@ -45,7 +45,7 @@ export async function createFirstRoom(T, GLTFLoader, options = {}) {
     uGlint: { value: 1 }, uMove: { value: reducedMotion ? 0 : 1 }, uFound: { value: 0 }, uHint: { value: 0 }, uHome: { value: new T.Matrix4() }, uGhost: { value: 0 }, uCave: { value: 1 },
   };
 
-  /** Lambert stone with four additions: a dithered window in front of a hero, gold that glints, the picture of the moon on the landing, and dark with distance. */
+  /** Lambert stone with five additions: a dithered window in front of a hero, gold that glints, the shine of the gold wall on the stone round it, the picture of the moon on the landing, and dark with distance. */
   function stone(door) {
     const material = own(new T.MeshLambertMaterial({ vertexColors: true, flatShading: true, map }));
     material.onBeforeCompile = (s) => {
@@ -71,6 +71,9 @@ if (vGlow < .2 || vGlow > .3) for (int i = 0; i < 2; i++) { // rubble is low and
         .replace("#include <opaque_fragment>", `
 { vec2 l = floor((vIn.xz - vec2(${layout.door.x.toFixed(2)}, ${(layout.door.z + 0.05).toFixed(2)})) * 16.) / 16.; float k = length(l * vec2(.8, 1.)); // light from the gap of the door lies on the floor
   if (vIn.y < .06) outgoingLight += (diffuseColor.rgb + .05) * vec3(.40, .80, 1.) * uHint * 1.6 * floor(6. * max(0., 1. - k / 1.5) + frBayer(gl_FragCoord.xy)) / 6.; }
+{ vec3 l = floor(vIn * 14.) / 14.; float k = length(max(abs(l - vec3(-1., .8, -9.8)) - vec3(.95, .2, .15), 0.) * vec3(1., .8, .7)); // the gold wall shines warm on the stone round it
+  k = uGlint * (.85 + .1 * sin(uTime * 1.3) * uMove) * floor(7. * pow(max(0., 1. - k / 1.35), 1.2) + frBayer(gl_FragCoord.xy)) / 7.;
+  outgoingLight = mix(outgoingLight, vec3(1., .46, .07) * (.17 + 2.5 * dot(outgoingLight, vec3(.3, .5, .2))), min(.9, k)); }
 { vec2 p = floor(vec2(vIn.x + .12, -(vIn.z + 1.2)) * 17.); vec4 moon = frMoon(p); // the moon shines down the stairs
   if (vIn.y < .06 && vIn.y > -.05) outgoingLight = mix(outgoingLight * mix(.5, 1., smoothstep(16., 27., length(p))), moon.rgb * vec3(.62, .68, .86) * (.45 + .55 * diffuseColor.g), moon.a * .82); }
 ${door ? "outgoingLight = mix(outgoingLight, vec3(.55, .88, 1.) * (.85 + .15 * sin(uTime * 3.) * uMove), step(.97, vGlow) * uFound);"

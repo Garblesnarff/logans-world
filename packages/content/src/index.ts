@@ -1,6 +1,7 @@
 import player from "../data/movement.json";
 import sweep from "../data/trainer-sweep.json";
 import miningData from "../data/mining.json";
+import nubbyData from "../data/nubby.json";
 import slimeData from "../data/slime.json";
 import fight from "../data/tree-fight.json";
 
@@ -247,8 +248,121 @@ export function readSlime(input: unknown) {
   return Object.freeze(s);
 }
 
+export function readNubby(input: unknown) {
+  const n = readNumbers("nubby", input, [
+    "version",
+    "spawnXMetres",
+    "spawnZMetres",
+    "bodyRadiusMetres",
+    "heroBodyRadiusMetres",
+    "walkMps",
+    "runMps",
+    "followTargetSlot",
+    "followDistanceMetres",
+    "runThresholdMetres",
+    "partySplitDistanceMetres",
+    "sitWhileMining",
+    "sitOffsetMetres",
+    "punchRangeMetres",
+    "punchHeightMetres",
+    "punchHitTick",
+    "punchTotalTicks",
+    "punchCooldownTicks",
+    "coinDropValue",
+    "coinWalkDropTicks",
+    "coinPickupRadiusMetres",
+    "coinExpiryTicks",
+    "maxFloorCoins",
+    "coinDropOffsetMetres",
+    "scaredSpeedMps",
+    "scaredMarginMetres",
+  ]);
+  if (
+    Math.abs(n.spawnXMetres) > MAX_REWARD_COORD_METRES ||
+    Math.abs(n.spawnZMetres) > MAX_REWARD_COORD_METRES
+  ) {
+    throw new Error("Nubby spawn position exceeds arena bounds");
+  }
+  if (n.bodyRadiusMetres <= 0 || n.bodyRadiusMetres > 10) {
+    throw new Error("bodyRadiusMetres must be in (0, 10]");
+  }
+  if (n.heroBodyRadiusMetres <= 0 || n.heroBodyRadiusMetres > 10) {
+    throw new Error("heroBodyRadiusMetres must be in (0, 10]");
+  }
+  if (n.walkMps <= 0 || n.walkMps > 50 || n.runMps <= 0 || n.runMps > 50) {
+    throw new Error("Nubby speeds must be in (0, 50]");
+  }
+  if (n.runMps < n.walkMps) {
+    throw new Error("runMps cannot be less than walkMps");
+  }
+  if (
+    n.followTargetSlot !== 0 &&
+    n.followTargetSlot !== 1 &&
+    n.followTargetSlot !== 2
+  ) {
+    throw new Error("followTargetSlot must be 0 (party), 1, or 2");
+  }
+  if (n.followDistanceMetres < 0 || n.followDistanceMetres > 20) {
+    throw new Error("followDistanceMetres must be in [0, 20]");
+  }
+  if (n.runThresholdMetres < n.followDistanceMetres || n.runThresholdMetres > 50) {
+    throw new Error("runThresholdMetres must be in [followDistanceMetres, 50]");
+  }
+  if (n.partySplitDistanceMetres <= 0 || n.partySplitDistanceMetres > 100) {
+    throw new Error("partySplitDistanceMetres must be in (0, 100]");
+  }
+  if (n.sitWhileMining !== 0 && n.sitWhileMining !== 1) {
+    throw new Error("sitWhileMining must be 0 or 1");
+  }
+  if (n.sitOffsetMetres < 0 || n.sitOffsetMetres > 10) {
+    throw new Error("sitOffsetMetres must be in [0, 10]");
+  }
+  if (n.punchRangeMetres <= 0 || n.punchRangeMetres > 10) {
+    throw new Error("punchRangeMetres must be in (0, 10]");
+  }
+  if (n.punchHeightMetres < 0 || n.punchHeightMetres > 10) {
+    throw new Error("punchHeightMetres must be in [0, 10]");
+  }
+  integer(n.punchHitTick, "punchHitTick", 1);
+  integer(n.punchTotalTicks, "punchTotalTicks", n.punchHitTick + 1);
+  integer(n.punchCooldownTicks, "punchCooldownTicks", 0);
+  if (
+    n.punchTotalTicks > MAX_ACTION_TICKS ||
+    n.punchCooldownTicks > MAX_ACTION_TICKS
+  ) {
+    throw new Error("Nubby punch timing exceeds one minute");
+  }
+  integer(n.coinDropValue, "coinDropValue", 1);
+  integer(n.coinWalkDropTicks, "coinWalkDropTicks", 1);
+  if (n.coinWalkDropTicks > MAX_ACTION_TICKS * 10) {
+    throw new Error("coinWalkDropTicks exceeds limit");
+  }
+  if (n.coinPickupRadiusMetres <= 0 || n.coinPickupRadiusMetres > 20) {
+    throw new Error("coinPickupRadiusMetres must be in (0, 20]");
+  }
+  integer(n.coinExpiryTicks, "coinExpiryTicks", 1);
+  if (n.coinExpiryTicks > MAX_ACTION_TICKS * 10) {
+    throw new Error("coinExpiryTicks exceeds limit");
+  }
+  integer(n.maxFloorCoins, "maxFloorCoins", 1);
+  if (n.maxFloorCoins > 256) {
+    throw new Error("maxFloorCoins cannot exceed 256");
+  }
+  if (n.coinDropOffsetMetres < 0 || n.coinDropOffsetMetres > 10) {
+    throw new Error("coinDropOffsetMetres must be in [0, 10]");
+  }
+  if (n.scaredSpeedMps <= 0 || n.scaredSpeedMps > 50) {
+    throw new Error("scaredSpeedMps must be in (0, 50]");
+  }
+  if (n.scaredMarginMetres < 0 || n.scaredMarginMetres > 10) {
+    throw new Error("scaredMarginMetres must be in [0, 10]");
+  }
+  return Object.freeze(n);
+}
+
 export const movement = readMovement(player);
 export const trainerSweep = readSweep(sweep);
 export const mining = readMining(miningData);
+export const nubby = readNubby(nubbyData);
 export const treeFight = readTreeFight(fight);
 export const slime = readSlime(slimeData);

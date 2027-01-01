@@ -171,8 +171,6 @@ export function nubbyPlay(
     get treePunch() {
       return treePunch;
     },
-    /** Where he is: in the basket he lies higher. */
-    height: () => (asleep ? route.height(bed) + BASKET.height : route.foot(state)),
     /** beside: he begins with these heroes, and not in the basket. stay: he sleeps until the next reset. */
     reset({ beside, stay = false }: { beside?: readonly Point[]; stay?: boolean } = {}) {
       state = at(bed, bed.yaw);
@@ -260,13 +258,14 @@ export function nubbyPlay(
 
       // 2. The rules move him, on the rectangle of this place and of the next one.
       const old = state,
+        bounds = way.rect(old, lead[0] ?? old),
         moved = stepNubby(
           { ...old, coins: [] },
           {
             players: lead,
             enemies: input.enemies,
             warnings: input.warnings,
-            bounds: way.rect(old, lead[0] ?? old),
+            bounds,
             mining: { isMining: sit, orePosition: null },
           },
         );
@@ -297,7 +296,7 @@ export function nubbyPlay(
             punchTargetId: null,
             walkCoinTimer: 0,
           },
-          { players: here, bounds: way.rect(place, place) },
+          { players: here, bounds },
           STILL,
         );
       const { x, z } = roomFor(settled.state, here, place),

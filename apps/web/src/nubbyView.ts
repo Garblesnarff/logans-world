@@ -59,7 +59,7 @@ export function nubbyView(scene: T.Scene, play: NubbyPlay, route: Route, reduced
       const made = await createNubby(T, GLTFLoader, {
         coins: nubby.maxFloorCoins,
         reducedMotion,
-        ground: (x, z) => route.height({ x, z }),
+        ground: (x, z) => play.way.foot({ x, z }),
       });
       const skins = new Set<T.Material>();
       made.root.traverse((n: T.Object3D) => {
@@ -99,7 +99,7 @@ export function nubbyView(scene: T.Scene, play: NubbyPlay, route: Route, reduced
           turn = Math.atan2(Math.sin(state.yaw - shown.yaw), Math.cos(state.yaw - shown.yaw));
         shown = { x: shown.x + dx * k, z: shown.z + dz * k, yaw: shown.yaw + turn * 0.25 };
       }
-      kit.place(0, { ...shown, y: route.foot(shown) });
+      kit.place(0, { ...shown, y: play.way.foot(shown) });
       const speed = Math.hypot(shown.x - before.x, shown.z - before.z) * TICKS_PER_SECOND;
       for (const c of changes) {
         if (c.type === "punch") {
@@ -111,7 +111,7 @@ export function nubbyView(scene: T.Scene, play: NubbyPlay, route: Route, reduced
           // The hop with the turn throws the coin. A punch has its own clip, so the coin only flies.
           const id = walks
             ? kit.play(0, "Drop", { tick, to: { x, z }, then: "Walk" })
-            : kit.coin({ tick, from: { ...shown, y: route.foot(shown) + 0.4 }, to: { x, z } });
+            : kit.coin({ tick, from: { ...shown, y: play.way.foot(shown) + 0.4 }, to: { x, z } });
           if (walks) {
             clip = "Drop";
             dropping = tick + kit.facts.clips.Drop.ticks;
@@ -159,7 +159,7 @@ export function nubbyView(scene: T.Scene, play: NubbyPlay, route: Route, reduced
         x: T.MathUtils.lerp(before.x, shown.x, t),
         z: T.MathUtils.lerp(before.z, shown.z, t),
       };
-      kit.place(0, { ...at, y: route.foot(at), yaw: shown.yaw });
+      kit.place(0, { ...at, y: play.way.foot(at), yaw: shown.yaw });
       kit.view(camera);
       kit.sample(tick);
     },

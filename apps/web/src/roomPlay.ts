@@ -61,6 +61,14 @@ export type Gain = { amount: number; at: { x: number; y: number; z: number } };
 
 export const PILLARS = layout.pillars.length;
 
+/** A hero turns to the cube of the swing at most this far in one tick. Radians. */
+const TURN = 0.1;
+/** The next way to look, the short way round. */
+export function turnTo(from: number, to: number) {
+  const way = Math.atan2(Math.sin(to - from), Math.cos(to - from));
+  return Math.abs(way) <= TURN ? to : from + Math.sign(way) * TURN;
+}
+
 export function roomPlay(route: Route) {
   const quarter = (route.place.yaw / Math.PI) * 2;
   if (Math.abs(quarter - Math.round(quarter)) > 1e-9)

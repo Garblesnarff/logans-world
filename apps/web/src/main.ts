@@ -22,7 +22,7 @@ import { createRoute, isHome } from "./route";
 import { homePlay, SPELL } from "./homePlay";
 import { homeView, loadHut } from "./homeView";
 import { routeView } from "./routeView";
-import { PILLARS, roomPlay } from "./roomPlay";
+import { PILLARS, roomPlay, turnTo } from "./roomPlay";
 import { roomView, swingTurn } from "./roomView";
 import { journeyPlay, session } from "./journeyPlay";
 import { farAt, type Boss } from "./far";
@@ -591,12 +591,6 @@ function step(pads: readonly (Gamepad | null)[]) {
   learn(inputs, pads);
   noticeBeats();
 }
-/** At most this far in one tick, in radians, the short way round. */
-const TURN = 0.1;
-function turnTo(from: number, to: number) {
-  const way = Math.atan2(Math.sin(to - from), Math.cos(to - from));
-  return Math.abs(way) <= TURN ? to : from + Math.sign(way) * TURN;
-}
 /** Which prompts did their work on this tick. */
 function learn(
   inputs: readonly { x: number; z: number }[],
@@ -899,7 +893,7 @@ function draw(t: number) {
     camera,
     state.tick,
     // Under the roof of the hut nobody sees him, as nobody sees a hero there.
-    homely && !away && (homestead.inside || route.zone(imp.state) !== "hut"),
+    homely && !away && (homestead.inside || imp.way.zone(imp.state) !== "hut"),
     t,
   );
   // The lane belongs to the meadow.

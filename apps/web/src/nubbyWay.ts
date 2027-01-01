@@ -97,7 +97,13 @@ export function placeBounds(route: Route): Record<Place, WalkableBounds> {
       [-1, 1].flatMap((s) => [WALK.south, WALK.north].map((z) => route.toWorld({ x: s * 2.5, z }))),
       body,
     ),
-    room: box(layout.walk.polygon.map(([x, z]) => route.fromRoom({ x, z })), body - layout.walk.margin),
+    // The heroes stop before each wall, but the edge at z 0 leads up the stairs.
+    room: box(
+      layout.walk.polygon.map(([x, z]) =>
+        route.fromRoom({ x: x - Math.sign(x) * layout.walk.margin, z: Math.min(0, z + layout.walk.margin) }),
+      ),
+      body,
+    ),
   };
 }
 
@@ -184,8 +190,17 @@ export function nubbyWay(route: Route, settle: (from: Point, p: Point) => Point)
     }
     return far;
   }
+  /** The zone under him. The route knows no zone for his basket. */
+  const zone = (p: Point): Zone => (nook(p) ? "hut" : route.zone(p));
+  const placeOf = (p: Point): Place | null => {
+    const z = zone(p);
+    return z === "far" ? null : PLACE[z];
+  };
   return {
     bounds,
+    zone,
+    /** Where his feet are drawn. */
+    foot: (p: Point) => (nook(p) ? route.home.place.position.y : route.foot(p)),
     walk,
     stands,
     sees,
@@ -194,15 +209,12 @@ export function nubbyWay(route: Route, settle: (from: Point, p: Point) => Point)
       if (changed || next.open !== ways.open || next.passable !== ways.passable) links = kept = null;
       ways = next;
     },
-    place: (p: Point): Place | null => {
-      const zone = route.zone(p);
-      return zone === "far" ? null : PLACE[zone];
-    },
+    place: placeOf,
     /** The rectangle for a walk from here to there: both places, so that no join holds him. */
     rect(from: Point, to: Point) {
       const [a, b] = [from, to].map((p) => {
-        const zone = route.zone(p);
-        return zone === "far" ? null : bounds[PLACE[zone]];
+        const place = placeOf(p);
+        return place && bounds[place];
       });
       return a && b ? join(a, b) : (a ?? b ?? undefined);
     },

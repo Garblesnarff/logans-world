@@ -26,7 +26,7 @@ jobs:
 
   browser:
     # Separate runners keep software-rendered games from competing for CPU.
-    # Playwright keeps a file whole. With 9, the longest files, hut, room, route and treefight, are apart.
+    # Playwright keeps a file whole. With 9, the longest files, hut, nubby, room, route and treefight, are apart.
     strategy:
       fail-fast: false
       matrix:

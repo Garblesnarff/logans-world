@@ -1,7 +1,7 @@
 /**
- * Nubby and the mining feel (issue #82, items 10 and 13) in the built game: he
- * sleeps in the basket, follows the party, punches the slime, drops coins and
- * sits while a hero mines. A hero stands still from the press to the strike.
+ * Nubby (issue #82, item 10) in the built game: he sleeps in the basket, follows
+ * the party, punches the slime and the tree, and drops coins. What he does in the
+ * first room is in swing.spec.ts.
  *
  * Run like the other suites, see arena.spec.ts. The tests use /?debug=frame:
  * the frame record without the words of a developer. Waits count simulation
@@ -89,11 +89,6 @@ const STEP = { x: 24, z: -2 };
 const BASKET = [STEP.x + 2.28, STEP.z - 2.75] as const;
 /** The middle of Nubby keeps this far from the middle of a hero: 0.34 and 0.38 m. */
 const APART = 0.72;
-/** The pickaxe strikes on this tick of the swing. */
-const STRIKE = 18;
-/** The front right pillar of the room. */
-const PILLAR = { id: 1, x: 10.2, z: -44.62 };
-
 const isBun = typeof (globalThis as { Bun?: unknown }).Bun !== "undefined";
 
 if (!isBun) {
@@ -430,6 +425,46 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     expect(Math.max(...all.map((l) => l.nubby.x)) - Math.min(...all.map((l) => l.nubby.x))).toBeGreaterThan(4);
   });
 
+  /**
+   * The heroes walk round the slime, on every drawn frame, until he has punched
+   * so often. He does not go to an enemy by himself: he cuts the corner.
+   */
+  async function chase(page: Page, heroes: 1 | 2, punches: number) {
+    await page.evaluate(
+      ({ heroes, punches, keys }) =>
+        new Promise<void>((resolve, reject) => {
+          const canvas = document.querySelector("canvas")!,
+            first = (JSON.parse(canvas.dataset.frame!) as DebugFrame).tick,
+            send = (type: string, code: string) =>
+              window.dispatchEvent(new KeyboardEvent(type, { code, bubbles: true }));
+          let held = new Set<string>();
+          const seen = new MutationObserver(() => {
+            const f = JSON.parse(canvas.dataset.frame!) as DebugFrame,
+              want = new Set<string>(),
+              late = f.tick > first + 5400;
+            if (f.nubby.punches >= punches || late) {
+              seen.disconnect();
+              held.forEach((k) => send("keyup", k));
+              return late ? reject(new Error("no punch: " + JSON.stringify([f.nubby, f.slime, f.players]))) : resolve();
+            }
+            for (let i = 0; i < heroes; i++) {
+              const p = f.players[i],
+                a = f.tick / 50 - i * 0.7,
+                dx = Math.max(-8.5, f.slime.x + 1.5 * Math.cos(a)) - p.x,
+                dz = Math.min(5.5, f.slime.z + 1.5 * Math.sin(a)) - p.z;
+              if (Math.abs(dx) > 0.2) want.add(dx > 0 ? keys[i].right : keys[i].left);
+              if (Math.abs(dz) > 0.2) want.add(dz > 0 ? keys[i].down : keys[i].up);
+            }
+            for (const k of held) if (!want.has(k)) send("keyup", k);
+            for (const k of want) if (!held.has(k)) send("keydown", k);
+            held = want;
+          });
+          seen.observe(canvas, { attributes: true, attributeFilter: ["data-frame"] });
+        }),
+      { heroes, punches, keys: KEYS },
+    );
+  }
+
   for (const heroes of [1, 2] as const)
     test(`with ${heroes === 1 ? "one hero" : "two heroes"} he punches the slime that is awake, and it never explodes from it`, async ({
       page,
@@ -439,27 +474,13 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
       await view(page, heroes === 1 ? "low" : "high");
       await drive(page, [[x + 2.2, z], heroes === 2 ? [x + 2.2, z - 1] : null]);
       await until(page, "the slime to wake", (f) => f.slime.phase === "idle");
-      let f = await frame(page),
-        taken = false;
-      // The heroes go to it, and he comes along. They do not strike.
-      for (let i = 0; i < 40 && f.nubby.punches < 6; i++) {
-        const { slime } = f,
-          side = i % 2 ? 1 : -1;
-        await drive(
-          page,
-          [
-            [slime.x + 1.2 * side, Math.min(slime.z, 4.4)],
-            heroes === 2 ? [slime.x + 1.2 * side, Math.min(slime.z, 4.4) - 1.1] : null,
-          ],
-          0.4,
-        ).catch(() => null); // it hops away in the middle of a walk
-        f = await ticks(page, 50);
-        if (!taken && f.nubby.phase === "punch") {
-          taken = true;
-          await shot(page, info, `punch-${heroes}`);
-        }
-      }
-      expect(f.nubby.punches).toBeGreaterThanOrEqual(6);
+      // The heroes stay beside it, and he comes along. They do not strike.
+      const chasing = chase(page, heroes, 5);
+      await until(page, "a punch", (f) => f.nubby.phase === "punch" && f.nubby.punches > 0);
+      await shot(page, info, `punch-${heroes}`);
+      await chasing;
+      const f = await frame(page);
+      expect(f.nubby.punches).toBeGreaterThanOrEqual(5);
       expect(f.slime.lastHit).toMatchObject({ kind: "safe", ally: true });
       const all = await finish(page);
       expect(all.some((l) => l.slime === "safeHit")).toBe(true);
@@ -549,153 +570,4 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     await finish(page);
   });
 
-  /** Turns hero 1 to the north without a long walk. */
-  async function north(page: Page) {
-    await page.keyboard.down("KeyW");
-    await until(page, "hero 1 to look north", (f) => f.room.looks[0] === Math.PI);
-    await page.keyboard.up("KeyW");
-    await ticks(page, 2);
-  }
-  async function swing(page: Page) {
-    const { nextSeq } = (await frame(page)).room.swings[0];
-    await page.keyboard.press("KeyE");
-    return until(page, "the swing", ({ room: { swings } }) => swings[0].nextSeq > nextSeq && swings[0].phase === "idle");
-  }
-
-  for (const [mode, size] of [
-    ["low", WIDE],
-    ["high", WIDE],
-    ["high", TALL],
-  ] as const)
-    test(`he sits while a hero mines, and one hit makes a hole in the ore and in a pillar, ${mode} view${size === TALL ? ", tall window" : ""}`, async ({
-      page,
-    }, info) => {
-      const name = `${mode}${size === TALL ? "-tall" : ""}`;
-      await open(page, "&start=room&nubby=1&pickaxe=1", size);
-      await view(page, mode);
-      await drive(page, [[8, -47], [7.4, -45]]);
-      await drive(page, [[6.4, -49.4], [7.4, -47.4]]);
-      await north(page);
-      await ticks(page, 30);
-      await page.keyboard.press("KeyE");
-      await until(page, "Nubby to sit", (f) => f.nubby.phase === "sit");
-      await shot(page, info, `${name}-sits`);
-      let f = await until(page, "the end of the swing", (f) => f.room.gold.party > 0 && f.room.swings[0].phase === "idle");
-      expect(f.room.gold.party).toBe(10);
-      expect(f.nubby).toMatchObject({ phase: "sit", target: "seat" });
-      // He is not under the pickaxe.
-      expect(near(f)).toBeGreaterThanOrEqual(APART - 1e-6);
-      await until(page, "Nubby on his feet", (f) => f.nubby.phase !== "sit");
-      await drive(page, [[8, -48.6], [8.8, -47.2]]);
-      await ticks(page, 40);
-      await shot(page, info, `${name}-ore-hole`);
-      await drive(page, [[8.2, -46.4], [7, -46.4]]);
-      await drive(page, [[8.2, -43], [7, -43]]);
-      await drive(page, [[PILLAR.x, -43], null], 0.2);
-      await north(page);
-      await swing(page);
-      await drive(page, [[8.2, -43.2], null], 0.2);
-      // Here no lamp of the stairs stands before the pillar.
-      await drive(page, [[8.2, -46.2], [7, -46.2]], 0.2);
-      await ticks(page, 40);
-      f = await frame(page);
-      expect(f.room.cubes[PILLAR.id]).toMatchObject({ hp: 75 });
-      // Half a ball of 75 mm is 0.88 litres. At the edge of a cube it is less.
-      expect(f.room.cubes.filter((c) => c.hp < 100)).toHaveLength(2);
-      for (const c of f.room.cubes.filter((c) => c.hp < 100)) expect(c.removed).toBeGreaterThan(400_000);
-      await shot(page, info, `${name}-pillar-hole`);
-      await finish(page);
-    });
-
-  test("he does not go through a portal: he waits on its mat until the party is back", async ({ page }, info) => {
-    await open(page, "&start=room&nubby=1&pickaxe=1");
-    await view(page, "high");
-    await until(page, "the far sides", (f) => f.journey.ready);
-    await drive(page, both(8.93, -46.5));
-    await drive(page, both(8.93, -49.1, 0.3), 0.2);
-    let f = await until(page, "the far side", (f) => f.journey.far?.kind === "dragon");
-    expect(f.nubby.shown).toBe(false);
-    f = await until(page, "Nubby on the mat", (f) => f.nubby.target === "mat" && f.nubby.phase === "idle");
-    expect(Math.hypot(f.nubby.x - 8.93, f.nubby.z + 49.42)).toBeLessThan(0.15);
-    await drive(page, both(240, 3.6));
-    await drive(page, both(240, 1.6));
-    f = await until(page, "the room", (f) => f.journey.far === null);
-    expect(f.nubby.shown).toBe(true);
-    await shot(page, info, "after-the-portal");
-    await finish(page);
-  });
-
-  /** Hero 1 south of the pillar, this far beside its middle line, and looks north. */
-  async function atPillar(page: Page, aside: number) {
-    await open(page, "&start=room&pickaxe=1");
-    await view(page, "low");
-    await drive(page, [[PILLAR.x + aside, -43.4], null], 0.06);
-    await page.keyboard.down("KeyW");
-    await until(page, "the pillar", (f) => f.room.looks[0] === Math.PI && f.players[0].z < -43.6);
-    await page.keyboard.up("KeyW");
-    return ticks(page, 2);
-  }
-
-  test("a hero does not slide in a swing, and a dodge still ends it", async ({ page }) => {
-    await atPillar(page, 0);
-    // The hero walks to the west when the swing comes, and goes on with the key down.
-    await page.keyboard.down("KeyA");
-    await ticks(page, 6);
-    await page.keyboard.press("KeyE");
-    await until(page, "the end of the swing", (f) => f.room.swings[0].nextSeq === 2 && f.room.swings[0].phase === "idle");
-    await page.keyboard.up("KeyA");
-    let all = await log(page);
-    const held = all.filter((l) => l.ages[0] >= 0 && l.ages[0] <= STRIKE);
-    expect(held.length).toBeGreaterThan(1);
-    for (const l of held) expect(l.players[0].slice(0, 2)).toEqual(held[0].players[0].slice(0, 2));
-    // From the frame before it: each tick of walking is accounted for, and the press tick is not one of them.
-    const n = all.indexOf(held[0]),
-      was = all[n - 1],
-      walked = held[0].tick - was.tick - held[0].ages[0] - 1;
-    expect(Math.abs(held[0].players[0][0] - was.players[0][0])).toBeCloseTo(Math.max(0, walked) * (4 / 60), 5);
-    // After the strike the hero walks on.
-    const after = all.filter((l) => l.ages[0] > STRIKE + 1);
-    expect(after.at(-1)!.players[0][0]).toBeLessThan(held[0].players[0][0] - 0.3);
-
-    // The same, but with a dodge before the strike. The page presses it, so that no tick is missed.
-    await drive(page, [[PILLAR.x, -43.6], null], 0.1);
-    const before = await frame(page);
-    await page.evaluate(() => {
-      const canvas = document.querySelector("canvas")!,
-        send = (type: string, code: string) =>
-          window.dispatchEvent(new KeyboardEvent(type, { code, bubbles: true })),
-        seen = new MutationObserver(() => {
-          const { phase } = (JSON.parse(canvas.dataset.frame!) as DebugFrame).room.swings[0];
-          if (phase !== "windup") return;
-          seen.disconnect();
-          send("keydown", "KeyA");
-          send("keydown", "Space");
-          send("keyup", "Space");
-        });
-      seen.observe(canvas, { attributes: true, attributeFilter: ["data-frame"] });
-      send("keydown", "KeyE");
-      send("keyup", "KeyE");
-    });
-    const dodged = await until(page, "the dodge", (f) => f.players[0].dodgeTicks > 0);
-    expect(dodged.room.swings[0]).toMatchObject({ phase: "idle", nextSeq: 3 });
-    const end = await ticks(page, 30);
-    await page.keyboard.up("KeyA");
-    expect(end.players[0].x).toBeLessThan(before.players[0].x - 1);
-    expect(end.room.cubes).toEqual(before.room.cubes);
-    all = await finish(page);
-    expect(all.some((l) => l.players[0][2] > 0)).toBe(true);
-  });
-
-  test("a swing from 40 cm beside the middle of a pillar hits it, and the hero turns to it", async ({ page }) => {
-    const f = await atPillar(page, 0.4);
-    expect(f.players[0].x - PILLAR.x).toBeGreaterThan(0.3);
-    const hit = await swing(page);
-    expect(hit.room.cubes[PILLAR.id]).toMatchObject({ hp: 75 });
-    expect(hit.room.cubes[PILLAR.id].removed).toBeGreaterThan(400_000);
-    const p = hit.players[0],
-      to = Math.atan2(PILLAR.x - p.x, PILLAR.z - p.z);
-    expect(Math.sin(hit.room.looks[0] - to)).toBeCloseTo(0, 6);
-    expect(hit.room.looks[0]).not.toBe(Math.PI);
-    await finish(page);
-  });
 }

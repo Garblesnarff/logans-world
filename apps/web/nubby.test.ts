@@ -384,6 +384,31 @@ describe("enemies and warnings", () => {
     expect(hits).toBeGreaterThan(24);
   });
 
+  test("his hits are no tries of a lone hero: the picture of the friend waits for three hits of the hero", () => {
+    const secret = slimePlay(() => 0),
+      near: Player[] = [
+        { slot: 1, x: S.x + 1.5, z: S.z, dodgeTicks: 0 },
+        { slot: 2, x: 8, z: 4, dodgeTicks: 0 },
+      ],
+      idle = [0, 1].map(() => ({ shoot: false, dodging: false })),
+      hit = (attackId: string) => {
+        const y = 540,
+          from = { x: Math.round(near[0].x * 1000), y, z: Math.round(near[0].z * 1000) },
+          to = { x: Math.round(secret.state.x * 1000), y, z: Math.round(secret.state.z * 1000) };
+        return { attackId, slot: 1 as const, startMm: from, endMm: to };
+      };
+    let tick = 0;
+    while (secret.state.phase !== "idle") secret.step(++tick, near, idle);
+    for (let n = 0; n < 4; n++) secret.step(++tick, near, idle, [], [{ kind: "ally", segment: hit("nubby-" + n) }]);
+    expect(secret.state.seenHitIds).toHaveLength(4);
+    const strike = (id: string) => [{ type: "swingStruck", slot: 1, swingId: id, segment: hit(id), hitPropId: null } as const];
+    for (let n = 0; n < 2; n++) secret.step(++tick, near, idle, strike("hero-" + n));
+    expect(secret.state.seenHitIds).toHaveLength(6);
+    expect(secret.needsFriend(0)).toBe(false);
+    secret.step(++tick, near, idle, strike("hero-2"));
+    expect(secret.needsFriend(0)).toBe(true);
+  });
+
   test("he does not punch a slime that hides", () => {
     const w = world({ awake: true });
     w.begin({ x: S.x + 5, z: S.z - 1 }, { x: S.x + 5, z: S.z - 2.5 });
@@ -493,15 +518,16 @@ describe("while a hero mines", () => {
   test("he sits beside the line of the blow, at the ore and at each pillar, and gets up after it", () => {
     const spots = [
       { hero: { x: -1.26, z: -9.2 }, look: { x: 0, z: -1 } },
-      ...layout.pillars.map((p) => ({ hero: { x: p.x, z: p.z + 0.9 }, look: { x: 0, z: -1 } })),
+      ...layout.pillars.map((p) => ({ hero: { x: p.x, z: p.z + 1.25 }, look: { x: 0, z: -1 } })),
     ];
+    let blocked = 0;
     for (const { hero, look } of spots) {
       const w = world(),
         h = w.route.fromRoom(hero);
       w.begin(h, w.route.fromRoom({ x: hero.x * 0.4, z: hero.z + 1.6 }));
-      // In the way: between the hero and the cube, as near as he can be.
-      const beside = { x: h.x + 0.75, z: h.z - 0.15 };
-      if (w.imp.way.stands(beside)) Object.assign(w.imp.state, beside);
+      // In the way: beside the line from the hero to the cube, where the pickaxe comes down.
+      const beside = { x: h.x + 0.5, z: h.z - 0.6 };
+      if (w.imp.way.stands(beside)) Object.assign(w.imp.state, beside), blocked++;
       w.run(1, look);
       let sat = 0;
       for (let n = 0; n < 4; n++) {
@@ -516,7 +542,7 @@ describe("while a hero mines", () => {
             miner = w.heroes[0],
             along = miner.z - p.z;
           if (age >= 0 && along > 0 && along < mining.reachMetres)
-            expect(Math.abs(p.x - miner.x)).toBeGreaterThan(nubby.bodyRadiusMetres);
+            expect(Math.abs(p.x - miner.x)).toBeGreaterThan(nubby.bodyRadiusMetres + 0.25);
         }
       }
       expect(sat).toBeGreaterThan(100);
@@ -526,6 +552,7 @@ describe("while a hero mines", () => {
       expect(["idle", "walk"]).toContain(w.imp.state.phase);
       expect(w.imp.debug().target).not.toBe("seat");
     }
+    expect(blocked).toBeGreaterThan(2);
   });
 
   /** Hero 1 looks at the pillar from the south, this far beside its middle line. */

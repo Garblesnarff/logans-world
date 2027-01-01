@@ -1,0 +1,335 @@
+{
+ "version": 1,
+ "ticksPerSecond": 60,
+ "units": "metres, Y up. The origin is on the floor, under the blade. The face looks along -Z",
+ "bounds": {
+  "min": [
+   -1.631,
+   0.0,
+   -1.64
+  ],
+  "max": [
+   1.631,
+   4.176,
+   2.108
+  ],
+  "height": 4.176,
+  "radius": 1.0,
+  "ring": 1.64,
+  "note": "min and max: tick 0 of Idle, with the scarf. radius: a proposal for the collision. ring: the tips of the icicles"
+ },
+ "clips": {
+  "Idle": {
+   "ticks": 160,
+   "loop": true,
+   "next": null,
+   "reduced": "IdleCalm"
+  },
+  "Glide": {
+   "ticks": 72,
+   "loop": true,
+   "next": null,
+   "reduced": "GlideCalm"
+  },
+  "TurnL": {
+   "ticks": 36,
+   "loop": false,
+   "next": "Idle",
+   "reduced": "TurnLCalm"
+  },
+  "TurnR": {
+   "ticks": 36,
+   "loop": false,
+   "next": "Idle",
+   "reduced": "TurnRCalm"
+  },
+  "Freeze": {
+   "ticks": 130,
+   "loop": false,
+   "next": "Idle",
+   "reduced": "FreezeCalm"
+  },
+  "Twirl": {
+   "ticks": 190,
+   "loop": false,
+   "next": "Idle",
+   "reduced": "TwirlCalm"
+  },
+  "Slide": {
+   "ticks": 110,
+   "loop": false,
+   "next": "Idle",
+   "reduced": "SlideCalm"
+  },
+  "Hurt": {
+   "ticks": 34,
+   "loop": false,
+   "next": "Idle",
+   "reduced": "HurtCalm"
+  },
+  "Healed": {
+   "ticks": 84,
+   "loop": false,
+   "next": "Idle",
+   "reduced": "HealedCalm"
+  },
+  "Stuck": {
+   "ticks": 100,
+   "loop": true,
+   "next": null,
+   "reduced": "StuckCalm"
+  },
+  "Defeat": {
+   "ticks": 150,
+   "loop": false,
+   "next": "Beaten",
+   "reduced": "DefeatCalm"
+  },
+  "Beaten": {
+   "ticks": 100,
+   "loop": true,
+   "next": null,
+   "reduced": "BeatenCalm"
+  },
+  "Exit": {
+   "ticks": 90,
+   "loop": false,
+   "next": null,
+   "reduced": "ExitCalm"
+  },
+  "Return": {
+   "ticks": 96,
+   "loop": false,
+   "next": "Idle",
+   "reduced": "ReturnCalm"
+  }
+ },
+ "stride": {
+  "Glide": 3.0,
+  "note": "metres in one loop at rate 1: 2.5 m/s. rate = speed / 2.5"
+ },
+ "turn": {
+  "from": 4,
+  "to": 30,
+  "most": 90,
+  "note": "ticks of TurnL and TurnR in which the game turns it. turnAt() gives the share"
+ },
+ "cues": {
+  "Idle": {
+   "scarf": 92
+  },
+  "Glide": {
+   "strokeL": 0,
+   "strokeR": 36
+  },
+  "TurnL": {
+   "land": 27
+  },
+  "TurnR": {
+   "land": 27
+  },
+  "Freeze": {
+   "tell": 0,
+   "crystal": 14,
+   "jump": 47,
+   "slam": 60,
+   "iced": 90,
+   "recovered": 130
+  },
+  "Twirl": {
+   "tell": 0,
+   "spin": 48,
+   "caught": 66,
+   "letGo": 112,
+   "dizzy": 138,
+   "recovered": 190
+  },
+  "Slide": {
+   "tell": 0,
+   "go": 44,
+   "brake": 74,
+   "recovered": 110
+  },
+  "Hurt": {
+   "hit": 0,
+   "recovered": 34
+  },
+  "Healed": {
+   "start": 0,
+   "glow": 18,
+   "jump": 31,
+   "land": 54
+  },
+  "Stuck": {
+   "pull": 10,
+   "splash": 45,
+   "pull2": 60,
+   "splash2": 95
+  },
+  "Defeat": {
+   "wobble": 0,
+   "fall": 104,
+   "crown": 126
+  },
+  "Beaten": {
+   "laugh": 12,
+   "crownUp": 42,
+   "wave": 60,
+   "wave2": 76,
+   "crownDown": 84
+  },
+  "Exit": {
+   "spin": 16,
+   "gone": 90
+  },
+  "Return": {
+   "land": 34,
+   "pose": 58,
+   "recovered": 96
+  }
+ },
+ "attacks": {
+  "Freeze": {
+   "shape": "circle",
+   "reach": 3.4,
+   "centre": [
+    0,
+    0,
+    0
+   ],
+   "tell": [
+    0,
+    60
+   ],
+   "strike": [
+    60,
+    90
+   ]
+  },
+  "Twirl": {
+   "shape": "circle",
+   "reach": 3.0,
+   "centre": [
+    0,
+    0,
+    0
+   ],
+   "tell": [
+    0,
+    48
+   ],
+   "strike": [
+    48,
+    66
+   ],
+   "hold": {
+    "radius": 2.3,
+    "height": 1.0,
+    "from": 66,
+    "to": 112,
+    "most": 2
+   },
+   "spin": {
+    "from": 48,
+    "to": 138,
+    "degrees": 1080
+   },
+   "throw": {
+    "metres": 2.5,
+    "ticks": 30
+   }
+  },
+  "Slide": {
+   "shape": "lane",
+   "length": 7.0,
+   "width": 3.4,
+   "tell": [
+    0,
+    44
+   ],
+   "strike": [
+    44,
+    74
+   ]
+  },
+  "note": "metres from the boss, ticks of the clip. lane: straight ahead, from the boss. Freeze leaves the ice of `ice`. hold: where a caught hero is, holdAt() gives the place on each tick. throw: a proposal, away from the boss. The marks on the floor have these shapes. Drawing only: the game decides who is caught, who slides and who is hurt"
+ },
+ "ice": {
+  "shape": "circle",
+  "radius": 3.4,
+  "cell": 0.25,
+  "spread": 30,
+  "stay": 480,
+  "melt": 120,
+  "gap": 1.15,
+  "rim": 0.38,
+  "most": 4,
+  "note": "metres and ticks. iceAt() gives the radius on each tick, onIce() says if a place is ice. gap: so far from lava or the mixture there is no ice. rim: the stones there, the glowing wet edge lies between them and the ice. A cell of the picture is ice when its middle is ice"
+ },
+ "sockets": {
+  "chest": [
+   0.0,
+   2.022,
+   -0.311
+  ],
+  "head": [
+   0.16,
+   4.536,
+   0.0
+  ],
+  "nose": [
+   0.0,
+   2.6,
+   -0.56
+  ],
+  "note": "the same names as the dragon. chest: the heal link of the tree ends here. head: a place for a sign over it. nose: its breath"
+ },
+ "stuck": {
+  "depth": 0.5,
+  "radius": 1.2,
+  "note": "how far it sinks, and the smallest place of the mixture that fits round its point"
+ },
+ "heal": {
+  "travel": 36,
+  "every": 12,
+  "note": "the same numbers as the dragon"
+ },
+ "daze": {
+  "ticks": 60,
+  "note": "stars over a hero who was spun. The clip IceDizzy of the heroes has the same length"
+ },
+ "grotto": {
+  "tile": 2,
+  "sky": "262b6b",
+  "far": "3a4390",
+  "modules": [
+   "FloorA",
+   "FloorB",
+   "FloorC",
+   "BlockS",
+   "BlockL",
+   "Spire",
+   "Rim",
+   "Lava",
+   "Mixture",
+   "Spring",
+   "Water"
+  ],
+  "crack": {
+   "long": 2.5625,
+   "wide": 1.3125,
+   "surface": 0.1,
+   "mixTicks": 90,
+   "note": "metres: half the length and half the width of the lava, along x when turn is 0"
+  },
+  "spring": {
+   "basin": [
+    0,
+    0.1,
+    -1.0
+   ],
+   "radius": 0.95
+  },
+  "note": "tile: size of a floor in metres. The layout is not in this file: the game or the preview gives it"
+ }
+}

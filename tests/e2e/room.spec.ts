@@ -557,6 +557,8 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
       await north(page, 0);
       await swing(page, 0);
       expect((await frame(page)).room.gold.party).toBe(10);
+      // From here the ball flies for some frames. Beside the ore a slow computer draws none of its way.
+      await drive(page, [[7.4, -47.6], null]);
       await page.keyboard.press("KeyF");
       await until(page, "a ball in the air", (f) => f.room.flights[0]);
       await page.keyboard.press("Enter");

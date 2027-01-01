@@ -4,6 +4,7 @@ import {
   createTraining,
   stepTraining,
   projectileConfig,
+  casterConfig,
   type Training,
 } from "@logans-world/simulation";
 import { treeView } from "./treeView";
@@ -224,6 +225,8 @@ function begin() {
 let state = begin(),
   prev = state,
   acc = 0;
+/** A PROPOSAL. Nubby gets scared of the ring of the tree this long before the spell flies. Ticks. */
+const ALARM = 30;
 /** What stands on the floor changes when a pillar falls, when the tree leaves and when the room comes. */
 const floorVersion = () => room.state.covers.length * 4 + (game?.duel.gone ? 2 : 0) + (roomReady ? 1 : 0);
 function resetNubby() {
@@ -477,7 +480,9 @@ function step(pads: readonly (Gamepad | null)[]) {
   if (homely && friend.ready) {
     // Not `fighting`: on the tick on which the tree calms down, that is still true.
     const fight = game && !game.duel.over ? game.frame : null,
-      casts = !!fight && fight.caster.age >= 0 && fight.impactAge < 0,
+      // The ring follows a hero for two seconds before anything flies. He stays
+      // calm until the last half second, or he would run about and never punch.
+      casts = !!fight && fight.impactAge < 0 && fight.caster.age >= casterConfig.windupTicks - ALARM,
       changes = imp.step(state.tick, state.players, {
         open,
         passable: gate.passable,
@@ -490,7 +495,7 @@ function step(pads: readonly (Gamepad | null)[]) {
             : []),
           ...(fight ? [{ id: TREE, x: tree.x, z: tree.z, radius: tree.r }] : []),
         ],
-        // The ring on the ground, as long as everybody sees it.
+        // The ring on the ground, until the spell has come down.
         warnings: casts
           ? [
               {

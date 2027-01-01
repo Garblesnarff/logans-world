@@ -426,12 +426,18 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
   });
 
   /**
-   * The heroes walk round the slime, on every drawn frame, until he has punched
+   * The heroes walk round an enemy, on every drawn frame, until he has punched
    * so often. He does not go to an enemy by himself: he cuts the corner.
    */
-  async function chase(page: Page, heroes: 1 | 2, punches: number) {
+  async function chase(
+    page: Page,
+    heroes: 1 | 2,
+    punches: number,
+    /** Without it, the slime, wherever it hops. */
+    tree: { x: number; z: number; r: number } | null = null,
+  ) {
     await page.evaluate(
-      ({ heroes, punches, keys }) =>
+      ({ heroes, punches, tree, keys }) =>
         new Promise<void>((resolve, reject) => {
           const canvas = document.querySelector("canvas")!,
             first = (JSON.parse(canvas.dataset.frame!) as DebugFrame).tick,
@@ -449,9 +455,11 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
             }
             for (let i = 0; i < heroes; i++) {
               const p = f.players[i],
-                a = f.tick / 50 - i * 0.7,
-                dx = Math.max(-8.5, f.slime.x + 1.5 * Math.cos(a)) - p.x,
-                dz = Math.min(5.5, f.slime.z + 1.5 * Math.sin(a)) - p.z;
+                { x, z, r } = tree ?? { x: f.slime.x, z: f.slime.z, r: 1.5 },
+                a = f.tick / (tree ? 70 : 50) - i * 0.7,
+                dx = Math.max(-8.5, x + r * Math.cos(a)) - p.x,
+                // South of the tree the ground ends.
+                dz = Math.min(tree ? -5.2 : 5.5, z + r * Math.sin(a)) - p.z;
               if (Math.abs(dx) > 0.2) want.add(dx > 0 ? keys[i].right : keys[i].left);
               if (Math.abs(dz) > 0.2) want.add(dz > 0 ? keys[i].down : keys[i].up);
             }
@@ -461,7 +469,7 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
           });
           seen.observe(canvas, { attributes: true, attributeFilter: ["data-frame"] });
         }),
-      { heroes, punches, keys: KEYS },
+      { heroes, punches, tree, keys: KEYS },
     );
   }
 
@@ -493,24 +501,21 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
   }, info) => {
     await open(page, "&start=meadow&nubby=1");
     await view(page, "low");
-    await drive(page, both(0, -1.8));
-    await drive(page, both(0, -5.3));
+    // One player, so he keeps near this hero, and the ring of the spell covers both.
+    await drive(page, [[0, -1.8], null]);
+    await drive(page, [[0, -5.3], null]);
     await page.keyboard.press("KeyF");
     await until(page, "the tree to wake", (f) => !!f.fight);
-    // The heroes walk round the tree and back, near it, and he comes along.
-    let f = await frame(page);
-    for (let i = 0; i < 8 && !(f.nubby.punches && (await log(page)).some((l) => l.nubby.scared)); i++) {
-      await drive(page, both(2.6, -6));
-      await drive(page, both(2.6, -8.6));
-      await shot(page, info, `tree-${i}`);
-      f = await ticks(page, 60);
-      await drive(page, both(2.6, -6));
-      await drive(page, both(0, -5.3));
-      f = await ticks(page, 60);
-    }
-    expect(f.nubby.punches).toBeGreaterThan(0);
-    await drive(page, both(0, -5.3));
-    await drive(page, both(0, -1.8));
+    const TREE = { x: 0, z: -7, r: 2.3 };
+    await chase(page, 1, 2, TREE);
+    await shot(page, info, "tree-punch");
+    // Now they stand still, and the tree throws at them.
+    await until(page, "Nubby to be scared", (f) => f.nubby.scared);
+    await shot(page, info, "tree-scared");
+    await until(page, "Nubby to calm down", (f) => !f.nubby.scared);
+    await drive(page, [[Math.sign((await frame(page)).players[0].x) * 2.2, -6], null]);
+    await drive(page, [[0, -5.3], null]);
+    await drive(page, [[0, -1.8], null]);
     await drive(page, both(0, 3.4));
     await until(page, "the tree to calm down", (f) => !f.fight);
     await ticks(page, 30);

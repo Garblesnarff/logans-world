@@ -39,7 +39,7 @@ interface DebugFrame {
   players: { slot: number; x: number; z: number; dodgeTicks: number }[];
   clips: [string | null, number][];
   training: object | null;
-  fight: object | null;
+  fight: { health: number } | null;
   nubby: Imp;
   home: { active: boolean; inside: boolean; look: { nubby: boolean } };
   hud: { gold: number; silver: number; beats: { kind: string; tick: number; amount?: number }[] };
@@ -69,6 +69,8 @@ interface Log {
   tick: number;
   players: [number, number, number][];
   nubby: Imp;
+  /** The health of the tree, or null without a fight. */
+  tree: number | null;
   ages: number[];
   hp: number[];
   slime: string;
@@ -233,6 +235,7 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
           tick: f.tick,
           players: f.players.map((p) => [p.x, p.z, p.dodgeTicks]),
           nubby: f.nubby,
+          tree: f.fight && f.fight.health,
           ages: f.room.swings.map((s) => s.age),
           hp: f.room.cubes.map((c) => c.hp),
           slime: f.slime.phase,
@@ -463,6 +466,37 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
       expect(all.some((l) => l.red || l.slime === "redHit" || l.slime === "exploded")).toBe(false);
       expect(f.hud.silver).toBe(0);
     });
+
+  test("at the tree he punches, runs out of the ring, and takes no heart from it, and the tree calms down as always", async ({
+    page,
+  }, info) => {
+    await open(page, "&start=meadow&nubby=1");
+    await view(page, "low");
+    await drive(page, both(0, -1.8));
+    await drive(page, both(0, -5.3));
+    await page.keyboard.press("KeyF");
+    await until(page, "the tree to wake", (f) => !!f.fight);
+    // The heroes walk round the tree and back, near it, and he comes along.
+    let f = await frame(page);
+    for (let i = 0; i < 8 && !(f.nubby.punches && (await log(page)).some((l) => l.nubby.scared)); i++) {
+      await drive(page, both(2.6, -6));
+      await drive(page, both(2.6, -8.6));
+      await shot(page, info, `tree-${i}`);
+      f = await ticks(page, 60);
+      await drive(page, both(2.6, -6));
+      await drive(page, both(0, -5.3));
+      f = await ticks(page, 60);
+    }
+    expect(f.nubby.punches).toBeGreaterThan(0);
+    await drive(page, both(0, -5.3));
+    await drive(page, both(0, -1.8));
+    await drive(page, both(0, 3.4));
+    await until(page, "the tree to calm down", (f) => !f.fight);
+    await ticks(page, 30);
+    const all = await finish(page);
+    expect(all.some((l) => l.nubby.scared)).toBe(true);
+    expect(new Set(all.map((l) => l.tree))).toEqual(new Set([null, 3]));
+  });
 
   for (const mode of ["low", "high"] as const)
     test(`a hero who walks over his coin gets the gold, with the +n at that place, ${mode} view`, async ({ page }, info) => {

@@ -475,8 +475,9 @@ function step(pads: readonly (Gamepad | null)[]) {
   chamber?.step(state.tick, changes);
   // Nubby punches before the slime moves, at the place where everybody sees it.
   if (homely && friend.ready) {
-    const { caster, impactAge = 0 } = game?.frame ?? {},
-      casts = fighting && !!game && !game.duel.over && !!caster && caster.age >= 0 && impactAge < 0,
+    // Not `fighting`: on the tick on which the tree calms down, that is still true.
+    const fight = game && !game.duel.over ? game.frame : null,
+      casts = !!fight && fight.caster.age >= 0 && fight.impactAge < 0,
       changes = imp.step(state.tick, state.players, {
         open,
         passable: gate.passable,
@@ -487,15 +488,15 @@ function step(pads: readonly (Gamepad | null)[]) {
           ...(wild && secret.awake
             ? [{ id: SLIME, x: secret.state.x, z: secret.state.z, radius: secret.state.bodyRadius }]
             : []),
-          ...(fighting && !game!.duel.over ? [{ id: TREE, x: tree.x, z: tree.z, radius: tree.r }] : []),
+          ...(fight ? [{ id: TREE, x: tree.x, z: tree.z, radius: tree.r }] : []),
         ],
         // The ring on the ground, as long as everybody sees it.
         warnings: casts
           ? [
               {
-                id: "spell-" + caster!.castId,
-                x: caster!.aim.point.x,
-                z: caster!.aim.point.z,
+                id: "spell-" + fight.caster.castId,
+                x: fight.caster.aim.point.x,
+                z: fight.caster.aim.point.z,
                 radius: projectileConfig.impactRadiusMetres,
               },
             ]

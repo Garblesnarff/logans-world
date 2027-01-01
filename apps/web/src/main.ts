@@ -4,6 +4,7 @@ import {
   createTraining,
   stepTraining,
   projectileConfig,
+  casterConfig,
   type Training,
 } from "@logans-world/simulation";
 import { treeView } from "./treeView";
@@ -22,14 +23,17 @@ import { createRoute, isHome } from "./route";
 import { homePlay, SPELL } from "./homePlay";
 import { homeView, loadHut } from "./homeView";
 import { routeView } from "./routeView";
-import { PILLARS, roomPlay } from "./roomPlay";
+import { PILLARS, roomPlay, turnTo } from "./roomPlay";
 import { roomView, swingTurn } from "./roomView";
-import { journeyPlay } from "./journeyPlay";
+import { journeyPlay, session } from "./journeyPlay";
 import { farAt, type Boss } from "./far";
 import { farView } from "./farView";
 import { alsoSee, cutAway, wideNeed } from "./framing";
 import { slimePlay } from "./slimePlay";
 import { slimeView } from "./slimeView";
+import { nubbyPlay, SLIME, TREE } from "./nubbyPlay";
+import { nubbyView } from "./nubbyView";
+import { roomSounds } from "./roomSounds";
 import { THROW_RANGE } from "./throws";
 import mining from "../../../packages/content/data/mining.json";
 import { Controls } from "./input";
@@ -88,6 +92,18 @@ const hideout = slimeView(scene, secret, route.height, {
   meadow: (env?.root as T.Group | undefined) ?? null,
 });
 let secretBefore = secret.state;
+/** Nubby. He sleeps in his basket until the party leaves the hut, and then he comes along. */
+const imp = nubbyPlay(route, {
+  settle(from, to) {
+    const p = { ...to };
+    scenery.constrainBase(p);
+    return route.zone(p) === "room" ? room.keepOut(from, p) : p;
+  },
+  version: () => floorVersion(),
+  push: (from, to) => (hideout.ready ? secret.keepOut(from, to) : to),
+});
+const friend = nubbyView(scene, imp, route, reducedMotion);
+const quiet = roomSounds(route);
 const query = new URLSearchParams(location.search);
 const debug = query.has("debug");
 /** ?debug shows words for a developer. ?debug=frame gives the record alone. */
@@ -106,6 +122,8 @@ const hasPickaxe = () => lent || (game?.duel.pickaxe ?? false);
 const inMeadow = debug && query.get("start") === "meadow";
 /** For tests of the portals: ?debug&start=room begins at the foot of the stairs, when all is loaded. Enter then goes home as always. */
 let inRoom = debug && query.get("start") === "room";
+/** The debug starts away from the hut have no Nubby. With &nubby=1 he begins there beside the heroes. */
+const nubbyToo = debug && query.has("nubby");
 /** For tests of the secret door: ?debug&beaten=tree,mars,ice reports these bosses, one after the other, when the party is in the room. */
 const trip = journeyPlay(
   route,
@@ -137,10 +155,12 @@ async function loadRoute() {
     chamber?.dispose();
     beyond?.dispose();
     dwelling?.dispose();
+    friend.dispose();
   });
   void dwelling
     ?.loadNubby(renderer, camera)
-    .catch((error) => console.error("Nubby did not load. His basket stays empty.", error));
+    .then(() => friend.load(renderer, camera))
+    .catch((error) => console.error("Nubby did not load. He does not come along.", error));
   if (!passage || !chamber) return;
   void hideout
     .load()
@@ -205,6 +225,17 @@ function begin() {
 let state = begin(),
   prev = state,
   acc = 0;
+/** A PROPOSAL. Nubby gets scared of the ring of the tree this long before the spell flies. Ticks. */
+const ALARM = 30;
+/** What stands on the floor changes when a pillar falls, when the tree leaves and when the room comes. */
+const floorVersion = () => room.state.covers.length * 4 + (game?.duel.gone ? 2 : 0) + (roomReady ? 1 : 0);
+function resetNubby() {
+  const away = (inRoom && farReady) || inMeadow;
+  imp.reset(away ? { beside: nubbyToo ? state.players : undefined, stay: !nubbyToo } : {});
+  friend.reset();
+  quiet.reset();
+}
+resetNubby();
 homestead.reset(state.players);
 const held = [0, 0];
 /** The way each hero looks: the angle about +Y, 0 looks along +Z. */
@@ -250,6 +281,7 @@ function reset() {
   }
   homestead.reset(state.players);
   dwelling?.reset();
+  resetNubby();
   treeButton.textContent = drill ? "Leave tree drill · B" : "Tree drill · B";
   prev = state;
   controls.reset();
@@ -334,9 +366,21 @@ function step(pads: readonly (Gamepad | null)[]) {
   });
   if (round?.finished) return;
   prev = state;
-  state = stepMovement(state, inputs);
   const open = routeReady && !drill && !round,
-    wild = open && hideout.ready,
+    // From the press of a swing to its strike a hero stands still. A dodge gets through.
+    rooted = inputs.map(
+      ({ x, z, swingPressed, dodgePressed }, i) =>
+        open &&
+        room.rooted(i, {
+          press: swingPressed && hasPickaxe(),
+          dodge: state.players[i].dodgeTicks > 0 || (dodgePressed && !!(x || z)),
+        }),
+    );
+  state = stepMovement(
+    state,
+    inputs.map((input, i) => (rooted[i] ? { ...input, x: 0, z: 0 } : input)),
+  );
+  const wild = open && hideout.ready,
     homely = isHomely();
   if (!crossing) state.players.forEach((p, i) => {
     const old = prev.players[i];
@@ -348,7 +392,8 @@ function step(pads: readonly (Gamepad | null)[]) {
       if (pushed.x !== p.x || pushed.z !== p.z)
         Object.assign(p, route.constrain(old, pushed, open, gate.passable, homely));
     }
-    if (inputs[i].x || inputs[i].z)
+    // The press turns the hero to the stick one more time. Then the swing holds the way.
+    if ((inputs[i].x || inputs[i].z) && !(rooted[i] && room.swingAge(i) >= 0))
       looks[i] = Math.atan2(inputs[i].x, inputs[i].z);
     if (round) {
       const o = round.sweep.origin;
@@ -431,6 +476,40 @@ function step(pads: readonly (Gamepad | null)[]) {
       audio.load();
   }
   chamber?.step(state.tick, changes);
+  // Nubby punches before the slime moves, at the place where everybody sees it.
+  if (homely && friend.ready) {
+    // Not `fighting`: on the tick on which the tree calms down, that is still true.
+    const fight = game && !game.duel.over ? game.frame : null,
+      // The ring follows a hero for two seconds before anything flies. He stays
+      // calm until the last half second, or he would run about and never punch.
+      casts = !!fight && fight.impactAge < 0 && fight.caster.age >= casterConfig.windupTicks - ALARM,
+      changes = imp.step(state.tick, state.players, {
+        open,
+        passable: gate.passable,
+        alone: session(played).alone,
+        crossing: trip.crossing,
+        swings: state.players.map((_, i) => ({ age: room.swingAge(i), at: room.aim(i) })),
+        enemies: [
+          ...(wild && secret.awake
+            ? [{ id: SLIME, x: secret.state.x, z: secret.state.z, radius: secret.state.bodyRadius }]
+            : []),
+          ...(fight ? [{ id: TREE, x: tree.x, z: tree.z, radius: tree.r }] : []),
+        ],
+        // The ring on the ground, until the spell has come down.
+        warnings: casts
+          ? [
+              {
+                id: "spell-" + fight.caster.castId,
+                x: fight.caster.aim.point.x,
+                z: fight.caster.aim.point.z,
+                radius: projectileConfig.impactRadiusMetres,
+              },
+            ]
+          : [],
+      });
+    friend.step(state.tick, changes, state.players);
+    if (!imp.asleep) audio.load();
+  }
   secretBefore = secret.state;
   if (wild) {
     secret.step(
@@ -441,6 +520,7 @@ function step(pads: readonly (Gamepad | null)[]) {
         dodging: dodging[i],
       })),
       room.events,
+      imp.strikes,
     );
     hideout.step(state.tick);
     // Its sounds load before it can wake.
@@ -465,12 +545,22 @@ function step(pads: readonly (Gamepad | null)[]) {
     }
     dwelling!.step(state.tick, changes);
   }
+  quiet.step(
+    state.tick,
+    prev.players,
+    state.players,
+    open && roomReady,
+    open ? room.events : [],
+    wild ? secret.events.flatMap((e) => ("hitId" in e ? [e.hitId] : [])) : [],
+  );
   audio.step(
     state.tick,
     ...(game ? [game.duel.moments] : []),
     room.moments,
     secret.moments,
     trip.moments,
+    imp.moments,
+    quiet.moments,
   );
   state.players.forEach((p, i) => {
     const old = prev.players[i],
@@ -490,6 +580,9 @@ function step(pads: readonly (Gamepad | null)[]) {
             : secret.middle;
       looks[i] = Math.atan2(target.x - p.x, target.z - p.z);
     }
+    // The rules chose a cube for this swing. The hero turns to it.
+    const cube = room.aim(i);
+    if (cube) looks[i] = turnTo(looks[i], Math.atan2(cube.x - p.x, cube.z - p.z));
     actors[i].body.rotation.y = looks[i] + swingTurn(i, swing);
     actors[i].motion?.step(
       Math.hypot(p.x - old.x, p.z - old.z),
@@ -553,6 +646,8 @@ function noticeBeats() {
   if (canMine() && taken?.tick === tick)
     hud.beat({ kind: taken.slot === 2 ? "pickaxe-2" : "pickaxe-1", tick });
   for (const { amount, at } of room.gains) hud.beat({ kind: "gold", tick, amount, at });
+  if (isHomely())
+    for (const { amount, at } of imp.gains) hud.beat({ kind: "gold", tick, amount, at });
   for (const e of isOpen() ? secret.events : [])
     if (e.type === "silverGained")
       hud.beat({ kind: "silver", tick, amount: e.amount, at: secret.middle });
@@ -612,7 +707,7 @@ function facts(): Facts {
           : caster?.aim.lost
             ? "open"
             : "circle",
-    gold: room.state.partyGold,
+    gold: room.state.partyGold + imp.state.partyGold,
     silver: secret.state.partySilver,
     pickaxe: canMine(),
     card:
@@ -623,11 +718,19 @@ function facts(): Facts {
           : null,
   };
 }
+/** A PROPOSAL. A punch of Nubby hurts the tree not at all: it only shakes a little. */
+const FLINCH = 14;
+function flinch() {
+  const age = state.tick - imp.treePunch,
+    k = age >= 0 && age < FLINCH && !treeIsBeaten ? 1 - age / FLINCH : 0;
+  boss.rotation.z = k ? (reducedMotion ? 0.012 : 0.045) * k * Math.sin(age * 1.1 + 0.6) : 0;
+}
 const ray = new T.Raycaster();
 const aim = new T.Vector3();
 function draw(t: number) {
   treePicture.draw(game, state.players, controls.pads);
   treeIsBeaten = treePicture.drawDefeat(game, camera);
+  flinch();
   drawTrainer(round, inspect);
   if (round?.finished) t = 1;
   const positions = state.players.map((p, i) => {
@@ -752,6 +855,7 @@ function draw(t: number) {
       on: homely,
       night: homeNight * (1 - dark),
       started: under?.started ?? false,
+      nubbyHome: imp.asleep,
     });
   hideout.draw(
     camera,
@@ -791,6 +895,13 @@ function draw(t: number) {
   if (showRoom)
     chamber!.draw(passage!.lens, positions.map(passage!.local), state.tick, near);
   chamber?.tools(camera, state.tick);
+  friend.draw(
+    camera,
+    state.tick,
+    // Under the roof of the hut nobody sees him, as nobody sees a hero there.
+    homely && !away && (homestead.inside || imp.way.zone(imp.state) !== "hut"),
+    t,
+  );
   // The lane belongs to the meadow.
   const showMeadow = !away && ((under?.meadow ?? true) || !!sight?.lane);
   if (showMeadow) renderer.render(scene, camera);
@@ -891,6 +1002,7 @@ function draw(t: number) {
         place: secret.place,
         look: hideout.read(),
       },
+      nubby: { ...imp.debug(), ...friend.debug(), ready: friend.ready },
       sound: audio.debug(),
       treeLook: look(),
       tick: state.tick,

@@ -42,13 +42,39 @@ export function swingTurn(hero: number, age: number) {
   return TURN[hero] * k * k * (3 - 2 * k);
 }
 
-/** A PROPOSAL of the room kit: ore looks like dark rock with gold grains. */
-function dressOre(material: T.ShaderMaterial) {
-  const swap = (from: string, to: string) => {
+function swapper(material: T.ShaderMaterial) {
+  return (from: string, to: string) => {
     if (!material.fragmentShader.includes(from))
-      throw new Error("The cube shader changed: the ore needs a new skin");
+      throw new Error("The cube shader changed: the cubes of the room need a new skin");
     material.fragmentShader = material.fragmentShader.replace(from, to);
   };
+}
+/** Width of the light rim round a hole. Millimetres. */
+const RIM = 22;
+/**
+ * A PROPOSAL. One hit cuts a hole of 15 cm. That is four to eight pixels, and
+ * between the gold grains it was easy to miss. Broken stone is light at its
+ * edge, so the skin beside a hole is light too. The cut itself does not change.
+ */
+function lightRim(material: T.ShaderMaterial, color: string) {
+  swapper(material)(
+    "if(opened)base*=",
+    `if(!opened){
+ ivec3 along=abs(n.x)>.5?ivec3(0,1,0):ivec3(1,0,0),across=abs(n.z)>.5?ivec3(0,1,0):ivec3(0,0,1);
+ bool lip=false;
+ for(int i=-1;i<2;i++)for(int j=-1;j<2;j++){
+ if(i==0&&j==0)continue;
+ float r=i*j==0?${RIM}.:${(RIM * 0.7).toFixed(1)};
+ lip=lip||!solid(clamp(p+ivec3(float(i)*r)*along+ivec3(float(j)*r)*across,ivec3(0),ivec3(511)));
+ }
+ if(lip)base=${color}*(.85+.15*grain);
+ }
+ if(opened)base*=`,
+  );
+}
+/** A PROPOSAL of the room kit: ore looks like dark rock with gold grains. */
+function dressOre(material: T.ShaderMaterial) {
+  const swap = swapper(material);
   swap(
     "vec3 base=opened",
     `float lump=fract(sin(dot(floor(q/42.),vec3(41.3,17.9,29.7)))*917.3),bit=fract(sin(dot(floor(q/21.),vec3(9.1,33.7,21.3)))*571.9);
@@ -79,7 +105,10 @@ export function roomView(
   const cubes = play.cores.map((core) => surface(core));
   cubes.forEach(({ mesh }, i) => {
     mesh.name = play.props[i].propId;
-    if (i >= PILLARS) dressOre(mesh.material as T.ShaderMaterial);
+    const ore = i >= PILLARS,
+      skin = mesh.material as T.ShaderMaterial;
+    if (ore) dressOre(skin);
+    lightRim(skin, ore ? "vec3(1.,.97,.8)" : "vec3(.62,1.,.92)");
   });
   const balls = play.shots.map(() => {
     const ball = new T.Mesh(

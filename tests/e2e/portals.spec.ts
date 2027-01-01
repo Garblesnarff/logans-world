@@ -392,7 +392,10 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
       const holds = all.map((l) => l.journey.hold);
       expect(Math.max(...holds)).toBeGreaterThan(0);
       expect(Math.max(...holds)).toBeLessThan(HOLD);
-      expect((await frame(page)).sound.fired.map((s) => s.sound)).toEqual(["room-arrive", "room-arrive"]);
+      // The steps and the tone of the room play too.
+      const heard = (await frame(page)).sound.fired.map((s) => s.sound);
+      expect(heard.filter((s) => s === "room-arrive")).toHaveLength(2);
+      expect(heard.every((s) => /^room-(arrive|tone|boot-\d|shoe-\d)$/.test(s))).toBe(true);
     });
 
   test("one player with hero 2, without the pickaxe, goes in and comes back, and the friend comes along", async ({

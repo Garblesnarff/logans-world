@@ -10,7 +10,8 @@ import type {
 
 /** One thing that happened in the simulation. The id never repeats in a round. */
 type Moment = {
-  act: Act;
+  /** Null: nothing new starts, and only the sound of stop ends. */
+  act: Act | null;
   id: string;
   tick: number;
   /** The id of an earlier moment that ends here, with the sounds that it still has. */
@@ -78,7 +79,7 @@ export function sounds() {
         for (let i = started.get(moments) ?? 0; i < moments.length; i++) {
           const { act, id, tick: at, stop } = moments[i];
           if (stop) kit.stop(stop);
-          kit.start(act, { id, tick: at });
+          if (act) kit.start(act, { id, tick: at });
         }
         started.set(moments, moments.length);
       }

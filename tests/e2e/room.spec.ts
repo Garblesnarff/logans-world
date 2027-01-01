@@ -410,7 +410,8 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     expect(f.room.gold.party).toBe(0);
     expect(f.clips[0][0]).not.toBe("MineSwing");
     expect(await goldShown(page)).toBeNull();
-    expect(f.sound.fired).toEqual([]);
+    // Steps, the tone of the room and the arrival. No pickaxe.
+    expect(f.sound.fired.every((s) => s.sound.startsWith("room-"))).toBe(true);
 
     await page.keyboard.press("KeyF");
     await until(page, "the ball at the ore", (f) => f.room.flights[0]);
@@ -457,7 +458,8 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
       const rest = await ticks(page, 10);
       expect(rest.room.held).toEqual([false, false]);
       // Swing at 0, whoosh at 12, the strike at 18 and the gold 4 later.
-      const [whoosh, hit, coins, ...more] = rest.sound.fired;
+      const fired = rest.sound.fired.filter((s) => !s.sound.startsWith("room-"));
+      const [whoosh, hit, coins, ...more] = fired;
       expect([whoosh.sound, hit.sound, coins.sound]).toEqual([
         "pick-swing",
         "pick-ore-1",
@@ -465,6 +467,12 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
       ]);
       expect(more).toEqual([]);
       expect([hit.tick - whoosh.tick, coins.tick - hit.tick]).toEqual([STRIKE - 12, 4]);
+      // The kit came on the stairs: the arrival one time, the tone one time, and the feet of both heroes.
+      const quiet = rest.sound.fired.map((s) => s.sound);
+      for (const sound of ["room-arrive", "room-tone"])
+        expect(quiet.filter((s) => s === sound).length).toBeLessThanOrEqual(1);
+      expect(quiet.filter((s) => s === "room-tone")).toHaveLength(1);
+      for (const foot of ["room-boot-1", "room-shoe-1"]) expect(quiet).toContain(foot);
 
       // The same place again: the hero did not move.
       const two = await swing(page, 0);
@@ -549,6 +557,8 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
       await north(page, 0);
       await swing(page, 0);
       expect((await frame(page)).room.gold.party).toBe(10);
+      // From here the ball flies for some frames. Beside the ore a slow computer draws none of its way.
+      await drive(page, [[7.4, -47.6], null]);
       await page.keyboard.press("KeyF");
       await until(page, "a ball in the air", (f) => f.room.flights[0]);
       await page.keyboard.press("Enter");

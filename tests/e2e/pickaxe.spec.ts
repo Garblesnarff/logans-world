@@ -153,7 +153,7 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     );
     const address = server.address();
     if (!address || typeof address === "string") {
-      throw new Error("could not start swing test server");
+      throw new Error("could not start pickaxe test server");
     }
     baseUrl = `http://127.0.0.1:${address.port}`;
   });

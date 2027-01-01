@@ -1,7 +1,7 @@
 /**
  * Nubby (issue #82, item 10) in the built game: he sleeps in the basket, follows
  * the party, punches the slime and the tree, and drops coins. What he does in the
- * first room is in swing.spec.ts.
+ * first room is in pickaxe.spec.ts.
  *
  * Run like the other suites, see arena.spec.ts. The tests use /?debug=frame:
  * the frame record without the words of a developer. Waits count simulation

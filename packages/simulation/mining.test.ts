@@ -1016,6 +1016,107 @@ describe("createMining, stepMining, resetMining, and replayMining", () => {
     );
     expect(nextPress.state.swings[0].aimTargetPropId).toBe("pillar-back");
   });
+
+  test("issue #146 (1): aimed swing near end of reach (0.81884, -1.57888) facing 6.03633 hits pillar at origin", () => {
+    const originPillar: readonly MiningPropSpec[] = [
+      { propId: "p", material: "pillar", minMm: { x: -256, y: 550, z: -256 } },
+    ];
+    const run = runFullSwing(createMining(originPillar), originPillar, [
+      minerAt(1, 0.81884, -1.57888, Math.sin(6.03633), Math.cos(6.03633), {
+        swingPressed: true,
+        swingId: "end-of-reach",
+      }),
+    ]);
+    expect(run.events).toContainEqual({
+      type: "swingStarted",
+      slot: 1,
+      swingId: "end-of-reach",
+      aimTargetPropId: "p",
+    });
+    expect(run.strikeTickEvents).toContainEqual(
+      expect.objectContaining({
+        type: "swingStruck",
+        swingId: "end-of-reach",
+        hitPropId: "p",
+      }),
+    );
+  });
+
+  test("issue #146 (2): unaimed corner graze (0.707, 0.092) facing 4.091 removes real voxels on every hit (1 to 4)", () => {
+    const originPillar: readonly MiningPropSpec[] = [
+      { propId: "p", material: "pillar", minMm: { x: -256, y: 550, z: -256 } },
+    ];
+    const sizeMm = { x: 512, y: 512, z: 512 };
+    const stone = new Stone();
+    let state = createMining(originPillar);
+
+    for (let hit = 1; hit <= 4; hit++) {
+      const before = stone.removed;
+      const run = runFullSwing(state, originPillar, [
+        minerAt(1, 0.707, 0.092, Math.sin(4.091), Math.cos(4.091), {
+          swingPressed: true,
+          swingId: `graze-hit-${hit}`,
+        }),
+      ]);
+      state = run.state;
+
+      const struck = run.strikeTickEvents.find((e) => e.type === "swingStruck");
+      const carve = run.strikeTickEvents.find((e) => e.type === "carve");
+      expect(struck?.type).toBe("swingStruck");
+      expect(carve?.type).toBe("carve");
+      if (struck?.type === "swingStruck" && carve?.type === "carve") {
+        const cell = resolveCarvePoint(
+          carve.pointMm,
+          {
+            x: struck.segment.endMm.x - struck.segment.startMm.x,
+            y: struck.segment.endMm.y - struck.segment.startMm.y,
+            z: struck.segment.endMm.z - struck.segment.startMm.z,
+          },
+          sizeMm,
+          (x, y, z) => stone.solid(x, y, z),
+        );
+        expect(cell).not.toBeNull();
+        stone.cut(cell!.x, cell!.y, cell!.z, carve.cutRadiusMm);
+        expect(stone.removed).toBeGreaterThan(before);
+      }
+    }
+    expect(state.breakables.props[0].broken).toBe(true);
+  });
+
+  test("issue #146 (3): on four touching ore cubes, published aimTargetPropId always matches strike hitPropId", () => {
+    // Four 512 mm ore cubes touching along shared faces (2x2 wall or 4-cube seam)
+    const fourOre: readonly MiningPropSpec[] = [
+      { propId: "ore-0", material: "ore", minMm: { x: -1024, y: 550, z: -512 } },
+      { propId: "ore-1", material: "ore", minMm: { x: -512, y: 550, z: -512 } },
+      { propId: "ore-2", material: "ore", minMm: { x: 0, y: 550, z: -512 } },
+      { propId: "ore-3", material: "ore", minMm: { x: 512, y: 550, z: -512 } },
+    ];
+
+    let seed = 146;
+    const rand = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+
+    let hitsChecked = 0;
+    for (let i = 0; i < 120; i++) {
+      const x = -1.6 + rand() * 3.2;
+      const z = 0.05 + rand() * 1.4;
+      const angle = (rand() - 0.5) * Math.PI * 1.5;
+      const run = runFullSwing(createMining(fourOre), fourOre, [
+        minerAt(1, x, z, Math.sin(angle), -Math.cos(angle), {
+          swingPressed: true,
+          swingId: `touch-${i}`,
+        }),
+      ]);
+      const started = run.events.find((e) => e.type === "swingStarted");
+      const struck = run.strikeTickEvents.find((e) => e.type === "swingStruck");
+      expect(started?.type).toBe("swingStarted");
+      expect(struck?.type).toBe("swingStruck");
+      if (started?.type === "swingStarted" && struck?.type === "swingStruck") {
+        expect(started.aimTargetPropId).toBe(struck.hitPropId);
+        if (struck.hitPropId !== null) hitsChecked += 1;
+      }
+    }
+    expect(hitsChecked).toBeGreaterThan(20);
+  });
 });
 
 test("automatic swing IDs skip explicit reservations and blank IDs advance", () => {

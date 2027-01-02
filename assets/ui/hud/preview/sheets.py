@@ -20,6 +20,13 @@ moments = Image.new("RGB", (1290, 360))
 for i, n in enumerate(("beaten", "reward")):
     moments.paste(pic(n, (640, 360)), (i * 650, 0))
 moments.save(C / "moments.webp", quality=90)
+lead = Image.new("RGB", (3 * 644 - 4 + 4 * 240, 724), (5, 10, 28))  # who leads: two heroes, then one. Both locks, and portrait
+for i, n in enumerate(("leader1", "leader2", "alone")):
+    for j, m in enumerate(("low", "high")):
+        lead.paste(pic(f"{n}-{m}-wide", (640, 360)), (i * 644, j * 364))
+for i, n in enumerate(("leader1-low", "leader2-high", "alone-low", "alone-high")):
+    lead.paste(pic(f"{n}-tall", (236, 511)), (1932 + i * 240, 0))
+lead.save(C / "leader.webp", quality=88)
 atlas, where = Image.open(K / "hud.png"), json.loads((K / "hud.json").read_text())["sprites"]
 sheet, x, y, row = Image.new("RGBA", (1290, 900), (70, 110, 120, 255)), 10, 10, 0
 for n in sorted(where, key=lambda n: (-where[n][3], n)):

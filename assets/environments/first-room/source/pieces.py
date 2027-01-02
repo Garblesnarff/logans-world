@@ -266,17 +266,18 @@ def mark(m, value):
 
 
 LOW, FAR = .25, .5
+COVER = 1.0  # pillarCoverHeightMetres in packages/content/data/mining.json
 
 
 def rubble(name):
-    """What is left: a closed low wall across the way, 1.9 m wide. Its high side is toward the players and it slopes down behind, so the feet of a hero behind it stay on the floor."""
+    """What is left: a closed low wall across the way, 1.9 m wide and as high as the cover of the rules, 1.0 m. Its high side is toward the players and it slopes down behind, so the feet of a hero behind it stay on the floor."""
     m = Mesh(name)
     k = "abc".index(name[-1])
     r = m.rng
     side = 1 if k != 1 else -1
     m.block((1.86, .1, 1.1), T((0, .05, .06)), "abyss", .5, .05, .02)  # a dark foot: the edge of the pile is clear on the floor
-    # Two courses of broken shaft, laid like bricks, with no gap to look through.
-    for row, (y, h, z, deep, cuts) in enumerate(((.06, .34, .22, .66, (-.92, -.5, -.02, .44, .92)), (.38, .28, .26, .5, (-.72, -.26, .22, .7)))):
+    # Three courses of broken shaft, laid like bricks, with no gap to look through.
+    for row, (y, h, z, deep, cuts) in enumerate(((.06, .34, .22, .66, (-.92, -.5, -.02, .44, .92)), (.38, .28, .25, .54, (-.80, -.30, .16, .78)), (.64, .31, .24, .46, (-.56, -.12, .30, .62)))):
         for i, (a, b) in enumerate(zip(cuts, cuts[1:])):
             a, b = sorted((a * side, b * side))
             tile = ("pale", "worn", "kerb", "pale")[(i + row + k) % 4]
@@ -292,6 +293,10 @@ def rubble(name):
     for i in range(9):
         a, s = i * 2.4, r.uniform(.1, .2)
         m.block((s * 1.2, s * .8, s), T((math.cos(a) * r.uniform(.78, .95), s * .3, math.sin(a) * r.uniform(.5, .72))) @ turn(r.uniform(0, 3), 0, r.uniform(-.3, .3)), ("pale", "azure", "kerb", "cobalt", "sky")[i % 5], P.cool(r.uniform(.84, .98)), .03, .015)
+    high = m.bounds()[1][1]
+    for f in m.faces:  # exactly the height of the rule
+        for q in f[0]:
+            q.y *= COVER / high
     return mark(m, LOW)
 
 

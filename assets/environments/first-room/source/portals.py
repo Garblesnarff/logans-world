@@ -1,4 +1,4 @@
-"""The three portals and their far sides: portals.glb and portal-art.png. build.py runs it.
+"""The three portals and their far sides: portals.glb, arrival.glb and portal-art.png. build.py runs it.
 
     python portals.py [--out DIR]
 """
@@ -174,20 +174,99 @@ def ice():
     return m
 
 
+CELL = .14  # one cell of a floor picture
+
+
+def cells(m, x0, z0, nx, nz, size, at, y=0.0):
+    """A floor of square cells. at(x, z) gives (tile, tint, depth under y) or None. Cells of one kind in a row become one face, and a step between two depths gets a side."""
+    grid = [[at(x0 + (i + .5) * size, z0 + (j + .5) * size) for i in range(nx)] for j in range(nz)]
+    deep = lambda i, j: grid[j][i][2] if 0 <= i < nx and 0 <= j < nz and grid[j][i] else None
+    for j in range(nz):
+        za, zb, i = z0 + j * size, z0 + (j + 1) * size, 0
+        while i < nx:
+            c, k = grid[j][i], i + 1
+            while k < nx and grid[j][k] == c and k - i < 12:
+                k += 1
+            if c:
+                h, xa, xb = y - c[2], x0 + i * size, x0 + k * size
+                m.face([(xa, h, za), (xa, h, zb), (xb, h, zb), (xb, h, za)], None, c[0], c[1])
+            i = k
+        for i in range(nx):
+            if not grid[j][i]:
+                continue
+            h, xa, xb = y - grid[j][i][2], x0 + i * size, x0 + (i + 1) * size
+            for di, dj, q in ((-1, 0, ((xa, za), (xa, zb))), (1, 0, ((xb, zb), (xb, za))), (0, -1, ((xb, za), (xa, za))), (0, 1, ((xa, zb), (xb, zb)))):
+                d = deep(i + di, j + dj)
+                if d is not None and d > grid[j][i][2] + 1e-6:
+                    (ax, az), (bx, bz) = q
+                    m.face([(ax, h, az), (ax, y - d, az), (bx, y - d, bz), (bx, h, bz)], None, grid[j][i][0], .7)
+
+
+MID = (L.ARRIVAL["mat"]["x"], L.ARRIVAL["mat"]["z"])  # the picture of each floor starts at the mat and leads the party away from the portal
+
+
+def rings(r):
+    """Tree: the stump of a giant old tree. Thick bark, pale wood with thin rings, and fallen leaves."""
+    leaves = [(r.uniform(-2.5, 2.5), r.uniform(-.5, 4.5), ("red", "yellow", "green")[i % 3]) for i in range(16)]
+
+    def at(x, z):
+        dx, dz = x - MID[0], z - MID[1]
+        a = math.atan2(dz, dx)
+        d = math.hypot(dx, dz) + .07 * math.sin(a * 3 + 1) + .05 * math.sin(a * 7)
+        for lx, lz, c in leaves:
+            if abs(x - lx) + abs(z - lz) < .2 and math.hypot(dx, dz) > 1.2:
+                return c, 1.0, .0
+        if d > 2.72 + .1 * (int(a * 9 + 40) % 2):
+            return "grass", 1.0 if int(x * 7.1 + z * 3.3) % 3 else .9, .03
+        if d > 2.22:
+            return ("bark", .8, .0) if int(a * 14 + 60) % 3 else ("barkdark", .8, .0)
+        if abs(math.sin(a - .9)) < .05 and math.sin(a) > 0 and d > 1.2:  # one dry crack
+            return "barkdark", 1.0, .05
+        return ("bone", (.62, .33, .14), .05) if d % .42 < .13 else ("bone", (1.0, .80, .50), .03)
+    return at
+
+
+def claw(r):
+    """Dragon: four claws tore the hot rock open, right across the floor."""
+    def at(x, z):
+        u, v = (z - 2.0) * .94 + x * .34, x * .94 - (z - 2.0) * .34  # along and across the scratch
+        deep = 9
+        for k, (off, long) in enumerate(((-1.95, 1.9), (-.65, 2.7), (.65, 2.7), (1.95, 1.9))):
+            f = (u - .1) / long  # -1 to 1: thin at both ends
+            if abs(f) < 1:
+                deep = min(deep, abs(v - off - .22 * f * f) - .25 * (1 - f * f) ** .6)
+        if deep < -.03:
+            return "lava", 1.0, .07
+        if deep < .11:
+            return "marsdark", .45, .03
+        return "mars", 1.0 if int(x * 5.3 + 40) % 2 ^ int(z * 4.1) % 2 else .9, .0
+    return at
+
+
+def flake(r):
+    """Ice: one big snowflake on a dark frozen lake."""
+    def at(x, z):
+        dx, dz = x - MID[0], z - MID[1]
+        for k in range(6):
+            a = k * math.pi / 3
+            u, v = dx * math.sin(a) + dz * math.cos(a), abs(dx * math.cos(a) - dz * math.sin(a))
+            if u > .7 and u < 2.95 and (v < .13 or any(0 < u - s - v * .75 < .27 and v < w for s, w in ((1.25, .62), (2.0, .62)))):
+                return "snow", 1.0, .0
+        if 1.02 < math.hypot(dx, dz) < 1.2:
+            return "snow", 1.0, .0
+        return "icedeep", (.80, .86, .95) if int(x * 2.2 + z * 1.3 + 30) % 3 else 1.0, .03
+    return at
+
+
 def pad(kind):
-    """A small floor on the far side. Only the floor and a low rim: the dungeon is not designed here."""
+    """A small floor on the far side with one big picture. The dungeon is not designed here."""
     m = Mesh("pad-" + kind)
     r = m.rng
-    top, rim, low = {"tree": ("grass", "bark", "barkdark"), "dragon": ("mars", "marsdark", "marsdark"), "ice": ("ice", "snow", "icedeep")}[kind]
+    rim, low = {"tree": ("bark", "barkdark"), "dragon": ("marsdark", "marsdark"), "ice": ("snow", "icedeep")}[kind]
     x1, z0, z1 = 2.8, -.7, 4.7
-    for i in range(6):
-        for j in range(6):
-            a, b = -x1 + i * x1 / 3, z0 + j * .9
-            if (i in (0, 5)) and j == 0:
-                continue
-            m.block((x1 / 3 - .02, .1, .88), T((a + x1 / 6, -.05, b + .45)) @ turn(0), top, r.uniform(.86, 1.04), .015, 0, skip=lambda n: n.y < -.5)
+    cells(m, -x1, z0, 40, 39, CELL, {"tree": rings, "dragon": claw, "ice": flake}[kind](r))
     m.block((x1 * 2 + .2, .5, z1 - z0 + .1), T((0, -.36, (z0 + z1) / 2)), low, .8, .1, .03)
-    for s in (-1, 1):
+    for s in (-1, 1):  # the edge: two corners by the portal stay free
         z = z0 + .5
         while z < z1 - .2:
             w = r.uniform(.5, .9)
@@ -201,14 +280,50 @@ def pad(kind):
                 if int(z * 5) % 2:
                     m.tube([(x, 0, z + .3), (x + s * .12, .55, z + .3), (x + s * .2, .85, z + .3)], [.13, .1, .01], 5, 2, "ice", 1, .04)
             z += w
-    if kind == "dragon":
-        start = len(m.faces)
-        for x, z, w, d in ((-1.9, .2, .5, .1), (-1.65, .55, .1, .75), (1.95, 3.1, .1, 1.1), (1.6, 3.6, .7, .1), (-1.2, 3.9, .1, .9)):
-            m.block((w, .03, d), T((x, .0, z)), "lava", 1.0, 0)
-        lit(m, start)
-    if kind == "tree":
-        for i in range(26):
-            m.block((.16, .02, .12), T((r.uniform(-2.3, 2.3), .012, r.uniform(.2, 4.4))) @ turn(r.uniform(0, 6)), ("yellow", "red", "greyleaf", "green")[i % 4], 1.0, 0)
+    return m
+
+
+LIN = lambda h: tuple(float(v) for v in kit.srgb(h))
+
+
+def asleep(i, j):
+    """The moon of the HUD card "more below soon": a fat crescent with a shut eye, a smile and a pink cheek. i, j: cells from the middle. "#" moon, "k" ink, "p" cheek, " " night."""
+    if (i, j) in ((-5, -1), (-4, 0), (-3, 0), (-2, -1), (-3, 4), (-2, 4), (-1, 3)):
+        return "k"
+    if math.hypot(i + .5, j) > 6.6 or math.hypot(i - 4.2, j + 2.6) < 5.0:
+        return "*" if (i, j) in ((4, -3), (2, -5), (6, 0)) else " "
+    return "p" if i in (-5, -4) and j == 2 else "#"
+
+
+def soon(kind):
+    """More comes soon: a first stone, a round stone where the moon sleeps, then two rings of crumbs where the next stones will be. Each bright top lies on a dark plate, so it is clear on any land."""
+    m = Mesh("soon-" + kind)
+    size = .075
+    top, ring = {"tree": ("bone", (1.0, .80, .50)), "dragon": ("bone", 1.0), "ice": ("snow", 1.0)}[kind]
+    dark, night, moon, cheek = (("white", LIN(h)) for h in (0x14122A, 0x232C6A, 0xFFE68A, 0xFF9A86))
+    for s in L.ARRIVAL["soon"]:
+        x0, z0, y, rad = s["x"], s["z"], s["y"], s["r"]
+        n = math.ceil((rad + .2) / size)
+
+        def at(x, z):
+            dx, dz = x - x0, z - z0
+            d = math.hypot(dx, dz)
+            if s["look"] == "crumbs":
+                part = (math.atan2(dz, dx) / math.tau * 8) % 1
+                return (top, ring, .0) if rad - .2 < d < rad and .18 < part < .82 else (*dark, .03) if rad - .3 < d < rad + .1 and .04 < part < .96 else None
+            if d > rad + .1:
+                return None
+            if d > rad:
+                return (*dark, .05)
+            if s["look"] == "stone":
+                return (top, ring, .0) if abs(d - rad * .5) > .05 else (top, tuple(.55 * v for v in ring) if isinstance(ring, tuple) else .55, .0)
+            if d > rad - .2:
+                return (top, ring, .0)
+            c = asleep(math.floor(dx / size + .01), math.floor(dz / size + .01))
+            return (*(moon if c in "#*" else dark if c == "k" else cheek if c == "p" else night), .02)
+        cells(m, x0 - n * size, z0 - n * size, 2 * n, 2 * n, size, at, y)
+        if s["look"] != "crumbs":  # the stone is thick: the low camera sees its front
+            m.tube([(x0, y - .5, z0), (x0, y - .051, z0)], [(rad + .1) * .7, rad + .07], 14, 1, {"tree": "bark", "dragon": "marsdark", "ice": "icedeep"}[kind], .8, .02)
     return m
 
 
@@ -304,17 +419,20 @@ def person(d, x, colour, wizard):
 
 
 def signs():
-    """0 to 3: who stands on the round mat: nobody, hero 1, hero 2, both. 4: the gold star of a boss that is beaten."""
+    """0 to 3: who stands on the round mat: nobody, hero 1, hero 2, both. 4: the gold star of a boss that is beaten. For a hero who plays alone: 5 and 6, hero 1 or 2 is missing. 7 and 8, hero 1 or 2 is there."""
     out = []
-    for n in range(5):
+    for n in range(9):
         im = Image.new("RGBA", (SW, SH))
         d = ImageDraw.Draw(im)
-        d.rounded_rectangle((0, 0, SW - 1, SH - 1), 4, fill=rgb(0xE8ECFF) if n == 0 else rgb(0xF4B93A))
+        d.rounded_rectangle((0, 0, SW - 1, SH - 1), 4, fill=rgb(0xE8ECFF) if n in (0, 5, 6) else rgb(0xF4B93A))
         d.rounded_rectangle((2, 2, SW - 3, SH - 3), 3, fill=INK)
         if n < 4:
             d.ellipse((4, 16, SW - 5, 25), fill=rgb(0x2E3C7E), outline=GOLD if n else rgb(0xC9D3FF))
             person(d, 13, ORANGE if n & 1 else GHOST, False)
             person(d, 28, PURPLE if n & 2 else GHOST, True)
+        elif n > 4:
+            d.ellipse((7, 16, SW - 8, 25), fill=rgb(0x2E3C7E), outline=GOLD if n > 6 else rgb(0xC9D3FF))
+            person(d, 20, GHOST if n < 7 else ORANGE if n == 7 else PURPLE, n % 2 == 0)
         else:
             pts = [(20.5 + math.sin(i * math.pi / 5) * (11 if i % 2 == 0 else 4.8), 14.5 - math.cos(i * math.pi / 5) * (11 if i % 2 == 0 else 4.8)) for i in range(10)]
             d.polygon(pts, fill=GOLD)
@@ -343,23 +461,25 @@ def mats():
 
 
 def art():
-    im = Image.new("RGBA", (256, 136))
+    im = Image.new("RGBA", (256, 164))
     for i, p in enumerate(pictures()):
         im.paste(p, (i * 42, 0))
     for i, p in enumerate(signs()):
-        im.paste(p, (i * 43, 58))
+        im.paste(p, (i % 5 * 43, 58 if i < 5 else 136))
     for i, p in enumerate(mats()):
         im.paste(p, (i * 46, 88))
     return im
 
 
 def main():
-    made = [tree(), dragon(), ice(), *(pad(k) for k in L.KINDS)]
+    made = [tree(), dragon(), ice(), *(f(k) for f in (pad, soon) for k in L.KINDS)]
     for m in made:
         kit.bake(m, reach=.7, rays=20, floor=0 if m.name.startswith("portal") else None)
-    kit.write_glb(OUT / "portals.glb", made, {"kit": {"image": "atlas"}}, {"atlas": paint.png(atlas())})
+    home = [m for m in made if m.name.startswith("portal")]
+    kit.write_glb(OUT / "portals.glb", home, {"kit": {"image": "atlas"}}, {"atlas": paint.png(atlas())})
+    kit.write_glb(OUT / "arrival.glb", [m for m in made if m not in home], {"kit": {}}, {}, uv_always=True)  # the far sides, without a second copy of the atlas
     art().save(OUT / "portal-art.png", optimize=True)
-    print(*(f"{m.name} {m.triangles}" for m in made), (OUT / "portals.glb").stat().st_size, (OUT / "portal-art.png").stat().st_size)
+    print(*(f"{m.name} {m.triangles}" for m in made), (OUT / "portals.glb").stat().st_size, (OUT / "arrival.glb").stat().st_size, (OUT / "portal-art.png").stat().st_size)
 
 
 main()

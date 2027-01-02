@@ -7,6 +7,7 @@ const out = resolve(process.argv[2]), b = await openHud(), save = async (p, n) =
 await Promise.all([["wide", 1280, 720, 1], ["tall", 390, 844, 2]].map(async ([shape, w, h, dpr]) => {
   const p = await b.page(w, h, dpr);
   for (const [place, two] of Object.entries(VIEW_STATE)) for (const [i, mode] of ["low", "high"].entries()) { await p.scene(`${place}-${mode}-${shape}`); await p.state(two[i]); await save(p, `${place}-${mode}-${shape}`); }
+  for (const [n, scene, state] of [["leader1-low", "room-low", "leader1"], ["leader2-low", "room-low", "leader2"], ["leader1-high", "room-high", "leader1"], ["leader2-high", "room-high", "leader2"], ["alone-low", "room-low", "alone"], ["alone-high", "room-high", "alone"]]) { await p.scene(`${scene}-${shape}`); await p.state(state); await save(p, `${n}-${shape}`); }
   if (shape === "wide") { await p.scene("meadow-high-wide"); await p.state("beaten"); await save(p, "beaten"); await p.scene("room-high-wide"); await p.state("reward"); await save(p, "reward"); }
 }).concat((async () => { // the film: animations stand still and get their time by hand, so each frame is exact
   const p = await b.page(640, 360, 1.5), acts = {

@@ -43,7 +43,8 @@ MAT = {"out": 1.2, "r": .88}
 CUES = {"wake": {"start": 0, "lit": 40}, "sleep": {"start": 0, "dark": 30}, "choose": {"start": 0, "ring": 20},
         "enter": {"start": 0, "first": 24, "second": 44, "white": 70, "end": 90}, "beat": {"start": 0, "star": 36, "end": 60}, "mark": {"start": 0, "lit": 40}}
 # The far side: a small floor. The origin is the middle of the foot of the portal. The party walks away from it along +Z.
-ARRIVAL = {"walk": {"x": [-2.4, 2.4], "z": [.5, 4.6]}, "from": [[-.65, 1.5], [.65, 1.5]], "mat": {"x": 0, "z": 1.5, "r": MAT["r"]}, "exit": {"z": 4.6, "note": "The dungeon starts here"}}
+ARRIVAL = {"walk": {"x": [-2.4, 2.4], "z": [.5, 4.6]}, "from": [[-.65, 1.5], [.65, 1.5]], "mat": {"x": 0, "z": 1.5, "r": MAT["r"]}, "exit": {"z": 4.6, "note": "The dungeon starts here"},
+           "soon": [{"look": "stone", "x": 0, "z": 5.28, "y": -.1, "r": .4}, {"look": "moon", "x": 0, "z": 6.56, "y": -.16, "r": .76}, {"look": "crumbs", "x": 0, "z": 7.84, "y": -.24, "r": .42}, {"look": "crumbs", "x": 0, "z": 8.84, "y": -.34, "r": .34}]}
 
 
 def portals():

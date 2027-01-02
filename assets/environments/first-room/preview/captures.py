@@ -42,7 +42,12 @@ def tall(name, row, w=300, quality=72):
 
 STATES = (("asleep", "Asleep"), ("awake", "Awake"), ("chosen", "Chosen: the leader is there"), ("first", "Entering: the first hero"), ("flash", "Entering: the flash"), ("beaten", "Beaten"))
 sheet("portals", [[("foot-low", "From the foot of the stairs, low camera"), ("foot-high", "High camera")]], 640, 76)
-tall("portrait", [("tall-low", "Game camera, 390 x 844"), ("tall-look", "With layout.portals.look"), ("tall-look-high", "The same, high camera"), ("tall-mid", "Both on the mat")])
+tall("portrait", [("tall-low", "Game camera, 390 x 844"), ("tall-look", "With layout.portals.look"), ("tall-look-high", "The same, high camera"), ("tall-mid", "Both on the mat"), ("cover-tall", "Behind rubble of 1.0 m")])
+KINDS = (("tree", "Tree"), ("dragon", "Dragon"), ("ice", "Ice"))
+tall("far-portrait", [(f"{p}-{k}-{s}", f"{t}, {c}") for k, t in KINDS for p, s, c in (("far", "tallhigh", "high camera"), ("soon", "tall", "low camera"))], 220)
+sheet("soon", [[(f"soon-{k}-{m}", f"{t}: more comes soon, {m} camera") for k, t in KINDS] for m in ("low", "high")], 420, 66)
+sheet("one-hero", [[(f"sign-{n}-{s}-{m}", f"{t}, {m} camera") for n, s, t in ((2, "awake", "Two heroes"), (2, "chosen", "Two: the other one blinks"), (1, "awake", "One hero"), (1, "chosen", "One hero: all are here"))] for m in ("low", "high")], 420, 70)
+tall("one-hero-portrait", [(f"sign-{n}-{s}-tall", t) for n, s, t in ((2, "awake", "Two heroes"), (2, "chosen", "Two, chosen"), (1, "awake", "One hero"), (1, "chosen", "One, chosen"))], 220)
 sheet("states", [[(f"state-{k}-{m}", t if m == "low" else t.split(":")[0] + ", high") for k, t in STATES[a:a + 3]] for a in (0, 3) for m in ("low", "high")], 420, 68)
 sheet("far-sides", [[(f"far-{k}-{m}", t + (", high camera" if m == "high" else "")) for k, t in (("tree", "Behind the tree portal"), ("dragon", "Behind the dragon portal"), ("ice", "Behind the ice portal"))] for m in ("low", "high")], 420, 66)
 sheet("marks", [[("marks-close-0", "No boss beaten: only wall"), ("marks-close-1", "One boss beaten"), ("marks-close-3", "All three beaten")], [("marks-0-low", "No mark, low camera"), ("marks-1-low", "One mark"), ("marks-3-low", "Three marks")], [("marks-0-high", "No mark, high camera"), ("marks-1-high", "One mark"), ("marks-3-high", "Three marks")]], 420, 68)

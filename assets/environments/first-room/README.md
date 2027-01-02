@@ -45,6 +45,33 @@ With reduced motion nothing moves or blinks: a state changes in place, and the f
 
 `createArrival(T, GLTFLoader, "tree" | "dragon" | "ice")` gives a small floor with the same portal. Its picture is the blue room with the stairs and the moon: the way back. The sky in these pictures is only for the preview. The three dungeons are not designed here.
 
+**New in #157.** In the real view of the game, before and now:
+
+![Before and now](captures/review-157.webp)
+
+- **Each floor has one large picture.** Proposal: the tree has the stump of a giant old tree with bark, rings and fallen leaves. The dragon has four claw marks with lava in them. The ice has a snowflake on a frozen lake. The pictures are flat: the sizes, the places and the walk area are the same as before.
+- **"More comes soon" stones** (`soon: true`). Proposal: a small stone, a round stone on which the moon sleeps, and two rings where the next stones will be. It is the same sleeping moon as on the "more below soon" card of the HUD. Each stone has a light top on a dark plate, so it shows on any land. They are only a picture: the walk area still ends at z 4.6.
+- **A sign for one hero** (`heroes: 1`). It shows one hero on the mat, grey or in colour. Nothing blinks, and there is only one wave at the door.
+
+![The stones](captures/soon.webp)
+![Two heroes and one hero](captures/one-hero.webp)
+![Far sides and stones, portrait](captures/far-portrait.webp)
+![The sign, portrait](captures/one-hero-portrait.webp)
+
+```js
+const far = await createArrival(T, GLTFLoader, "dragon", { reducedMotion, soon: true }); // without soon: no stones
+far.portal("chosen", { tick, leader: 0, heroes: 1 });   // 1 or 2. It stays until a call names it again
+room.portal("dragon", "chosen", { tick, leader: 0, heroes: 1 }); // the same in the portal room
+```
+
+`layout.arrival.soon` has the place, the height and the radius of each stone. `arrival.glb` is a new file with the three floors and the stones. It loads only for a far side.
+
+**What the director must change in the view:**
+
+1. `apps/web/src/farView.ts`: give `soon: true` to `createArrival`, and remove `soon()` and its `path.group`. If both stay, the stones show two times.
+2. `farView.ts` and `roomView.ts`: give `heroes: 1` to `portal(...)` when one player plays. Without it the sign shows two heroes, as today.
+3. The floors need no change.
+
 ### In a tall window
 
 ![Portrait](captures/portrait.webp)
@@ -115,11 +142,15 @@ From Logan: the three bosses, the fight against all three together, and the secr
 
 1. **All of the gold wall can be mined.** This is the preferred way of the director: four cubes side by side across the whole 2 m, all four in `layout.js`. The boulders at the sides are gone. The rock above the cubes is dark. Below the cubes lie only lumps that fell out, and nothing of them is above the underside of a cube. A test in `apps/web/room.test.ts` makes one real swing on each 5 cm of the wall, for each hero: all give gold.
    The gold wall also shines warm on the stone round it, because without its arch it was too quiet. The shine goes off with `seam: false`.
-2. **Rubble is a closed low wall**, 0.69 m high. It does not open in a dither pattern any more, so it is not faint.
+2. **Rubble is a closed low wall.** It was 0.69 m high; now it is 1.0 m (issue #157, below). It does not open in a dither pattern any more, so it is not faint.
 3. **Nobody stands in the rubble.** The game draws its heroes over the world, so a hero behind the wall seemed to stand on it. `room.cover` holds the depth of the rubble for the pass of the heroes: now the wall hides the feet.
 4. **The dark rock beside the gate is gone.** It was the rock behind the walls of this room. It is there for the high camera inside the room, but its top is higher than the terrace. Now it comes with `cave`: at 0 it is not drawn, at 0.7 it is all there.
 
 The four cubes are 48 mm wider than the opening. The outer two go 24 mm into the wall at each side, where nobody sees it.
+
+## Cover height (issue #157)
+
+The rubble of a fallen pillar was 0.689 m high in the picture, and the rule says 1.0 m (`pillarCoverHeightMetres` in `packages/content/data/mining.json`). **Now the picture is exactly 1.0 m**: a third row of broken stone lies on the two others. `layout.pillar.coverHeight` is 1.0, and the check compares it with the rule. The rules need no change. A hero is about 1.7 m high, so the head still shows, and the check finds the worst place of a hero behind fallen pillars as visible as before (49% in the low camera, 52% in the high camera). The view needs no change: `room.cover` has the new height.
 
 ## Proposals: Logan and Rob decide
 
@@ -178,7 +209,7 @@ ore.matrix.copy(room.seamMatrix(1));              // the four ore cubes, 0 to 3 
 heroScene.add(room.cover);                        // only if the heroes have a pass of their own. At the place of root
 room.pillar(0, "damaged", { tick });              // "intact", "damaged", "collapsed"
 room.burst(0, { tick, pointMm, seed });           // or "ore-0" to "ore-3"
-room.portal("dragon", "chosen", { tick, leader: 0 }); // "asleep", "awake", "chosen", "entering", "beaten"
+room.portal("dragon", "chosen", { tick, leader: 0, heroes: 2 }); // "asleep", "awake", "chosen", "entering", "beaten"
 room.mark("dragon", true, { tick });              // a boss is beaten: its mark on the secret door
 room.reveal(0.4);                                 // a first hint of the door, when the game wants it
 room.door("found", { tick });                     // "hidden", "found", "open"

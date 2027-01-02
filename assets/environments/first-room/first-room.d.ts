@@ -31,7 +31,7 @@ export interface PortalLayout {
   /** Two more points for the camera at the foot of the stairs in a tall window. */
   look: [number, number][];
 }
-export interface ArrivalLayout { walk: { x: [number, number]; z: [number, number] }; from: [number, number][]; mat: Spot & { r: number }; exit: { z: number; note: string } }
+export interface ArrivalLayout { walk: { x: [number, number]; z: [number, number] }; from: [number, number][]; mat: Spot & { r: number }; exit: { z: number; note: string }; soon: { look: "stone" | "moon" | "crumbs"; x: number; z: number; y: number; r: number }[] }
 export interface FirstRoomLayout {
   join: { to: string; position: [number, number, number]; yaw: number; scale: number; drops: { beyond: number; meshes: string[]; instances: string[]; triangles: string[]; walk: { from: [number, number]; to: [number, number]; note: string }; collision: string[]; game: string[] } };
   stairs: { rise: number; depth: number; count: number };
@@ -62,7 +62,8 @@ export interface FirstRoom<Group = object, Matrix4 = object> {
   /** How much of the secret door shows: 0 plain wall, 1 a frame of pale light. The game decides. */
   reveal(amount: number): void;
   /** Changes one portal. leader: the hero with the golden pickaxe, 0 or 1. With a tick it moves. Without it the change is at once. The game decides. */
-  portal(id: Boss, state: PortalState, at?: { tick?: number; leader?: 0 | 1 }): void;
+  /** heroes: 1 shows one hero on the sign, 2 shows both. It stays until the next call that names it. Default 2. */
+  portal(id: Boss, state: PortalState, at?: { tick?: number; leader?: 0 | 1; heroes?: 1 | 2 }): void;
   /** Lights the mark of a beaten boss on the secret door, or puts it out. */
   mark(id: Boss, on?: boolean, at?: { tick?: number }): void;
   /** Blend from the light outside: each 0 to 1. A light at 0 leaves the scene. */
@@ -82,14 +83,14 @@ export interface FirstRoom<Group = object, Matrix4 = object> {
 /** The far side of one portal: a small floor and the way back. */
 export interface Arrival<Group = object> {
   readonly root: Group; readonly layout: ArrivalLayout; readonly kind: Boss; readonly lights: object[];
-  portal(state: PortalState, at?: { tick?: number; leader?: 0 | 1 }): void;
+  portal(state: PortalState, at?: { tick?: number; leader?: 0 | 1; heroes?: 1 | 2 }): void;
   read(): { kind: Boss; state: PortalState; leader: 0 | 1 };
   sample(tick: number): void;
   view(camera: object, heroes: { x: number; y?: number; z: number }[]): void;
   clear(): void;
   dispose(): void;
 }
-export function createArrival<T extends ThreeLike>(three: T, loader: new () => { loadAsync(url: string): Promise<unknown> }, kind: Boss, options?: { reducedMotion?: boolean; lights?: boolean }): Promise<Arrival<InstanceType<T["Group"]>>>;
+export function createArrival<T extends ThreeLike>(three: T, loader: new () => { loadAsync(url: string): Promise<unknown> }, kind: Boss, options?: { reducedMotion?: boolean; lights?: boolean; /** The stones that say "more comes soon". Default false. */ soon?: boolean }): Promise<Arrival<InstanceType<T["Group"]>>>;
 export function portalAt(state: PortalState, age: number, was?: PortalState, reduced?: boolean): { awake: number; chosen: number; beaten: number; first: number; second: number; white: number };
 export const layout: FirstRoomLayout;
 export const doorTime: { found: number; back: number; open: number };

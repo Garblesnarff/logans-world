@@ -31,7 +31,7 @@ Only the colours are different. The shape, the 16 clips, the punch and all numbe
 | 2. Coin sack | Clearly the one with the money | From behind he is only a sack. Nothing says "punch" |
 | 3. Wings | A good outline from above | He looks as if he can fly, and the wings hide the gloves |
 
-The colours, the face and the shading are newer than this picture, and than the review picture below.
+The colours, the face and the shading are newer than this picture, and than the review picture below. The light edge (#157) is newer than `colours.webp` and `coin.webp`.
 
 ## In the game
 
@@ -69,6 +69,19 @@ Reduced motion has the same ticks and the same cues, with small movements: no sp
 ![The coin](captures/coin.webp)
 
 It has the three gold tones and the brown pickaxe of the gold picture in the HUD kit (issue #105): base `#ffcc46`, edge `#e69a2e`, shine `#ffee7c`. They are the tones of the ore on the screen. It gives its own light, so it is gold in the dark room too. It touches the floor 30 ticks after its cue and lies still after 62. There is a pool of 24 coins. When it is full, the oldest coin makes room.
+
+## In the dark room (#157)
+
+![Without and with his light edge, both cameras](captures/dark-room.webp)
+![Portrait](captures/dark-room-portrait.webp)
+
+**Proposal: a pale green-grey light edge** round his outline. He stays black, grey and green. The edge is a part of his own material, so he needs no light and no second draw. On the dark floor the middle contrast of his outline from the high camera is **3.1 to 1** now, and it was 1.6 to 1. The patch `lightEdge` in the view gives 3.2.
+
+**What the director must change in the view** (`apps/web/src/nubbyView.ts`):
+
+1. Remove `lightEdge` and `skins.forEach(lightEdge)`. Until then the patch takes the place of the edge of the kit, so nothing breaks and nothing is double.
+2. **Render order and depth.** The kit expects the normal depth of the world: draw `root` in the same pass as the scenery, on layer 0, with no `clearDepth()` between them. All materials test the depth. He and the coins write it; the shadows do not, and they have `renderOrder` -1. Every other `renderOrder` is 0. Today the view puts all of it on layer 1, after `clearDepth()`, so he and the coins show through pillars and walls. In a test in the first room, with layer 0 a pillar hides him correctly, and in the open he has the same pixels from the high camera. The price: behind a wall he is not to see. If he must always show, keep layer 1, and add `room.cover` so that the rubble hides his feet.
+3. **One load: no change is necessary.** `createNubby` loads `nubby.glb` and `coin.glb` one time for each `GLTFLoader` class. All kits on the page share them: the one in his basket and the one with the coin pool. Each kit has its own materials and pools. The last `dispose()` frees the shared parts.
 
 ## Use
 
@@ -116,6 +129,5 @@ node preview/capture.mjs RAW && python preview/captures.py RAW
 
 - Logan has not seen Nubby in these colours. Only Logan can say "that is Nubby".
 - No real phone or tablet, and no sound.
-- He is not in the game: following, punching and gold are not wired.
 - In the high camera his face is small. The colours and the gloves carry him there, not the smile.
 - When he punches away from the camera, his body hides a part of the fist. The stars still show.

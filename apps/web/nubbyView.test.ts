@@ -57,6 +57,8 @@ describe("the picture of Nubby", () => {
     expect(soon.view.debug().coinsDrawn).toBe(soon.play.debug().coinsOnFloor);
     expect(late.view.debug().coinsDrawn).toBe(soon.play.debug().coinsOnFloor);
     expect(never.view.ready).toBe(false);
+    const last = await walk(700);
+    expect(last.view.debug().coinsDrawn).toBe(soon.play.debug().coinsOnFloor);
   });
 
   test("two models read each file once, and the end of one leaves the other whole", async () => {

@@ -81,10 +81,10 @@ export function createHud(root, { reducedMotion, inset = {} } = {}) {
   const label = (n, text) => { n.setAttribute("role", "img"); n.setAttribute("aria-label", text); }; // for screen readers only
 
   const heroes = [1, 2].map((slot) => {
-    const box = el("div", "lw-hero", hud), face = el("div", "lw-face", box), medal = el("i", "", face), crown = show(el("i", "lw-crown", face), "crown"), hearts = el("div", "lw-hearts", face), slotBox = el("div", "lw-slot", box);
+    const box = el("div", "lw-hero", hud), face = el("div", "lw-face", box), medal = el("i", "", face), crown = el("div", "lw-crown", face), jewel = show(el("i", "", crown), "crown"), /* in a box of its own: a face has one picture of its own, the medal */ hearts = el("div", "lw-hearts", face), slotBox = el("div", "lw-slot", box);
     const hint = el("div", "lw-hint", hud);
     box.dataset.slot = hint.dataset.slot = slot;
-    return { box, face, medal, crown, hearts: [el("i", "", hearts), el("i", "", hearts)], slot: slotBox, pick: show(el("i", "", slotBox), "pickaxe"), key: el("i", "", slotBox), hint, picture: el("i", "", hint), hintKey: el("i", "", hint) };
+    return { box, face, medal, crown, jewel, hearts: [el("i", "", hearts), el("i", "", hearts)], slot: slotBox, pick: show(el("i", "", slotBox), "pickaxe"), key: el("i", "", slotBox), hint, picture: el("i", "", hint), hintKey: el("i", "", hint) };
   });
   const gold = el("div", "lw-gold", hud), coin = show(el("i", "", gold), "coin"), digits = el("div", "lw-digits", gold);
   const tree = el("div", "lw-tree", hud), treeFace = el("i", "", tree), twig = el("div", "lw-twig", tree), card = el("div", "lw-card", hud), cardPicture = el("i", "", card);
@@ -190,7 +190,7 @@ export function createHud(root, { reducedMotion, inset = {} } = {}) {
     const [what, slot] = kind.split("-"), hero = heroes[slot - 1];
     if (what === "hero" && hero) play(hero.face, "lw-hit");
     else if (what === "pickaxe" && hero) play(hero.pick, "lw-pop");
-    else if (what === "leader" && !slot) { if (state.leader !== null) play(heroes[state.leader].crown, "lw-pop"); }
+    else if (what === "leader" && !slot) { if (state.leader !== null) play(heroes[state.leader].jewel, "lw-pop"); }
     else if (what === "tree" && !slot) {
       play(treeFace, "lw-hit");
       const cell = lost !== null && twig.children[lost]; lost = null; // only a leaf that set() took away falls, and only once

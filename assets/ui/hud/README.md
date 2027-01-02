@@ -95,7 +95,7 @@ The beaten tree with a knocked-out hero, and the reward card:
 
 `node assets/ui/hud/preview/check.mjs` (about 10 seconds):
 
-- **Atlas:** 512 x 512, 63 pictures, 81 KB. Runtime 14.1 KB, no dependency.
+- **Atlas:** 512 x 512, 63 pictures, 81 KB. Runtime 14.2 KB, no dependency.
 - **Cover:** no picture lies over a hero or the tree in 36 views (three places, both locks, wide and tall). This holds for the places where the heroes stand in these captures. A hero who walks into a corner of the screen can go behind a picture.
 - **Contrast:** 654 measurements, lowest 3.6:1, on the darkest and brightest scene and on pure black and white.
 - **Sizes:** nothing leaves the screen and no two groups meet, from 360 x 640 to 2560 x 1440, keys and gamepad, gold at 9999.

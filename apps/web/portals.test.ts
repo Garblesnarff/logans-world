@@ -2,12 +2,11 @@
 import { describe, expect, test } from "bun:test";
 import data from "../../packages/content/data/journey.json";
 import kitSounds from "../../assets/audio/first-sounds/sounds.json";
-import { createJourney, stepJourney } from "../../packages/simulation/src/journey";
 import { solveCamera } from "./src/camera";
 import { BOSSES, FAR, farAt, fromFar, toFar, walkFar, type Boss } from "./src/far";
 import { alsoSee, cutAway, wideNeed } from "./src/framing";
 import { hintOf, nothingLearned, type Facts } from "./src/hudState";
-import { CONFIG, PLACE_OF, journeyInput, journeyPlay, session, spotAt, type Party } from "./src/journeyPlay";
+import { PLACE_OF, journeyInput, journeyPlay, session, spotAt, type Party } from "./src/journeyPlay";
 import { layout } from "./src/roomFloor";
 import { createRoute } from "./src/route";
 
@@ -190,8 +189,10 @@ describe("through a portal and back", () => {
       expect(s.trip.crossing).toBe(false);
       expect(s.trip.portals().back).toBe("awake");
       s.heroes[0] = fromFar(b, { x: 0, z: 4 });
+      s.heroes[1] = fromFar(b, { x: 1, z: 4 });
       s.step();
       s.heroes[0] = fromFar(b, { x: -0.4, z: 1.5 });
+      s.heroes[1] = fromFar(b, { x: 0.4, z: 1.5 });
       s.step();
       expect(s.trip.portals().back).toBe("chosen");
       s.run(HOLD - 1);
@@ -272,29 +273,15 @@ describe("one player", () => {
         expect(s.trip.state.place).toBe("portalRoom");
       });
 
-  /**
-   * The workaround in journeyInput(). `test.failing` is green while the rules
-   * cannot do it. When issue #150 is done, this test turns red. Then report the
-   * spots as they are, delete the workaround, and make these normal tests.
-   */
-  test.failing("ISSUE #150 IS DONE when this test turns red: delete the workaround in journeyInput()", () => {
-    let state = { ...createJourney(CONFIG), place: "portalRoom" };
-    for (let i = 0; i < HOLD; i++)
-      state = stepJourney(state, { sessionHeroCount: 1, standingOn: { 2: "portal-tree" } }, CONFIG).state;
-    expect(state.place).toBe("treeDungeon");
-  });
-  test("the workaround reports the lone hero at the slot that the rules ask for", () => {
+  test("the lone hero's slot and both spots go to the rules as they are", () => {
     const spots = [null, "portal-tree"] as const;
-    expect(journeyInput(spots, { played: [false, true], pickaxe: null }, 1)).toEqual({
+    expect(journeyInput(spots, { played: [false, true], pickaxe: null })).toEqual({
+      activeSlots: [2],
       sessionHeroCount: 1,
-      pickaxeHolder: null,
-      standingOn: { 1: "portal-tree" },
-    });
-    expect(journeyInput(spots, { played: [true, true], pickaxe: null }, 1)).toEqual({
-      sessionHeroCount: 2,
       pickaxeHolder: null,
       standingOn: { 1: null, 2: "portal-tree" },
     });
+    expect(journeyInput(spots, { played: [true, true], pickaxe: null }).activeSlots).toEqual([1, 2]);
   });
 });
 

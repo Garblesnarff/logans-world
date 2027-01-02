@@ -9,10 +9,8 @@
 import { journey as data } from "../../../packages/content/src/index";
 import {
   createJourney,
-  getJourneyLeader,
   isPortalAwake,
   stepJourney,
-  type JourneyConfig,
   type JourneyTickInput,
 } from "../../../packages/simulation/src/journey";
 import type { Slot } from "@logans-world/simulation";
@@ -37,25 +35,6 @@ const specOf = (b: Boss) => {
 export const PLACE_OF = Object.fromEntries(
   BOSSES.map((b) => [b, specOf(b).toPlace]),
 ) as Record<Boss, string>;
-/**
- * A PROPOSAL. The data has portals to the dungeons, and only a walking link back.
- * The party comes back the way it went: the same rule, leader and hold time. So
- * the bridge gives the rules three more portals.
- */
-export const CONFIG: JourneyConfig = {
-  ...data,
-  portals: [
-    ...data.portals,
-    ...BOSSES.map((b) => ({
-      id: backOf(b),
-      fromPlace: PLACE_OF[b],
-      toPlace: data.portalRoomPlace,
-      requires: "always" as const,
-    })),
-  ],
-};
-/** The way on foot, from home to the portals. The party is where its first hero is. */
-const WAY = [data.homePlace, "road", "stairs", data.portalRoomPlace];
 const ON_WAY: Record<Exclude<Zone, "far">, number> = {
   hut: 0,
   door: 0,
@@ -88,14 +67,14 @@ export function spotAt(route: Route, p: Point): string | null {
   const zone = route.zone(p);
   if (zone === "room") {
     const l = route.toRoom(p),
-      at = list.find(({ mat }) => Math.hypot(l.x - mat.x, l.z - mat.z) <= mat.r);
+      at = list.find(({ mat }) => Math.hypot(l.x - mat.x, l.z - mat.z) <= data.portalMatRadiusMetres);
     return at ? portalOf(at.id) : null;
   }
   const b = zone === "far" ? farAt(p) : null;
   if (!b) return null;
   const l = toFar(b, p),
     { mat } = layout.arrival;
-  return Math.hypot(l.x - mat.x, l.z - mat.z) <= mat.r ? backOf(b) : null;
+  return Math.hypot(l.x - mat.x, l.z - mat.z) <= data.portalMatRadiusMetres ? backOf(b) : null;
 }
 
 /** One hero plays alone when only one has moved. Before anybody moves, that is hero 1. */
@@ -103,27 +82,17 @@ export function session(played: Two<boolean>): { count: 1 | 2; alone: Slot | nul
   if (played[0] && played[1]) return { count: 2, alone: null };
   return { count: 1, alone: played[1] ? 2 : 1 };
 }
-/**
- * What the rules need to know on one tick.
- *
- * A WORKAROUND for issue #150: with one hero in the session the rules still ask
- * for the leader that they computed, so a lone hero 2 without the pickaxe never
- * gets through. The bridge reports the lone hero at the slot of that leader.
- * apps/web/journey.test.ts says when the rules no longer need it.
- */
+/** What the rules need to know on one tick. */
 export function journeyInput(
   spots: Two<string | null>,
   { played, pickaxe }: Pick<Party, "played" | "pickaxe">,
-  turnLeader: Slot,
 ): JourneyTickInput {
   const { count, alone } = session(played);
-  if (!alone)
-    return { sessionHeroCount: count, pickaxeHolder: pickaxe, standingOn: { 1: spots[0], 2: spots[1] } };
-  const leader = getJourneyLeader({ pickaxeHolder: pickaxe, turnLeader }, CONFIG);
   return {
+    activeSlots: alone ? [alone] : [1, 2],
     sessionHeroCount: count,
     pickaxeHolder: pickaxe,
-    standingOn: { [leader]: spots[alone - 1] },
+    standingOn: { 1: spots[0], 2: spots[1] },
   };
 }
 
@@ -137,8 +106,8 @@ interface Crossing {
   into: Point;
   /** The hero who goes in first. */
   first: number;
-  /** Nobody plays the other hero. They wait where they are, and then come along. */
-  alone: boolean;
+  /** Heroes who were not on the mat. They wait where they are, and then come along. */
+  carried: readonly Slot[];
 }
 /** What the picture shows. */
 export interface Portals {
@@ -160,10 +129,8 @@ export interface Moved {
 }
 
 export function journeyPlay(route: Route, report: readonly string[] = []) {
-  let state = createJourney(CONFIG),
+  let state = createJourney(),
     crossing: Crossing | null = null,
-    /** They have just come out of a portal. It waits until the leader steps off its mat. */
-    fresh = false,
     /** The tick on which the portals began to wake. */
     woke: number | null = null,
     queue = [...report],
@@ -171,7 +138,7 @@ export function journeyPlay(route: Route, report: readonly string[] = []) {
     here: Two<string | null> = [null, null],
     alone: Slot | null = 1;
   const moments: JourneyMoment[] = [];
-  const leader = () => ((alone ?? state.leader) - 1) as 0 | 1;
+  const leader = () => (state.leader - 1) as 0 | 1;
   const beaten = (b: Boss) => state.beatenBossesForever.includes(JOURNEY_BOSS[b]);
 
   const placeIn = (b: Boss, out: boolean, l: Point) => (out ? fromFar(b, l) : route.fromRoom(l));
@@ -183,14 +150,13 @@ export function journeyPlay(route: Route, report: readonly string[] = []) {
     if (c.age >= cues.enter.white) {
       const spots = c.out ? layout.arrival.from.map(([x, z]) => ({ x, z })) : p.stand;
       crossing = null;
-      fresh = true;
       moments.push({ act: "arrive", id: "arrive-" + tick, tick });
       const look = c.out ? 0 : p.yaw + route.place.yaw;
       return { at: spots.map((l) => ({ ...placeIn(c.boss, c.out, l), look })), jump: true };
     }
     return {
       at: c.from.map((from, i) => {
-        if (c.alone && i !== c.first) return { ...from, look: null };
+        if (c.carried.includes((i + 1) as Slot) && i !== c.first) return { ...from, look: null };
         const end = i === c.first ? cues.enter.first : cues.enter.second,
           k = Math.max(0, Math.min(1, (c.age - end + WALK_IN) / WALK_IN));
         return {
@@ -218,7 +184,7 @@ export function journeyPlay(route: Route, report: readonly string[] = []) {
     /** This hero is in the portal, so nobody sees them. */
     gone: (i: number) =>
       !!crossing &&
-      !(crossing.alone && i !== crossing.first) &&
+      !(crossing.carried.includes((i + 1) as Slot) && i !== crossing.first) &&
       crossing.age >= (i === crossing.first ? cues.enter.first : cues.enter.second),
     /** The leader stands at a portal and waits for this hero. */
     awaited: (i: number) =>
@@ -231,7 +197,7 @@ export function journeyPlay(route: Route, report: readonly string[] = []) {
             ? "chosen"
             : beaten(b)
               ? "beaten"
-              : woke !== null && isPortalAwake(state, portalOf(b), CONFIG)
+              : woke !== null && isPortalAwake(state, portalOf(b))
                 ? "awake"
                 : "asleep";
       const each = <V>(f: (b: Boss) => V) =>
@@ -252,9 +218,8 @@ export function journeyPlay(route: Route, report: readonly string[] = []) {
     /** The portals of the room do not wake all on one tick. */
     wakeTick: (b: Boss) => (woke ?? 0) + BOSSES.indexOf(b) * WAKE_GAP,
     reset() {
-      state = createJourney(CONFIG);
+      state = createJourney();
       crossing = null;
-      fresh = false;
       woke = null;
       queue = [...report];
       lastReport = -Infinity;
@@ -266,27 +231,23 @@ export function journeyPlay(route: Route, report: readonly string[] = []) {
     step(tick: number, players: readonly Point[], party: Party): Moved | null {
       if (crossing) return cross(tick);
       ({ alone } = session(party.played));
-      const spots = players.map((p) => spotAt(route, p)),
-        chief = (alone ?? getJourneyLeader({ pickaxeHolder: party.pickaxe, turnLeader: state.turnLeader }, CONFIG)) - 1;
-      if (fresh && !spots[chief]) fresh = false;
-      const open = party.ready && !fresh;
-      here = open ? [spots[0], spots[1]] : [null, null];
+      const spots = players.map((p) => spotAt(route, p));
+      here = party.ready ? [spots[0], spots[1]] : [null, null];
+      const onWay = players.map((p) => {
+        const z = route.zone(p);
+        return z === "far" ? undefined : data.walkPath[ON_WAY[z]];
+      });
 
-      // One place for each tick, along the way that the data allows.
-      const zones = players.map(route.zone),
-        now = WAY.indexOf(state.place),
-        goal = Math.max(...zones.map((z) => (z === "far" ? -1 : ON_WAY[z])));
       const inRoom = state.place === data.portalRoomPlace,
         due = inRoom && queue.length > 0 && tick - lastReport >= REPORT_GAP;
       if (due) lastReport = tick;
       const { state: next, events } = stepJourney(
         state,
         {
-          ...journeyInput(here, party, state.turnLeader),
-          moveToPlace: now < 0 || goal < 0 || goal === now ? null : WAY[now + Math.sign(goal - now)],
+          ...journeyInput(here, party),
+          heroPlaces: { 1: onWay[0], 2: onWay[1] },
           bossesBeaten: due ? [queue.shift()!] : [],
         },
-        CONFIG,
       );
       state = next;
       if (state.place === data.homePlace) woke = null;
@@ -308,8 +269,8 @@ export function journeyPlay(route: Route, report: readonly string[] = []) {
           into: out
             ? route.fromRoom({ x: p.x + Math.sin(p.yaw) * deep, z: p.z + Math.cos(p.yaw) * deep })
             : fromFar(boss, { x: 0, z: 0 }),
-          first: chief,
-          alone: alone !== null,
+          first: entered.leader - 1,
+          carried: entered.carriedSlots,
         };
       }
       return null;

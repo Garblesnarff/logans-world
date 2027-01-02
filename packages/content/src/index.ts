@@ -431,9 +431,11 @@ export interface JourneyConfig {
   readonly soloPortalAllowed: boolean;
   readonly portalHoldTicks: number;
   readonly homeHoldTicks: number;
+  readonly portalMatRadiusMetres: number;
   readonly homeTrigger: JourneyHomeTrigger;
   readonly maxHealthPips: number;
   readonly soloBossIds: readonly string[];
+  readonly walkPath: readonly string[];
   readonly places: readonly JourneyPlaceSpec[];
   readonly portals: readonly JourneyPortalSpec[];
   readonly resetOnHome: JourneyResetOnHome;
@@ -453,9 +455,11 @@ const JOURNEY_FIELDS = [
   "soloPortalAllowed",
   "portalHoldTicks",
   "homeHoldTicks",
+  "portalMatRadiusMetres",
   "homeTrigger",
   "maxHealthPips",
   "soloBossIds",
+  "walkPath",
   "places",
   "portals",
   "resetOnHome",
@@ -539,6 +543,15 @@ export function readJourney(input: unknown): JourneyConfig {
     throw new Error("journey.homeHoldTicks exceeds one minute");
   }
 
+  if (
+    typeof record.portalMatRadiusMetres !== "number" ||
+    !Number.isFinite(record.portalMatRadiusMetres) ||
+    record.portalMatRadiusMetres <= 0 ||
+    record.portalMatRadiusMetres > 10
+  ) {
+    throw new Error("journey.portalMatRadiusMetres must be a finite number in (0, 10]");
+  }
+
   if (typeof record.maxHealthPips !== "number") {
     throw new Error("journey.maxHealthPips must be an integer >= 1");
   }
@@ -610,29 +623,33 @@ export function readJourney(input: unknown): JourneyConfig {
     }
   }
 
-  // Every place must have a way home along walking links.
-  const reverseLinks = new Map<string, string[]>();
-  for (const p of rawPlaces) {
-    for (const target of p.links) {
-      const list = reverseLinks.get(target) ?? [];
-      list.push(p.id);
-      reverseLinks.set(target, list);
-    }
+  if (!Array.isArray(record.walkPath) || record.walkPath.length === 0) {
+    throw new Error("journey.walkPath must be a non-empty array");
   }
-  const canReachHome = new Set<string>([homePlace]);
-  const queue: string[] = [homePlace];
-  while (queue.length > 0) {
-    const curr = queue.shift()!;
-    for (const prev of reverseLinks.get(curr) ?? []) {
-      if (!canReachHome.has(prev)) {
-        canReachHome.add(prev);
-        queue.push(prev);
-      }
+  const walkPath: string[] = [];
+  const walkPathSet = new Set<string>();
+  for (let i = 0; i < record.walkPath.length; i++) {
+    const id = nonEmptyString(record.walkPath[i], `journey.walkPath[${i}]`);
+    if (!placeIds.has(id)) {
+      throw new Error(`journey.walkPath[${i}] references unknown place ${id}`);
     }
+    if (walkPathSet.has(id)) {
+      throw new Error(`Duplicate place in journey.walkPath: ${id}`);
+    }
+    walkPathSet.add(id);
+    walkPath.push(id);
   }
-  for (const p of rawPlaces) {
-    if (!canReachHome.has(p.id)) {
-      throw new Error(`Place ${p.id} has no way home to ${homePlace}`);
+  if (walkPath[0] !== homePlace) {
+    throw new Error(`journey.walkPath must start at homePlace (${homePlace})`);
+  }
+  if (walkPath[walkPath.length - 1] !== portalRoomPlace) {
+    throw new Error(`journey.walkPath must end at portalRoomPlace (${portalRoomPlace})`);
+  }
+  for (let i = 0; i + 1 < walkPath.length; i++) {
+    const a = walkPath[i];
+    const b = walkPath[i + 1];
+    if (!linksByPlace.get(a)?.has(b) || !linksByPlace.get(b)?.has(a)) {
+      throw new Error(`journey.walkPath step ${a} <-> ${b} must be linked by walking`);
     }
   }
 
@@ -644,7 +661,9 @@ export function readJourney(input: unknown): JourneyConfig {
     throw new Error("journey.portals must be a non-empty array");
   }
   const portalIds = new Set<string>();
-  const portalDestinations = new Set<string>();
+  const outgoingPortalDestinations = new Set<string>();
+  const forwardFromPortalRoom = new Set<string>();
+  const returnPortalOrigins = new Set<string>();
   const portals: JourneyPortalSpec[] = [];
   let hasRaidPortal = false;
   for (let i = 0; i < record.portals.length; i++) {
@@ -661,6 +680,9 @@ export function readJourney(input: unknown): JourneyConfig {
       throw new Error(`journey.portals[${i}] must have exact keys id, fromPlace, toPlace, requires`);
     }
     const id = nonEmptyString(pr.id, `journey.portals[${i}].id`);
+    if (id === "arrival_pad") {
+      throw new Error('Portal id cannot be reserved spot "arrival_pad"');
+    }
     if (portalIds.has(id)) {
       throw new Error(`Duplicate portal id: ${id}`);
     }
@@ -669,26 +691,117 @@ export function readJourney(input: unknown): JourneyConfig {
     if (!placeIds.has(fromPlace) || !placeIds.has(toPlace)) {
       throw new Error(`journey.portals[${i}] references unknown place`);
     }
+    if (fromPlace === toPlace) {
+      throw new Error(`Portal ${id} cannot link ${fromPlace} to itself`);
+    }
     if (linksByPlace.get(fromPlace)?.has(toPlace)) {
       throw new Error(`Walking link ${fromPlace} -> ${toPlace} duplicates portal ${id}`);
-    }
-    if (portalDestinations.has(toPlace)) {
-      throw new Error(`Duplicate portal destination: ${toPlace}`);
     }
     const req = pr.requires;
     if (req !== "always" && req !== "all_solo_bosses" && req !== "raid_beaten") {
       throw new Error(`journey.portals[${i}].requires is invalid`);
     }
-    if (req === "all_solo_bosses") {
+    const isReturnPortal = toPlace === portalRoomPlace;
+    if (isReturnPortal) {
+      if (req !== "always") {
+        throw new Error(`Return portal ${id} to ${portalRoomPlace} must have requires "always"`);
+      }
+      if (returnPortalOrigins.has(fromPlace)) {
+        throw new Error(`Duplicate return portal from ${fromPlace}`);
+      }
+      returnPortalOrigins.add(fromPlace);
+    } else {
+      if (outgoingPortalDestinations.has(toPlace)) {
+        throw new Error(`Duplicate portal destination: ${toPlace}`);
+      }
+      outgoingPortalDestinations.add(toPlace);
+      if (fromPlace === portalRoomPlace) {
+        forwardFromPortalRoom.add(toPlace);
+      }
+    }
+    if (toPlace === raidPlace && req === "all_solo_bosses") {
       hasRaidPortal = true;
     }
     portalIds.add(id);
-    portalDestinations.add(toPlace);
     portals.push(Object.freeze({ id, fromPlace, toPlace, requires: req }));
+  }
+
+  for (const portal of portals) {
+    if (portal.toPlace === portalRoomPlace && !forwardFromPortalRoom.has(portal.fromPlace)) {
+      throw new Error(`Return portal ${portal.id} from ${portal.fromPlace} has no forward portal`);
+    }
   }
 
   if (soloBossIds.length > 1 && !hasRaidPortal) {
     throw new Error("Journey with multiple solo bosses requires a raid portal");
+  }
+
+  // A walking link must never bypass a portal into a portal-guarded place from any place
+  // reachable from home without already having entered that guarded place.
+  const portalsByFrom = new Map<string, JourneyPortalSpec[]>();
+  for (const portal of portals) {
+    const list = portalsByFrom.get(portal.fromPlace) ?? [];
+    list.push(portal);
+    portalsByFrom.set(portal.fromPlace, list);
+  }
+  for (const guarded of outgoingPortalDestinations) {
+    const reachableWithoutGuarded = new Set<string>();
+    const bfs: string[] = [];
+    if (homePlace !== guarded) {
+      reachableWithoutGuarded.add(homePlace);
+      bfs.push(homePlace);
+    }
+    while (bfs.length > 0) {
+      const curr = bfs.shift()!;
+      for (const next of linksByPlace.get(curr) ?? []) {
+        if (next === guarded) {
+          throw new Error(`Walking link ${curr} -> ${guarded} bypasses portal`);
+        }
+        if (!reachableWithoutGuarded.has(next)) {
+          reachableWithoutGuarded.add(next);
+          bfs.push(next);
+        }
+      }
+      for (const portal of portalsByFrom.get(curr) ?? []) {
+        if (portal.toPlace !== guarded && !reachableWithoutGuarded.has(portal.toPlace)) {
+          reachableWithoutGuarded.add(portal.toPlace);
+          bfs.push(portal.toPlace);
+        }
+      }
+    }
+  }
+
+  // Every place must have a way home along walking links and always-awake portals.
+  const reverseWays = new Map<string, string[]>();
+  for (const p of rawPlaces) {
+    for (const target of p.links) {
+      const list = reverseWays.get(target) ?? [];
+      list.push(p.id);
+      reverseWays.set(target, list);
+    }
+  }
+  for (const portal of portals) {
+    if (portal.requires === "always") {
+      const list = reverseWays.get(portal.toPlace) ?? [];
+      list.push(portal.fromPlace);
+      reverseWays.set(portal.toPlace, list);
+    }
+  }
+  const canReachHome = new Set<string>([homePlace]);
+  const queue: string[] = [homePlace];
+  while (queue.length > 0) {
+    const curr = queue.shift()!;
+    for (const prev of reverseWays.get(curr) ?? []) {
+      if (!canReachHome.has(prev)) {
+        canReachHome.add(prev);
+        queue.push(prev);
+      }
+    }
+  }
+  for (const p of rawPlaces) {
+    if (!canReachHome.has(p.id)) {
+      throw new Error(`Place ${p.id} has no way home to ${homePlace}`);
+    }
   }
 
   const rawReset = record.resetOnHome;
@@ -732,9 +845,11 @@ export function readJourney(input: unknown): JourneyConfig {
     soloPortalAllowed,
     portalHoldTicks: record.portalHoldTicks,
     homeHoldTicks: record.homeHoldTicks,
+    portalMatRadiusMetres: record.portalMatRadiusMetres,
     homeTrigger,
     maxHealthPips: record.maxHealthPips,
     soloBossIds: Object.freeze(soloBossIds),
+    walkPath: Object.freeze(walkPath),
     places,
     portals: Object.freeze(portals),
     resetOnHome,

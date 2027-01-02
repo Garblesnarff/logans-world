@@ -11,19 +11,21 @@
   "soloPortalAllowed": true,
   "portalHoldTicks": 45,
   "homeHoldTicks": 30,
+  "portalMatRadiusMetres": 0.88,
   "homeTrigger": "both_on_arrival_pad",
   "maxHealthPips": 6,
   "soloBossIds": ["tree", "mars", "ice"],
+  "walkPath": ["hut", "road", "stairs", "portalRoom"],
   "places": [
     { "id": "hut", "links": ["road"] },
     { "id": "road", "links": ["hut", "stairs"] },
     { "id": "stairs", "links": ["road", "portalRoom"] },
     { "id": "portalRoom", "links": ["stairs"] },
-    { "id": "treeDungeon", "links": ["portalRoom"] },
-    { "id": "marsDungeon", "links": ["portalRoom"] },
-    { "id": "iceDungeon", "links": ["portalRoom"] },
-    { "id": "raid", "links": ["portalRoom"] },
-    { "id": "deep1", "links": ["portalRoom", "deep2"] },
+    { "id": "treeDungeon", "links": [] },
+    { "id": "marsDungeon", "links": [] },
+    { "id": "iceDungeon", "links": [] },
+    { "id": "raid", "links": [] },
+    { "id": "deep1", "links": ["deep2"] },
     { "id": "deep2", "links": ["deep1", "deep3"] },
     { "id": "deep3", "links": ["deep2"] }
   ],
@@ -57,6 +59,36 @@
       "fromPlace": "portalRoom",
       "toPlace": "deep1",
       "requires": "raid_beaten"
+    },
+    {
+      "id": "portal-tree-back",
+      "fromPlace": "treeDungeon",
+      "toPlace": "portalRoom",
+      "requires": "always"
+    },
+    {
+      "id": "portal-mars-back",
+      "fromPlace": "marsDungeon",
+      "toPlace": "portalRoom",
+      "requires": "always"
+    },
+    {
+      "id": "portal-ice-back",
+      "fromPlace": "iceDungeon",
+      "toPlace": "portalRoom",
+      "requires": "always"
+    },
+    {
+      "id": "portal-raid-back",
+      "fromPlace": "raid",
+      "toPlace": "portalRoom",
+      "requires": "always"
+    },
+    {
+      "id": "portal-secret-door-back",
+      "fromPlace": "deep1",
+      "toPlace": "portalRoom",
+      "requires": "always"
     }
   ],
   "resetOnHome": {

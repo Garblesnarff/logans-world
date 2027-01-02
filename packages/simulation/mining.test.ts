@@ -1235,18 +1235,142 @@ describe("createMining, stepMining, resetMining, and replayMining", () => {
     // Review repro on full room ore seam: stays on ore-2, within reach, within 27° half-arc
     assertFourHits(seam, 0.137, -9.229, -0.994, -0.109, "seam-repro", true);
 
-    // Room ore seam pose that enters the fallback branch on hit 2+: stays on ore-0 (never flips to ore-1),
-    // keeps both segment endpoints inside reachMetres, and carves solid voxels on every hit.
-    const usedFallback = assertFourHits(
+    // Fallback guard 1 (inset + propId check): walkable seam pose hitting shared face x = -1512
+    // between ore-0 and ore-1. Removing the 1 mm inset and propId check flips hit 2 to ore-0.
+    const usedFallbackSharedFace = assertFourHits(
       seam,
-      -1.5838,
-      -9.6552,
-      0.9846,
-      -0.1748,
-      "fallback-repro",
+      -0.2869,
+      -9.057,
+      -0.9999,
+      -0.0156,
+      "fallback-shared-face",
       false,
     );
-    expect(usedFallback).toBe(true);
+    expect(usedFallbackSharedFace).toBe(true);
+  });
+
+  test("PR #153 round-2 (1): fallback reach clamp keeps walkable seam pose (-1.497, -9.129) facing (0.999, -0.048) inside reachMetres", () => {
+    const seam: readonly MiningPropSpec[] = [
+      { propId: "ore-0", material: "ore", minMm: { x: -2024, y: 550, z: -10206 } },
+      { propId: "ore-1", material: "ore", minMm: { x: -1512, y: 550, z: -10206 } },
+      { propId: "ore-2", material: "ore", minMm: { x: -1000, y: 550, z: -10206 } },
+      { propId: "ore-3", material: "ore", minMm: { x: -488, y: 550, z: -10206 } },
+    ];
+    const heroX = -1.497;
+    const heroZ = -9.129;
+    const fx = 0.999;
+    const fz = -0.048;
+    const heroMmX = Math.round(heroX * 1000);
+    const heroMmZ = Math.round(heroZ * 1000);
+    const reachMm = Math.round(mining.reachMetres * 1000);
+
+    let state = createMining(seam);
+    let enteredFallback = false;
+    for (let hit = 1; hit <= 4; hit++) {
+      const run = runFullSwing(state, seam, [
+        minerAt(1, heroX, heroZ, fx, fz, {
+          swingPressed: true,
+          swingId: `reach-guard-${hit}`,
+        }),
+      ]);
+      state = run.state;
+      const started = run.events.find((e) => e.type === "swingStarted");
+      const struck = run.strikeTickEvents.find((e) => e.type === "swingStruck");
+      expect(started?.type).toBe("swingStarted");
+      expect(struck?.type).toBe("swingStruck");
+      if (started?.type === "swingStarted" && struck?.type === "swingStruck") {
+        expect(struck.hitPropId).toBe(started.aimTargetPropId);
+        expect(
+          Math.hypot(struck.segment.startMm.x - heroMmX, struck.segment.startMm.z - heroMmZ),
+        ).toBeLessThanOrEqual(reachMm + 1);
+        expect(
+          Math.hypot(struck.segment.endMm.x - heroMmX, struck.segment.endMm.z - heroMmZ),
+        ).toBeLessThanOrEqual(reachMm + 1);
+        if (
+          struck.segment.startMm.x !== heroMmX ||
+          struck.segment.startMm.z !== heroMmZ
+        ) {
+          enteredFallback = true;
+        }
+      }
+    }
+    expect(enteredFallback).toBe(true);
+  });
+
+  test("PR #153 round-2 (2): side stances at 0.3 m and 0.5 m remove at least 90% of head-on voxels over 4 swings", () => {
+    const pillar: readonly MiningPropSpec[] = [
+      { propId: "p", material: "pillar", minMm: { x: -256, y: 550, z: -256 } },
+    ];
+    const sizeMm = { x: 512, y: 512, z: 512 };
+    const measureFourSwings = (x: number): number => {
+      let state = createMining(pillar);
+      const stone = new Stone();
+      for (let hit = 1; hit <= 4; hit++) {
+        const run = runFullSwing(state, pillar, [
+          minerAt(1, x, 0.8, 0, -1, {
+            swingPressed: true,
+            swingId: `side-${x}-${hit}`,
+          }),
+        ]);
+        state = run.state;
+        const struck = run.strikeTickEvents.find((e) => e.type === "swingStruck");
+        const carve = run.strikeTickEvents.find((e) => e.type === "carve");
+        expect(struck?.type).toBe("swingStruck");
+        expect(carve?.type).toBe("carve");
+        if (struck?.type === "swingStruck" && carve?.type === "carve") {
+          const cell = resolveCarvePoint(
+            carve.pointMm,
+            {
+              x: struck.segment.endMm.x - struck.segment.startMm.x,
+              y: struck.segment.endMm.y - struck.segment.startMm.y,
+              z: struck.segment.endMm.z - struck.segment.startMm.z,
+            },
+            sizeMm,
+            (cx, cy, cz) => stone.solid(cx, cy, cz),
+          );
+          expect(cell).not.toBeNull();
+          stone.cut(cell!.x, cell!.y, cell!.z, carve.cutRadiusMm);
+        }
+      }
+      return stone.removed;
+    };
+
+    const headOn = measureFourSwings(0);
+    const side03 = measureFourSwings(0.3);
+    const side05 = measureFourSwings(0.5);
+    expect(side03).toBeGreaterThanOrEqual(headOn * 0.9);
+    expect(side05).toBeGreaterThanOrEqual(headOn * 0.9);
+  });
+
+  test("PR #153 round-2 (4): turning the hero during windup updates state.swings[0].aimTargetPropId before the strike tick", () => {
+    const twoOre: readonly MiningPropSpec[] = [
+      { propId: "ore-left", material: "ore", minMm: { x: -1024, y: 550, z: -256 } },
+      { propId: "ore-right", material: "ore", minMm: { x: 512, y: 550, z: -256 } },
+    ];
+    let state = createMining(twoOre);
+
+    // Press tick (age 0): face left toward ore-left
+    state = stepMining(state, twoOre, [
+      minerAt(1, 0, 0, -1, 0, { swingPressed: true, swingId: "turn-windup" }),
+    ]).state;
+    expect(state.swings[0].phase).toBe("windup");
+    expect(state.swings[0].aimTargetPropId).toBe("ore-left");
+
+    // Turn right toward ore-right on windup tick (age = 1)
+    state = stepMining(state, twoOre, [minerAt(1, 0, 0, 1, 0)]).state;
+    expect(state.swings[0].phase).toBe("windup");
+    expect(state.swings[0].aimTargetPropId).toBe("ore-right");
+
+    // Finish windup to strike tick -> hits ore-right
+    let struckHit: string | null = null;
+    for (let t = 2; t <= mining.windupTicks; t++) {
+      const step = stepMining(state, twoOre, [minerAt(1, 0, 0, 1, 0)]);
+      state = step.state;
+      expect(state.swings[0].aimTargetPropId).toBe("ore-right");
+      const struck = step.events.find((e) => e.type === "swingStruck");
+      if (struck?.type === "swingStruck") struckHit = struck.hitPropId;
+    }
+    expect(struckHit).toBe("ore-right");
   });
 
   test("PR #153 review (3): two heroes striking the same corner on the same tick both remove real voxels", () => {

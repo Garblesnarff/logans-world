@@ -11,6 +11,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { createHut } from "../../../assets/environments/hut/hut.js";
 import type { Nubby } from "../../../assets/models/nubby/nubby";
 import { hut as layout } from "./home";
+import { loadNubbyKit } from "./nubbyKit";
 import { BASKET } from "./nubbyWay";
 import type { HomeChange } from "./homePlay";
 import { fade, lightsOf, thin, type Mood } from "./routeView";
@@ -476,8 +477,7 @@ export function homeView(
   return {
     /** Nubby sits in his basket. He comes after the first picture. */
     async loadNubby(renderer: T.WebGLRenderer, camera: T.Camera) {
-      const { createNubby } = await import("../../../assets/models/nubby/nubby.js");
-      const made = await createNubby(T, GLTFLoader, { coins: 1, reducedMotion });
+      const made = await loadNubbyKit({ coins: 1, reducedMotion });
       made.place(0, { ...BASKET.spot, y: BASKET.height });
       made.play(0, "Sit", { tick: 0 });
       made.root.visible = false;

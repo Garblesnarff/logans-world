@@ -31,6 +31,16 @@ export interface Throw {
   };
 }
 
+/** age: the ticks since the press of a throw, or 0. On the next tick hero i still throws, if no dodge ends it. */
+export const throwsOn = (age: number, i: number) => age > 0 && age < timing[i].duration;
+/**
+ * Hero i throws, so a press of the swing on the next tick does nothing. The ages
+ * are of the throws at a stone, at the tree and at the slime. The slime comes
+ * after the swing, so its throw counts up to its last tick.
+ */
+export const handsFull = (i: number, { stone, tree, slime }: Record<"stone" | "tree" | "slime", number>) =>
+  throwsOn(stone, i) || throwsOn(tree, i) || slime > 0;
+
 /** targets: the places to aim at. foot: height of the floor under a hero. */
 export function throwing(
   targets: readonly Place[],

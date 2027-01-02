@@ -22,7 +22,7 @@ import { pushOut } from "./pushOut";
 import { Stone } from "../voxel/field";
 import { layout, walk } from "./roomFloor";
 import type { Route } from "./route";
-import { throwing } from "./throws";
+import { throwing, throwsOn } from "./throws";
 
 type Point = { x: number; z: number };
 /** Ticks from the press of a swing to the empty hand. */
@@ -140,13 +140,14 @@ export function roomPlay(route: Route) {
      * This hero must not walk on the tick that comes now. The movement runs
      * before the mining rules, so their own flag comes one tick too late: it
      * would let the press tick slip, and hold the hero one tick too long.
-     * press: this tick presses a swing. dodge: this hero dodges now, which ends
+     * press: this tick presses a swing, and nothing outside the room stops it.
+     * A ball thrown here stops it too. dodge: this hero dodges now, which ends
      * a swing before its strike.
      */
     rooted(i: number, { press, dodge }: { press: boolean; dodge: boolean }) {
       if (dodge) return false;
       const age = state.swings[i].age + 1; // on this tick
-      return age > 0 && age < SWING ? age < mining.rootTicksAfterPress : press;
+      return age > 0 && age < SWING ? age < mining.rootTicksAfterPress : press && !throwsOn(throws.shots[i].age, i);
     },
     /** The middle of the cube that the rules chose for the swing of this hero, or null. */
     aim(i: number): Point | null {

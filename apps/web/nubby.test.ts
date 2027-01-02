@@ -15,6 +15,7 @@ import { layout } from "./src/roomFloor";
 import { roomPlay, turnTo } from "./src/roomPlay";
 import { createRoute } from "./src/route";
 import { HIDEOUT, slimePlay } from "./src/slimePlay";
+import { handsFull, throwing } from "./src/throws";
 
 const STONES = [-2.25, 2.25].map((x) => ({ x, z: -1.32 }));
 /** As stones.ts does it: that file needs Three. */
@@ -35,6 +36,7 @@ interface Press {
   x?: number;
   z?: number;
   swing?: boolean;
+  shoot?: boolean;
   dodge?: boolean;
 }
 
@@ -67,7 +69,7 @@ function world({ awake = false }: { awake?: boolean } = {}) {
       press = [0, 1].map((i) => presses[i] ?? {}),
       rooted = press.map((h, i) =>
         room.rooted(i, {
-          press: !!h.swing,
+          press: !!h.swing && !h.shoot,
           dodge: old.players[i].dodgeTicks > 0 || (!!h.dodge && !!(h.x || h.z)),
         }),
       );
@@ -94,7 +96,7 @@ function world({ awake = false }: { awake?: boolean } = {}) {
       press.map((h, i) => ({
         look: looks[i],
         swing: !!h.swing,
-        shoot: false,
+        shoot: !!h.shoot,
         dodging: dodging[i],
         pickaxe: true,
       })),
@@ -308,6 +310,138 @@ describe("the way of Nubby", () => {
     expect(Math.min(...d)).toBeLessThan(1.4);
     expect(w.imp.debug().target).toBe(d[0] < d[1] ? "hero-1" : "hero-2");
   });
+
+  test("he goes round a hero who stands between him and the other one, and never touches", () => {
+    for (const aside of [0, 0.3, -0.3]) {
+      const w = world();
+      w.begin({ x: -6, z: 0 }, { x: -3 + aside, z: 0.1 });
+      w.settings.alone = 1;
+      Object.assign(w.imp.state, { x: 0, z: 0 });
+      w.run(300);
+      expect(between(w.imp.state, w.heroes[0])).toBeLessThan(nubby.followDistanceMetres + 0.05);
+      expect(w.imp.state.phase).toBe("idle");
+      expect(w.nearest).toBeGreaterThan(APART + 1e-3);
+    }
+    // At the mouth of the road, beside the hut and in the room. Here he ran to and fro between two corners.
+    for (const [x, z, ix, iz, nx, nz] of [
+      [6.489, -14.799, 6.553, -8.645, 6.093, -8.073],
+      [30.553, 0.177, 31.163, -8.126, 27.49, 1.978],
+      [9.066, -43.663, 13.889, -48.909, 11.528, -44.874],
+    ]) {
+      const w = world();
+      w.begin({ x, z }, { x: ix, z: iz });
+      w.settings.alone = 1;
+      Object.assign(w.imp.state, { x: nx, z: nz });
+      w.run(170);
+      expect(between(w.imp.state, w.heroes[0])).toBeLessThan(nubby.followDistanceMetres + 0.05);
+      expect(w.imp.state.phase).toBe("idle");
+    }
+  });
+
+  /** In the space of the hut. Hero 2 stands in the door, hero 1 is deep inside, and Nubby is outside. */
+  function closedDoor(alone: 1 | null, door: Point = { x: 0, z: 0 }, deep: Point = { x: 0.3, z: -3.8 }) {
+    const w = world(),
+      at = w.route.home.toWorld;
+    w.begin(at({ x: 0, z: 4 }), at({ x: 1, z: 4 }));
+    w.put(at(deep), at(door));
+    Object.assign(w.imp.state, at({ x: 0.2, z: 3 }));
+    w.settings.alone = alone;
+    return w;
+  }
+
+  test("a hero in the door of the hut: he waits before it, drops nothing, and goes in when the door is free", () => {
+    for (const alone of [1, null] as const) {
+      const w = closedDoor(alone);
+      w.run(120);
+      const at = { x: w.imp.state.x, z: w.imp.state.z },
+        before = w.changes.length;
+      expect(between(at, w.heroes[1])).toBeLessThan(1);
+      for (let i = 0; i < 3600; i++) {
+        w.step();
+        expect(w.imp.state).toMatchObject({ ...at, phase: "idle" });
+      }
+      expect(w.changes).toHaveLength(before);
+      // He never pushed: there was always air between them.
+      expect(w.nearest).toBeGreaterThan(APART + 0.01);
+      // Hero 2 goes in too, and the door is free.
+      w.walk([null, w.route.home.toWorld({ x: -1, z: -3.4 })]);
+      w.run(240);
+      expect(w.route.zone(w.imp.state)).toBe("hut");
+      expect(w.imp.state.phase).toBe("idle");
+    }
+  }, 30_000);
+
+  test("30 walks into the hut past a hero in the door: he is never left running, and drops nothing there", () => {
+    const rand = random(3),
+      u = (a: number, b: number) => a + (b - a) * rand();
+    for (let n = 0; n < 30; n++) {
+      const w = closedDoor(1, { x: u(-0.3, 0.3), z: u(-0.6, 0.4) }, { x: u(-0.3, 0.3), z: 2.6 }),
+        at = w.route.home.toWorld;
+      w.walk([at({ x: u(-0.3, 0.3), z: -1.2 }), null], 0.15);
+      w.walk([at({ x: u(-1.5, 1.5), z: u(-3.9, -2) }), null], 0.25);
+      w.run(300);
+      const before = w.changes.length;
+      for (let i = 0; i < 200; i++) {
+        w.step();
+        expect(w.imp.state.phase).toBe("idle");
+      }
+      expect(w.changes).toHaveLength(before);
+    }
+  }, 60_000);
+
+  test("two heroes who stand still: after 20 seconds he is at rest, wherever they are", () => {
+    const rand = random(9),
+      u = (a: number, b: number) => a + (b - a) * rand(),
+      w = world(),
+      input: NubbyInput = {
+        open: true,
+        passable: true,
+        alone: null,
+        crossing: false,
+        swings: [0, 1].map(() => ({ age: -1, at: null })),
+        enemies: [],
+        warnings: [],
+      },
+      // Places at which he ran for ever before, and the two of the review.
+      cases: [1 | 2 | null, Point, Point, Point?][] = [
+        [null, { x: 27.06, z: -10.83 }, { x: 18.06, z: -8 }],
+        [null, { x: 14.417, z: 4.781 }, { x: 21.066, z: 7.181 }, { x: 23.71, z: 4.675 }],
+        [null, { x: 17.982, z: -0.987 }, { x: 23.523, z: -7.573 }, { x: 27.951, z: 1.833 }],
+        [null, { x: 29.158, z: -0.468 }, { x: 20.397, z: 3.399 }, { x: 30.466, z: 0.52 }],
+        [null, { x: 7.485, z: -17.552 }, { x: 7.699, z: -12.046 }, { x: 7.592, z: -16.8 }],
+        [2, { x: 24.378, z: -11.243 }, { x: 30.705, z: -6.253 }, { x: 23.675, z: -10.829 }],
+        [1, { x: 23.277, z: -6.293 }, { x: 26.681, z: -11.451 }, { x: 26.211, z: -10.847 }],
+      ];
+    w.begin(...pair(24, 2));
+    w.step();
+    const spot = (near?: Point): Point => {
+      for (;;) {
+        const k = rand(),
+          p = near
+            ? { x: near.x + u(-9, 9), z: near.z + u(-9, 9) }
+            : k < 0.5
+              ? { x: u(13, 35), z: u(-15, 5) }
+              : k < 0.7
+                ? { x: u(6.2, 8.6), z: u(-28, -10) }
+                : w.route.fromRoom({ x: u(-5, 5), z: u(-9.5, 0) });
+        if (w.imp.way.stands(p)) return p;
+      }
+    };
+    for (let n = 0; n < 30; n++) {
+      const a = spot();
+      cases.push([([null, null, 1, 2] as const)[n % 4], a, spot(a), spot(a)]);
+    }
+    for (const [alone, a, b, from] of cases) {
+      w.begin(a, b);
+      if (from && [a, b].every((h) => between(h, from) > APART)) Object.assign(w.imp.state, from);
+      for (let i = 0; i < 1200; i++) w.imp.step(i, w.heroes, { ...input, alone });
+      const { x, z } = w.imp.state;
+      for (let i = 0; i < 60; i++) {
+        w.imp.step(i, w.heroes, { ...input, alone });
+        expect([a, b, w.imp.state.phase, w.imp.state.x, w.imp.state.z]).toEqual([a, b, "idle", x, z]);
+      }
+    }
+  }, 60_000);
 
   test("a debug start away from the hut leaves him in the basket", () => {
     const w = world();
@@ -581,6 +715,43 @@ describe("while a hero mines", () => {
     w.step(EAST);
     expect(w.room.swingAge(0)).toBe(STRIKE + 1);
     expect(w.heroes[0].x).toBeGreaterThan(x + 0.05);
+  });
+
+  test("a press while his ball flies starts no swing and holds nobody, and a press that starts one holds him", () => {
+    const seen = new Set<boolean>();
+    for (let wait = 0; wait < 60; wait++) {
+      const w = atPillar();
+      w.step({ shoot: true });
+      expect(w.room.shots[0].age).toBe(1);
+      w.run(wait);
+      const { x } = w.heroes[0];
+      w.step({ ...EAST, swing: true });
+      const starts = w.room.swingAge(0) === 0;
+      seen.add(starts);
+      if (starts) expect(w.heroes[0].x).toBe(x);
+      else expect(w.heroes[0].x).toBeGreaterThan(x + 0.05);
+    }
+    expect(seen.size).toBe(2);
+  });
+
+  test("a throw outside the room keeps the hands full just as long as the throw itself", () => {
+    for (const i of [0, 1]) {
+      const none = { stone: 0, tree: 0, slime: 0 },
+        players = [0, 1].map((n) => ({ slot: (n + 1) as 1 | 2, x: n, z: 0 })),
+        throws = throwing([{ x: 0.5, y: 1, z: 2 }], () => 0),
+        step = (tick: number, press: boolean) =>
+          throws.step(tick, players, [press, press], [false, false], () => true);
+      expect(handsFull(i, none)).toBe(false);
+      step(0, true);
+      for (let tick = 1; tick < 80; tick++) {
+        const age = throws.shots[i].age,
+          said = [handsFull(i, { ...none, stone: age }), handsFull(i, { ...none, tree: age })];
+        expect(handsFull(i, { ...none, slime: age })).toBe(age > 0);
+        step(tick, false);
+        expect(said).toEqual([throws.shots[i].age > 0, throws.shots[i].age > 0]);
+      }
+      expect(throws.shots[i].age).toBe(0);
+    }
   });
 
   test("a press in the middle of a swing holds nobody, and the press after it does", () => {

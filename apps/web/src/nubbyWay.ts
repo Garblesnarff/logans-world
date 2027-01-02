@@ -16,6 +16,34 @@ import type { Route, Zone } from "./route";
 export type Point = { x: number; z: number };
 export const between = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
 
+/** He keeps this far from the middle of a hero. Metres. */
+export const APART = nubby.bodyRadiusMetres + nubby.heroBodyRadiusMetres;
+/** He walks round a hero on a circle this wide. Metres: a little air, so that he never touches. */
+const ROUND = APART + 0.06;
+/** One piece of this circle. Radians. */
+const PIECE = Math.PI / 12;
+/** He is at a corner when he is this near to it. Metres. */
+const AT = 0.25;
+/** The first hero whom he would run into on the straight way from a to b. He stops this far before b. air: metres more between them. */
+export function meets(a: Point, b: Point, heroes: readonly Point[], stop = 0, air = 0): Point | null {
+  const d = between(a, b),
+    far = Math.max(0, d - stop);
+  let first: Point | null = null,
+    least = Infinity;
+  if (d < 1e-9) return null;
+  for (const h of heroes) {
+    const along = ((h.x - a.x) * (b.x - a.x) + (h.z - a.z) * (b.z - a.z)) / d,
+      t = Math.max(0, Math.min(far, along)) / d,
+      gap = between(h, { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t });
+    // Who stands beside him is in the way only when he comes nearer.
+    if (gap < APART + air - 1e-6 && gap < between(a, h) - 1e-6 && along < least) {
+      least = along;
+      first = h;
+    }
+  }
+  return first;
+}
+
 /**
  * A PROPOSAL of the art kit: Nubby lives in the basket of the hut. Everything
  * about his place there is in this one record.
@@ -129,8 +157,8 @@ export function nubbyWay(route: Route, settle: (from: Point, p: Point) => Point)
   ];
   let ways: Ways = { open: false, passable: false },
     links: { to: number; far: number }[][] | null = null,
-    /** The corner that he goes to, for some ticks. */
-    kept: { at: number; far: number; age: number } | null = null;
+    /** The corner that he goes to, for some ticks. One for each goal. at -1: there is no way. */
+    kept: ({ at: number; far: number; age: number } | undefined)[] = [];
 
   /** His own basket is furniture for the heroes, and a bed for him. */
   function nook(p: Point) {
@@ -176,17 +204,20 @@ export function nubbyWay(route: Route, settle: (from: Point, p: Point) => Point)
       }
     return links;
   }
-  /** Metres from every corner to the goal. */
-  function distances(goal: Point) {
+  /** Metres from every corner to the goal, on ways that do not meet these heroes. */
+  function distances(goal: Point, heroes: readonly Point[], stop: number, air: number) {
     const net = links ?? link(),
-      far = nodes.map((n) => (sees(n, goal) ? between(n, goal) : Infinity)),
+      // A corner on which a hero stands is no corner now.
+      free = nodes.map((n) => heroes.every((h) => between(h, n) >= APART + air)),
+      far = nodes.map((n, i) => (free[i] && sees(n, goal) && !meets(n, goal, heroes, stop, air) ? between(n, goal) : Infinity)),
       open = new Set(nodes.keys());
     while (open.size) {
       let best = -1;
       for (const i of open) if (best < 0 || far[i] < far[best]) best = i;
       if (far[best] === Infinity) break;
       open.delete(best);
-      for (const { to, far: d } of net[best]) far[to] = Math.min(far[to], far[best] + d);
+      for (const { to, far: d } of net[best])
+        if (free[to] && far[best] + d < far[to] && !meets(nodes[to], nodes[best], heroes, 0, air)) far[to] = far[best] + d;
     }
     return far;
   }
@@ -206,7 +237,10 @@ export function nubbyWay(route: Route, settle: (from: Point, p: Point) => Point)
     sees,
     /** The floor changed: a pillar fell, the tree left, a place has loaded. */
     set(next: Ways, changed: boolean) {
-      if (changed || next.open !== ways.open || next.passable !== ways.passable) links = kept = null;
+      if (changed || next.open !== ways.open || next.passable !== ways.passable) {
+        links = null;
+        kept = [];
+      }
       ways = next;
     },
     place: placeOf,
@@ -218,26 +252,60 @@ export function nubbyWay(route: Route, settle: (from: Point, p: Point) => Point)
       });
       return a && b ? join(a, b) : (a ?? b ?? undefined);
     },
-    /** The next corner on the shortest way to a place that he does not see, and the metres of the whole way. */
-    corner(from: Point, goal: Point): { at: Point; far: number } | null {
-      if (kept && kept.age++ < 12 && between(from, nodes[kept.at]) > 0.25)
-        return { at: nodes[kept.at], far: between(from, nodes[kept.at]) + kept.far };
-      const far = distances(goal);
-      let best = -1,
+    /**
+     * The next corner on the shortest way to a place that he does not see, and the metres of the whole way.
+     * It is a way past the heroes, when there is one. key: the goal. stop: he stops this far before it.
+     */
+    corner(from: Point, goal: Point, key: number, heroes: readonly Point[], stop: number): { at: Point; far: number } | null {
+      const old = kept[key];
+      if (old && old.at < 0 && old.age++ < 12) return null;
+      if (old && old.at >= 0 && old.age++ < 12 && between(from, nodes[old.at]) > AT)
+        return { at: nodes[old.at], far: between(from, nodes[old.at]) + old.far };
+      // First a way with air. He turns a little before or behind a corner, and from there the next piece must be
+      // free too, or he would go back for it. Then a way that begins round a hero. Then any way.
+      for (const [solid, begins, air] of [[heroes, heroes, AT], [heroes, [], 0], [[], [], 0]] as const) {
+        const far = distances(goal, solid, stop, air);
+        let best = -1,
+          least = Infinity;
+        nodes.forEach((n, i) => {
+          const d = between(from, n) + far[i];
+          if (d < least && between(from, n) > 0.1 && !meets(from, n, begins) && sees(from, n)) {
+            least = d;
+            best = i;
+          }
+        });
+        if (best < 0) continue;
+        kept[key] = { at: best, far: far[best], age: 0 };
+        return { at: nodes[best], far: least };
+      }
+      kept[key] = { at: -1, far: Infinity, age: 0 };
+      return null;
+    },
+    /** The next place on the shorter way round a hero, or null when the walls leave no way. */
+    round(from: Point, to: Point, hero: Point, heroes: readonly Point[], stop: number): Point | null {
+      const begin = Math.atan2(from.z - hero.z, from.x - hero.x);
+      let best: Point | null = null,
         least = Infinity;
-      nodes.forEach((n, i) => {
-        const d = between(from, n) + far[i];
-        if (d < least && between(from, n) > 0.1 && sees(from, n)) {
+      for (const side of [1, -1]) {
+        let next: Point | null = null;
+        for (let k = 1; k <= 12; k++) {
+          const a = begin + side * k * PIECE,
+            p = { x: hero.x + Math.cos(a) * ROUND, z: hero.z + Math.sin(a) * ROUND };
+          if (!stands(p) || heroes.some((h) => between(h, p) < APART)) break;
+          if (!meets(from, p, heroes) && sees(from, p)) next = p;
+          if (!next) break;
+          const d = k * PIECE * ROUND + between(p, to);
+          if (d >= least) break;
+          if (meets(p, to, [hero], stop) || !sees(p, to)) continue;
           least = d;
-          best = i;
+          best = next;
+          break;
         }
-      });
-      if (best < 0) return null;
-      kept = { at: best, far: far[best], age: 0 };
-      return { at: nodes[best], far: least };
+      }
+      return best;
     },
     forget() {
-      kept = null;
+      kept = [];
     },
   };
 }

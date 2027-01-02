@@ -19,14 +19,19 @@ import {
 } from "../../../packages/simulation/src/nubby";
 import type { SlimeAllyStrike } from "../../../packages/simulation/src/slime";
 import { farAt } from "./far";
-import { BASKET, between, nubbyWay, type Point, type Ways } from "./nubbyWay";
+import { APART, BASKET, between, meets, nubbyWay, type Point, type Ways } from "./nubbyWay";
 import { layout } from "./roomFloor";
 import type { Route } from "./route";
 
 export const SLIME = "slime";
 export const TREE = "tree";
-/** He keeps this far from the middle of a hero. Metres. */
-export const APART = nubby.bodyRadiusMetres + nubby.heroBodyRadiusMetres;
+export { APART };
+/** A hero has the way closed: Nubby waits when he is this near to touching him. Metres. */
+const WAIT = 0.15;
+/** He goes to the other hero only when the way there is this much shorter. Metres. */
+const CHANGE = 0.5;
+/** The heroes stand still, and for this long he came no nearer: he stays where he is until one moves. Ticks. */
+const PATIENCE = 180;
 /** A PROPOSAL. He stays on the ground this long after a swing, so he does not jump up between two. Ticks. */
 const REST = 45;
 /** He sits down for a hero who mines this near. Metres. */
@@ -82,6 +87,8 @@ export function nubbyPlay(
     punches = 0,
     treePunch = -Infinity,
     version = -1,
+    /** Where everybody stood when he last came nearer to his goal, and how near. */
+    calm: { heroes: readonly Point[]; key: string; least: number; age: number } | null = null,
     strikes: SlimeAllyStrike[] = [],
     gains: NubbyGain[] = [];
   const moments: NubbyMoment[] = [];
@@ -144,11 +151,34 @@ export function nubbyPlay(
       { slot: 1, x: state.x + (p.x - state.x) * long, z: state.z + (p.z - state.z) * long, dodgeTicks: 0 },
     ];
   }
-  /** The hero whom the rules see when they walk to a place: straight, or round the next corner. */
-  function guide(p: Point): Player[] {
-    if (way.sees(state, p)) return lure(p);
-    const next = way.corner(state, p);
-    return next ? lure(next.at, next.far) : [];
+  /** A walk in the rules: whom they see, the place at the end of the straight line, and the metres that are left. */
+  type Walk = { lead: readonly Player[]; to: Point; stop: number; left: number };
+  const NOWHERE: Walk = { lead: [], to: { x: 0, z: 0 }, stop: 0, left: 0 };
+  /** The walk to a place: straight, or round the next corner. key: see corner. */
+  function guide(p: Point, heroes: readonly Point[], key = 0): Walk {
+    if (way.sees(state, p)) return { lead: lure(p), to: p, stop: 0, left: between(state, p) };
+    const next = way.corner(state, p, key, heroes, 0);
+    return next ? { lead: lure(next.at, next.far), to: next.at, stop: 0, left: next.far } : NOWHERE;
+  }
+  /** The walk to a hero. */
+  function follow(hero: Player, heroes: readonly Point[]): Walk {
+    const stop = nubby.followDistanceMetres;
+    if (way.sees(state, hero)) return { lead: [hero], to: hero, stop, left: between(state, hero) };
+    // He himself closes no way: it ends before him.
+    const next = way.corner(state, hero, hero.slot, heroes.filter((h) => h !== hero), stop);
+    // The rules stop before a hero. He must reach a corner, and stop only at the end of the way.
+    return next
+      ? { lead: lure(next.at, Math.max(between(state, next.at), next.far - stop)), to: next.at, stop: 0, left: next.far }
+      : { ...NOWHERE, left: Infinity };
+  }
+  /** He goes round a hero who stands in his way. When there is no room, he waits before him. */
+  function past(walk: Walk, heroes: readonly Point[]): readonly Player[] {
+    const { lead, to, stop, left } = walk,
+      hero = lead.length ? meets(state, to, heroes, stop) : null;
+    if (!hero) return lead;
+    const next = way.round(state, to, hero, heroes, stop);
+    if (next) return lure(next, Math.max(between(state, next), left - stop));
+    return meets(state, to, heroes, Math.max(stop, between(state, to) - WAIT)) ? [] : lead;
   }
 
   return {
@@ -180,6 +210,7 @@ export function nubbyPlay(
       rest = miner = punches = 0;
       treePunch = -Infinity;
       version = -1;
+      calm = null;
       strikes = [];
       gains = [];
       moments.length = 0;
@@ -195,7 +226,8 @@ export function nubbyPlay(
     step(tick: number, players: readonly Player[], input: NubbyInput): NubbyChange[] {
       strikes = [];
       gains = [];
-      way.set(input, version !== (version = floor.version()));
+      const changed = version !== (version = floor.version());
+      way.set(input, changed);
       const zones = players.map((p) => route.zone(p)),
         // Who is behind a portal, or walks into it, is in another place.
         here = players.filter((_, i) => zones[i] !== "far"),
@@ -207,7 +239,7 @@ export function nubbyPlay(
       }
 
       // 1. Where does he go? In the end the rules get one or two heroes to follow.
-      let lead: readonly Player[] = [],
+      let walk = NOWHERE,
         sit = false;
       const digs = input.swings.findIndex(
         ({ age }, i) => age >= 0 && zones[i] === "room" && between(players[i], state) < WATCH,
@@ -227,23 +259,22 @@ export function nubbyPlay(
       if (bench) {
         target = "seat";
         sit = between(bench, state) < 0.1;
-        if (!sit) lead = guide(bench);
+        if (!sit) walk = guide(bench, here);
       } else if (followed.length) {
-        const nearest = followed.reduce((a, b) => (between(b, state) < between(a, state) ? b : a)),
-          one = "hero-" + nearest.slot === "hero-2" ? "hero-2" : "hero-1",
-          [a, b] = followed,
-          near = b && between(a, b) <= nubby.partySplitDistanceMetres;
-        if (near && way.sees(state, { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 })) {
+        const [a, b] = followed,
+          middle = b && { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 };
+        if (b && between(a, b) <= nubby.partySplitDistanceMetres && way.sees(state, middle)) {
           target = "party";
-          lead = followed;
+          walk = { lead: followed, to: middle, stop: nubby.followDistanceMetres, left: between(state, middle) };
         } else {
-          target = one;
-          lead = way.sees(state, nearest) ? [nearest] : [];
-          if (!lead.length) {
-            const next = way.corner(state, nearest);
-            // The rules stop before a hero. He must reach a corner, and stop only at the end of the way.
-            if (next) lead = lure(next.at, Math.max(between(state, next.at), next.far - nubby.followDistanceMetres));
-          }
+          // The shorter way, and not the shorter line: round the hut the line to the other hero
+          // gets shorter on the way to this one, and he would turn back for ever.
+          const walks = followed.map((p) => ({ slot: p.slot, ...follow(p, here) }))
+              .sort((a, b) => a.left - b.left || a.slot - b.slot),
+            same = walks.find((w) => target === `hero-${w.slot}`),
+            best = same && same.left <= walks[0].left + CHANGE ? same : walks[0];
+          target = best.slot === 2 ? "hero-2" : "hero-1";
+          walk = best;
         }
       } else {
         // A PROPOSAL. He does not go through a portal. He waits on its mat until the party is back.
@@ -253,8 +284,20 @@ export function nubbyPlay(
           { at: mat } =
             mats.find((m) => m.id === boss) ??
             mats.reduce((a, b) => (between(b.at, party[0]) < between(a.at, party[0]) ? b : a));
-        if (between(mat, state) > 0.05) lead = guide(mat);
+        if (between(mat, state) > 0.05) walk = guide(mat, here);
       }
+      let lead = past(walk, here);
+      // Two goals can send him to and fro. Nobody moves and he comes no nearer: he waits.
+      const key = [input.alone, input.crossing, !!bench].join();
+      if (
+        !calm || changed || calm.key !== key || calm.heroes.length !== here.length ||
+        here.some((p, i) => between(p, calm!.heroes[i]) > 0.1)
+      )
+        calm = { heroes: here.map(({ x, z }) => ({ x, z })), key, least: Infinity, age: 0 };
+      if (walk.left < calm.least - 0.05) {
+        calm.least = walk.left;
+        calm.age = 0;
+      } else if (++calm.age > PATIENCE) lead = [];
 
       // 2. The rules move him, on the rectangle of this place and of the next one.
       const old = state,
@@ -282,7 +325,10 @@ export function nubbyPlay(
       let place = way.walk(old, moved.state);
       if (floor.push) {
         const pushed = floor.push(old, place);
-        if (pushed.x !== place.x || pushed.z !== place.z) place = way.walk(old, pushed);
+        if (pushed.x !== place.x || pushed.z !== place.z) {
+          place = way.walk(old, pushed);
+          calm = null;
+        }
       }
       // 4. The rules again, with the real heroes: who takes a coin, and is he inside somebody?
       const dropped = moved.state.coins,

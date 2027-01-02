@@ -56,6 +56,19 @@ A slime, maybe called "Squishheart", stands in a hidden **green** area. A hit on
 - A roguelite loop: go out, fight, come home, go again.
 - 1 mm voxels and scenery that breaks.
 - **30 December 2026: the dungeon entrance is a room with portals. A portal takes the party to the dungeon of one boss.**
+- **31 December 2026: for now the portals work without the golden pickaxe.** Then hero 1 leads. When a hero holds the pickaxe, that hero leads. This can change when the world grows, so the rules keep both cases.
+
+## Proposals in the build (Logan or Rob can say no)
+
+Nubby, as wired on 31 December 2026:
+
+- He starts in his basket at the hut. He leaves it when all heroes are 9 m away. He does not go back to bed by himself.
+- He follows the party. At a portal he waits on the mat.
+- He punches an enemy that is near. He does not walk to enemies by himself.
+- His punch on the tree only shakes it. Only the team shot hurts the tree.
+- His punch on the secret slime is always a safe hit.
+- He is afraid of the tree's ring just before the spell flies. He is never hurt.
+- He sits while a hero mines.
 
 ## How the portal room fits Logan's words (director's reading, a proposal)
 
@@ -75,7 +88,6 @@ One tension to put to Logan: he said three bosses together. Steps 3 and 5 keep t
 |---|---|---|
 | Windfall Meadow | Not on his map. It is a test arena | Replace with his map |
 | The tree is beaten by three team shots | The first tree heals others and is beaten with the water and lava mixture. The shooting tree is the one that returns | Keep the present fight for the returning tree. Build the mixture fight |
-| Nubby is pink with yellow gloves | Black, grey and green | Recolour |
 | The slime hides in bushes on the left of the meadow | A hidden green area. He did not say where | A proposal. Move it with his map: `HIDEOUT` in `apps/web/src/slimePlay.ts` |
 | The pickaxe is a reward from the tree | It comes from wood, trade and gold | Open. Ask Logan |
 

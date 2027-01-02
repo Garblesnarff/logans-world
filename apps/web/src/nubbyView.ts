@@ -4,11 +4,11 @@
  * In the basket homeView.ts draws him, as a part of the hut.
  */
 import * as T from "three";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { Clip, Loop, Nubby } from "../../../assets/models/nubby/nubby";
 import { nubby } from "../../../packages/content/src/index";
-import { TICKS_PER_SECOND } from "@logans-world/simulation";
-import type { NubbyChange, NubbyPlay } from "./nubbyPlay";
+import { TICKS_PER_SECOND, type Player } from "@logans-world/simulation";
+import { loadNubbyKit } from "./nubbyKit";
+import type { NubbyInput, NubbyPlay } from "./nubbyPlay";
 import type { Route } from "./route";
 
 /** The picture follows a push of the rules this fast. Metres in one tick. */
@@ -55,8 +55,7 @@ export function nubbyView(scene: T.Scene, play: NubbyPlay, route: Route, reduced
       return kit !== null;
     },
     async load(renderer: T.WebGLRenderer, camera: T.Camera) {
-      const { createNubby } = await import("../../../assets/models/nubby/nubby.js");
-      const made = await createNubby(T, GLTFLoader, {
+      const made = await loadNubbyKit({
         coins: nubby.maxFloorCoins,
         reducedMotion,
         ground: (x, z) => play.way.foot({ x, z }),
@@ -83,14 +82,22 @@ export function nubbyView(scene: T.Scene, play: NubbyPlay, route: Route, reduced
       dropping = -1;
       there = false;
     },
-    /** One simulation tick, after the rules. */
-    step(tick: number, changes: readonly NubbyChange[], heroes: readonly { x: number; z: number }[]) {
+    /**
+     * One simulation tick: first the rules, then the picture. The rules do not
+     * wait for the model, or what he does would depend on the time of the load.
+     */
+    step(tick: number, heroes: readonly Player[], input: NubbyInput) {
+      const changes = play.step(tick, heroes, input);
       if (!kit || play.asleep) return;
       const { state } = play;
       before = shown;
       if (!there) {
         there = true;
         before = shown = { x: state.x, z: state.z, yaw: state.yaw };
+        // The coins that he dropped before his model was there. They lie still.
+        const fresh = new Set(changes.map((c) => c.type === "coin" && c.coin.id));
+        for (const { id, x, z, ageTicks } of state.coins)
+          if (!fresh.has(id)) coins.set(id, kit.coin({ tick: tick - ageTicks, from: { x, z }, to: { x, z } }));
       } else {
         const dx = state.x - shown.x,
           dz = state.z - shown.z,

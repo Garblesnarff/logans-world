@@ -34,7 +34,7 @@ import { slimeView } from "./slimeView";
 import { nubbyPlay, SLIME, TREE } from "./nubbyPlay";
 import { nubbyView } from "./nubbyView";
 import { roomSounds } from "./roomSounds";
-import { THROW_RANGE } from "./throws";
+import { handsFull, THROW_RANGE } from "./throws";
 import mining from "../../../packages/content/data/mining.json";
 import { Controls } from "./input";
 import { meadow } from "./meadow";
@@ -160,7 +160,7 @@ async function loadRoute() {
   void dwelling
     ?.loadNubby(renderer, camera)
     .then(() => friend.load(renderer, camera))
-    .catch((error) => console.error("Nubby did not load. He does not come along.", error));
+    .catch((error) => console.error("Nubby did not load. Nobody sees him.", error));
   if (!passage || !chamber) return;
   void hideout
     .load()
@@ -369,10 +369,19 @@ function step(pads: readonly (Gamepad | null)[]) {
   const open = routeReady && !drill && !round,
     // From the press of a swing to its strike a hero stands still. A dodge gets through.
     rooted = inputs.map(
-      ({ x, z, swingPressed, dodgePressed }, i) =>
+      ({ x, z, swingPressed, shootPressed, dodgePressed }, i) =>
         open &&
         room.rooted(i, {
-          press: swingPressed && hasPickaxe(),
+          // With both presses on one tick the throw comes first.
+          press:
+            swingPressed &&
+            !shootPressed &&
+            hasPickaxe() &&
+            !handsFull(i, {
+              stone: scenery.shots[i].age,
+              tree: game?.frame.counter?.age[i] ?? 0,
+              slime: secret.shots[i].age,
+            }),
           dodge: state.players[i].dodgeTicks > 0 || (dodgePressed && !!(x || z)),
         }),
     );
@@ -477,37 +486,36 @@ function step(pads: readonly (Gamepad | null)[]) {
   }
   chamber?.step(state.tick, changes);
   // Nubby punches before the slime moves, at the place where everybody sees it.
-  if (homely && friend.ready) {
+  if (homely) {
     // Not `fighting`: on the tick on which the tree calms down, that is still true.
     const fight = game && !game.duel.over ? game.frame : null,
       // The ring follows a hero for two seconds before anything flies. He stays
       // calm until the last half second, or he would run about and never punch.
-      casts = !!fight && fight.impactAge < 0 && fight.caster.age >= casterConfig.windupTicks - ALARM,
-      changes = imp.step(state.tick, state.players, {
-        open,
-        passable: gate.passable,
-        alone: session(played).alone,
-        crossing: trip.crossing,
-        swings: state.players.map((_, i) => ({ age: room.swingAge(i), at: room.aim(i) })),
-        enemies: [
-          ...(wild && secret.awake
-            ? [{ id: SLIME, x: secret.state.x, z: secret.state.z, radius: secret.state.bodyRadius }]
-            : []),
-          ...(fight ? [{ id: TREE, x: tree.x, z: tree.z, radius: tree.r }] : []),
-        ],
-        // The ring on the ground, until the spell has come down.
-        warnings: casts
-          ? [
-              {
-                id: "spell-" + fight.caster.castId,
-                x: fight.caster.aim.point.x,
-                z: fight.caster.aim.point.z,
-                radius: projectileConfig.impactRadiusMetres,
-              },
-            ]
-          : [],
-      });
-    friend.step(state.tick, changes, state.players);
+      casts = !!fight && fight.impactAge < 0 && fight.caster.age >= casterConfig.windupTicks - ALARM;
+    friend.step(state.tick, state.players, {
+      open,
+      passable: gate.passable,
+      alone: session(played).alone,
+      crossing: trip.crossing,
+      swings: state.players.map((_, i) => ({ age: room.swingAge(i), at: room.aim(i) })),
+      enemies: [
+        ...(wild && secret.awake
+          ? [{ id: SLIME, x: secret.state.x, z: secret.state.z, radius: secret.state.bodyRadius }]
+          : []),
+        ...(fight ? [{ id: TREE, x: tree.x, z: tree.z, radius: tree.r }] : []),
+      ],
+      // The ring on the ground, until the spell has come down.
+      warnings: casts
+        ? [
+            {
+              id: "spell-" + fight.caster.castId,
+              x: fight.caster.aim.point.x,
+              z: fight.caster.aim.point.z,
+              radius: projectileConfig.impactRadiusMetres,
+            },
+          ]
+        : [],
+    });
     if (!imp.asleep) audio.load();
   }
   secretBefore = secret.state;

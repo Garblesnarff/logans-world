@@ -22,8 +22,10 @@ export const APART = nubby.bodyRadiusMetres + nubby.heroBodyRadiusMetres;
 const ROUND = APART + 0.06;
 /** One piece of this circle. Radians. */
 const PIECE = Math.PI / 12;
-/** The first hero whom he would run into on the straight way from a to b. He stops this far before b. */
-export function meets(a: Point, b: Point, heroes: readonly Point[], stop = 0): Point | null {
+/** He is at a corner when he is this near to it. Metres. */
+const AT = 0.25;
+/** The first hero whom he would run into on the straight way from a to b. He stops this far before b. air: metres more between them. */
+export function meets(a: Point, b: Point, heroes: readonly Point[], stop = 0, air = 0): Point | null {
   const d = between(a, b),
     far = Math.max(0, d - stop);
   let first: Point | null = null,
@@ -34,7 +36,7 @@ export function meets(a: Point, b: Point, heroes: readonly Point[], stop = 0): P
       t = Math.max(0, Math.min(far, along)) / d,
       gap = between(h, { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t });
     // Who stands beside him is in the way only when he comes nearer.
-    if (gap < APART - 1e-6 && gap < between(a, h) - 1e-6 && along < least) {
+    if (gap < APART + air - 1e-6 && gap < between(a, h) - 1e-6 && along < least) {
       least = along;
       first = h;
     }
@@ -203,9 +205,11 @@ export function nubbyWay(route: Route, settle: (from: Point, p: Point) => Point)
     return links;
   }
   /** Metres from every corner to the goal, on ways that do not meet these heroes. */
-  function distances(goal: Point, heroes: readonly Point[], stop: number) {
+  function distances(goal: Point, heroes: readonly Point[], stop: number, air: number) {
     const net = links ?? link(),
-      far = nodes.map((n) => (sees(n, goal) && !meets(n, goal, heroes, stop) ? between(n, goal) : Infinity)),
+      // A corner on which a hero stands is no corner now.
+      free = nodes.map((n) => heroes.every((h) => between(h, n) >= APART + air)),
+      far = nodes.map((n, i) => (free[i] && sees(n, goal) && !meets(n, goal, heroes, stop, air) ? between(n, goal) : Infinity)),
       open = new Set(nodes.keys());
     while (open.size) {
       let best = -1;
@@ -213,7 +217,7 @@ export function nubbyWay(route: Route, settle: (from: Point, p: Point) => Point)
       if (far[best] === Infinity) break;
       open.delete(best);
       for (const { to, far: d } of net[best])
-        if (far[best] + d < far[to] && !meets(nodes[to], nodes[best], heroes)) far[to] = far[best] + d;
+        if (free[to] && far[best] + d < far[to] && !meets(nodes[to], nodes[best], heroes, 0, air)) far[to] = far[best] + d;
     }
     return far;
   }
@@ -255,15 +259,17 @@ export function nubbyWay(route: Route, settle: (from: Point, p: Point) => Point)
     corner(from: Point, goal: Point, key: number, heroes: readonly Point[], stop: number): { at: Point; far: number } | null {
       const old = kept[key];
       if (old && old.at < 0 && old.age++ < 12) return null;
-      if (old && old.at >= 0 && old.age++ < 12 && between(from, nodes[old.at]) > 0.25)
+      if (old && old.at >= 0 && old.age++ < 12 && between(from, nodes[old.at]) > AT)
         return { at: nodes[old.at], far: between(from, nodes[old.at]) + old.far };
-      for (const solid of [heroes, []]) {
-        const far = distances(goal, solid, stop);
+      // First a way with air. He turns a little before or behind a corner, and from there the next piece must be
+      // free too, or he would go back for it. Then a way that begins round a hero. Then any way.
+      for (const [solid, begins, air] of [[heroes, heroes, AT], [heroes, [], 0], [[], [], 0]] as const) {
+        const far = distances(goal, solid, stop, air);
         let best = -1,
           least = Infinity;
         nodes.forEach((n, i) => {
           const d = between(from, n) + far[i];
-          if (d < least && between(from, n) > 0.1 && !meets(from, n, solid) && sees(from, n)) {
+          if (d < least && between(from, n) > 0.1 && !meets(from, n, begins) && sees(from, n)) {
             least = d;
             best = i;
           }

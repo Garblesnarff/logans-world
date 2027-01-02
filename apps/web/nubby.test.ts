@@ -322,6 +322,20 @@ describe("the way of Nubby", () => {
       expect(w.imp.state.phase).toBe("idle");
       expect(w.nearest).toBeGreaterThan(APART + 1e-3);
     }
+    // At the mouth of the road, beside the hut and in the room. Here he ran to and fro between two corners.
+    for (const [x, z, ix, iz, nx, nz] of [
+      [6.489, -14.799, 6.553, -8.645, 6.093, -8.073],
+      [30.553, 0.177, 31.163, -8.126, 27.49, 1.978],
+      [9.066, -43.663, 13.889, -48.909, 11.528, -44.874],
+    ]) {
+      const w = world();
+      w.begin({ x, z }, { x: ix, z: iz });
+      w.settings.alone = 1;
+      Object.assign(w.imp.state, { x: nx, z: nz });
+      w.run(170);
+      expect(between(w.imp.state, w.heroes[0])).toBeLessThan(nubby.followDistanceMetres + 0.05);
+      expect(w.imp.state.phase).toBe("idle");
+    }
   });
 
   /** In the space of the hut. Hero 2 stands in the door, hero 1 is deep inside, and Nubby is outside. */

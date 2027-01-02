@@ -164,7 +164,8 @@ export function nubbyPlay(
   function follow(hero: Player, heroes: readonly Point[]): Walk {
     const stop = nubby.followDistanceMetres;
     if (way.sees(state, hero)) return { lead: [hero], to: hero, stop, left: between(state, hero) };
-    const next = way.corner(state, hero, hero.slot, heroes, stop);
+    // He himself closes no way: it ends before him.
+    const next = way.corner(state, hero, hero.slot, heroes.filter((h) => h !== hero), stop);
     // The rules stop before a hero. He must reach a corner, and stop only at the end of the way.
     return next
       ? { lead: lure(next.at, Math.max(between(state, next.at), next.far - stop)), to: next.at, stop: 0, left: next.far }

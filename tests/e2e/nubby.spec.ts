@@ -575,4 +575,25 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     await finish(page);
   });
 
+  test("he comes along before his model is there, and each of his files is read once", async ({ page }) => {
+    const asked: string[] = [];
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route(/\/(nubby|coin)-[^/]*\.glb$/, async (route) => {
+      asked.push(new URL(route.request().url()).pathname);
+      await held;
+      await route.continue();
+    });
+    await page.goto(`${baseUrl}/?debug=frame&start=meadow&nubby=1`);
+    const start = await until(page, "the meadow", (f) => f.route.ready && f.room.ready && f.clips.every(([name]) => name));
+    let f = await walk(page, [[-6, 1]]);
+    f = await until(page, "Nubby beside the party", (f) => near(f) < 1.5);
+    expect(f.nubby).toMatchObject({ ready: false, shown: false });
+    expect(Math.hypot(f.nubby.x - start.nubby.x, f.nubby.z - start.nubby.z)).toBeGreaterThan(3);
+    release();
+    f = await until(page, "the picture of Nubby", (f) => f.nubby.ready && f.nubby.shown);
+    expect(f.nubby.coinsDrawn).toBe(f.nubby.coinsOnFloor);
+    expect(asked).toHaveLength(2);
+    expect(new Set(asked).size).toBe(2);
+  });
 }

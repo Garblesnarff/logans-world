@@ -1,0 +1,47 @@
+{
+ "version": 1,
+ "sampleRate": 60,
+ "units": "ticks and seconds. The clips stay in place: the game moves the hero",
+ "characters": {
+  "player-1": {
+   "file": "player-1-ice.glb",
+   "clips": {
+    "IceSlide": {
+     "ticks": 48,
+     "duration": 0.8,
+     "loop": true
+    },
+    "IceSpun": {
+     "ticks": 32,
+     "duration": 0.5333333333333333,
+     "loop": true
+    },
+    "IceDizzy": {
+     "ticks": 60,
+     "duration": 1.0,
+     "loop": false
+    }
+   }
+  },
+  "player-2": {
+   "file": "player-2-ice.glb",
+   "clips": {
+    "IceSlide": {
+     "ticks": 48,
+     "duration": 0.8,
+     "loop": true
+    },
+    "IceSpun": {
+     "ticks": 32,
+     "duration": 0.5333333333333333,
+     "loop": true
+    },
+    "IceDizzy": {
+     "ticks": 60,
+     "duration": 1.0,
+     "loop": false
+    }
+   }
+  }
+ }
+}

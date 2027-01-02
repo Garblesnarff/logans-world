@@ -9,6 +9,7 @@ import {
   type BreakableState,
   type Vec3Mm,
 } from "./breakable";
+import { resolveCarvePoint } from "./carvePoint";
 import type { Vec2XZ } from "./caster";
 import {
   resolvePropContacts,
@@ -63,7 +64,7 @@ export interface SlotSwingState {
   readonly age: number;
   /** Next auto-generated swing sequence number for this slot. */
   readonly nextSeq: number;
-  /** Aim-help target prop ID published on wind-up so the view can turn the hero, or null. */
+  /** Prop ID that the strike will hit, published on wind-up so the view can turn the hero, or null. */
   readonly aimTargetPropId: string | null;
   /** True while the hero is rooted by an active swing (from press through strike tick). */
   readonly rooted: boolean;
@@ -76,6 +77,14 @@ export interface PillarCoverRecord {
   readonly height: number;
 }
 
+export interface CarvedSphereRecord {
+  readonly propId: string;
+  readonly xMm: number;
+  readonly yMm: number;
+  readonly zMm: number;
+  readonly radiusMm: number;
+}
+
 export interface MiningState {
   readonly breakables: BreakableState;
   readonly swings: readonly SlotSwingState[];
@@ -83,6 +92,7 @@ export interface MiningState {
   readonly partyGold: number;
   readonly covers: readonly PillarCoverRecord[];
   readonly seenSwingIds: readonly string[];
+  readonly carvedSpheres: readonly CarvedSphereRecord[];
 }
 
 export interface MiningSwingStartedEvent {
@@ -265,9 +275,65 @@ interface AimHelpTarget {
   readonly aimFacing: Vec2XZ;
 }
 
+function segmentHitsPropXZ(
+  px: number,
+  pz: number,
+  dirX: number,
+  dirZ: number,
+  reach: number,
+  minX: number,
+  maxX: number,
+  minZ: number,
+  maxZ: number,
+): boolean {
+  let tMin = 0;
+  let tMax = reach;
+  for (const [o, d, lo, hi] of [
+    [px, dirX, minX, maxX],
+    [pz, dirZ, minZ, maxZ],
+  ] as const) {
+    if (Math.abs(d) <= AIM_EPSILON) {
+      if (o < lo || o > hi) return false;
+    } else {
+      let t1 = (lo - o) / d;
+      let t2 = (hi - o) / d;
+      if (t1 > t2) [t1, t2] = [t2, t1];
+      tMin = Math.max(tMin, t1);
+      tMax = Math.min(tMax, t2);
+      if (tMin > tMax) return false;
+    }
+  }
+  return tMax >= 0 && tMin <= reach;
+}
+
+function clampDirectionToArc(
+  ux: number,
+  uz: number,
+  fx: number,
+  fz: number,
+  halfArcRad: number,
+): { readonly x: number; readonly z: number } {
+  const cross = fx * uz - fz * ux;
+  const dot = fx * ux + fz * uz;
+  const delta = Math.atan2(cross, dot);
+  if (Math.abs(delta) <= halfArcRad) {
+    return { x: ux, z: uz };
+  }
+  const clamped = Math.sign(delta) * halfArcRad;
+  const c = Math.cos(clamped);
+  const s = Math.sin(clamped);
+  return {
+    x: fx * c - fz * s,
+    z: fx * s + fz * c,
+  };
+}
+
 /**
  * Selects the nearest unbroken mineable prop inside `aimHelpReachMetres` and
  * `aimHelpArcDegrees` in front of the hero. Ties in distance go to the lower propId.
+ * Hit testing uses the 1 mm surface inset so strikes near max reach never miss; when
+ * deeper inside reach, aim-help steers up to `pickaxeCutRadiusMm` inside the prop
+ * (clamped to `aimHelpArcDegrees / 2`) so side hits carve a full-size hole.
  */
 function findAimHelpTarget(
   player: MiningPlayerInput,
@@ -323,22 +389,61 @@ function findAimHelpTarget(
     if (bestPropId === null || isCloser || isTieWithLowerId) {
       bestPropId = prop.propId;
       bestDist = dist;
-      // Aim 60 mm inside the box face/corner so oblique hits carve through solid stone on all 4 hits.
-      const insetX = Math.min(0.06, (maxX - minX) * 0.25);
-      const insetZ = Math.min(0.06, (maxZ - minZ) * 0.25);
-      const aimX = clamp(px, minX + insetX, maxX - insetX);
-      const aimZ = clamp(pz, minZ + insetZ, maxZ - insetZ);
-      const adx = aimX - px;
-      const adz = aimZ - pz;
-      const alen = Math.hypot(adx, adz);
-      if (alen > AIM_EPSILON) {
-        bestAimFacing = { x: adx / alen, z: adz / alen };
+
+      // Try aiming deeper inside the prop (up to cut radius) so side hits cut full-size holes,
+      // clamped to aimHelpArcDegrees / 2 and verified to still hit the prop within reach.
+      const cutInset = config.pickaxeCutRadiusMm / 1000;
+      const deepInsetX = Math.min(cutInset, (maxX - minX) * 0.25);
+      const deepInsetZ = Math.min(cutInset, (maxZ - minZ) * 0.25);
+      const deepAimX = clamp(px, minX + deepInsetX, maxX - deepInsetX);
+      const deepAimZ = clamp(pz, minZ + deepInsetZ, maxZ - deepInsetZ);
+      const ddx = deepAimX - px;
+      const ddz = deepAimZ - pz;
+      const dlen = Math.hypot(ddx, ddz);
+
+      let chosen: Vec2XZ | null = null;
+      if (dlen > AIM_EPSILON && dlen <= config.reachMetres - 0.002) {
+        let dir: Vec2XZ = { x: ddx / dlen, z: ddz / dlen };
+        if (config.aimHelpArcDegrees < 360) {
+          dir = clampDirectionToArc(dir.x, dir.z, facing.x, facing.z, halfArcRad);
+        }
+        if (
+          segmentHitsPropXZ(
+            px,
+            pz,
+            dir.x,
+            dir.z,
+            config.reachMetres - 0.002,
+            minX + 0.001,
+            maxX - 0.001,
+            minZ + 0.001,
+            maxZ - 0.001,
+          )
+        ) {
+          chosen = dir;
+        }
+      }
+
+      if (chosen !== null) {
+        bestAimFacing = chosen;
       } else {
-        const cx = (minX + maxX) * 0.5 - px;
-        const cz = (minZ + maxZ) * 0.5 - pz;
-        const clen = Math.hypot(cx, cz);
-        bestAimFacing =
-          clen > AIM_EPSILON ? { x: cx / clen, z: cz / clen } : facing;
+        // Fallback near max reach: nudge 1 mm inside the box face/corner without losing reach.
+        const insetX = Math.min(0.001, (maxX - minX) * 0.25);
+        const insetZ = Math.min(0.001, (maxZ - minZ) * 0.25);
+        const aimX = clamp(px, minX + insetX, maxX - insetX);
+        const aimZ = clamp(pz, minZ + insetZ, maxZ - insetZ);
+        const adx = aimX - px;
+        const adz = aimZ - pz;
+        const alen = Math.hypot(adx, adz);
+        if (alen > AIM_EPSILON) {
+          bestAimFacing = { x: adx / alen, z: adz / alen };
+        } else {
+          const cx = (minX + maxX) * 0.5 - px;
+          const cz = (minZ + maxZ) * 0.5 - pz;
+          const clen = Math.hypot(cx, cz);
+          bestAimFacing =
+            clen > AIM_EPSILON ? { x: cx / clen, z: cz / clen } : facing;
+        }
       }
     }
   }
@@ -379,6 +484,192 @@ function buildPickaxeStrikeSegment(
 }
 
 /**
+ * Returns the exact prop ID that a pickaxe strike from `player` will hit
+ * (using the same aim-help facing and `resolvePropContacts` sweep as the strike tick).
+ */
+function previewStrikeHitPropId(
+  player: MiningPlayerInput,
+  propBounds: readonly PropBoundsMm[],
+  breakables: BreakableState,
+  config: MiningConfig,
+): string | null {
+  const aimTarget = findAimHelpTarget(player, propBounds, config);
+  const previewSeg = buildPickaxeStrikeSegment(
+    player,
+    "__aim_preview__",
+    config,
+    aimTarget?.aimFacing,
+  );
+  const preview = resolvePropContacts([previewSeg], propBounds, breakables);
+  return preview.contacts[0]?.propId ?? null;
+}
+
+function isVoxelSolid(
+  x: number,
+  y: number,
+  z: number,
+  spheres: readonly CarvedSphereRecord[],
+): boolean {
+  for (let i = 0; i < spheres.length; i++) {
+    const s = spheres[i];
+    const dx = x - s.xMm;
+    const dy = y - s.yMm;
+    const dz = z - s.zMm;
+    if (dx * dx + dy * dy + dz * dz <= s.radiusMm * s.radiusMm) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function resolveSegmentCarvePoint(
+  pointMm: Vec3Mm,
+  segment: PropStrikeSegment,
+  sizeMm: Vec3Mm,
+  propSpheres: readonly CarvedSphereRecord[],
+): Vec3Mm | null {
+  return resolveCarvePoint(
+    pointMm,
+    {
+      x: segment.endMm.x - segment.startMm.x,
+      y: segment.endMm.y - segment.startMm.y,
+      z: segment.endMm.z - segment.startMm.z,
+    },
+    sizeMm,
+    (x, y, z) => isVoxelSolid(x, y, z, propSpheres),
+  );
+}
+
+/**
+ * Ensures an accepted pickaxe strike will find a remaining solid voxel along its path.
+ * 1. If an oblique corner graze passes through an earlier hole with no solid cells left
+ *    along the original ray, redirects the segment toward the prop's centre clamped to
+ *    `aimHelpArcDegrees / 2` and `reachMetres`, verified to hit the same `propId`.
+ * 2. Fallback: starts strictly inside the target prop (never on a shared face with a
+ *    neighbour) and marches toward the prop centre within `reachMetres`, verified to hit
+ *    the same `propId`. This fallback may point outside `aimHelpArcDegrees / 2` and start
+ *    away from the hero (within `reachMetres`) when the arc-clamped cone is empty.
+ */
+function ensureSolidCarveSegment(
+  segment: PropStrikeSegment,
+  contact: PropContact,
+  propBounds: readonly PropBoundsMm[],
+  propBoundsById: ReadonlyMap<string, PropBoundsMm>,
+  breakables: BreakableState,
+  propSpheres: readonly CarvedSphereRecord[],
+  config: MiningConfig,
+  facing?: { readonly x: number; readonly z: number },
+): PropStrikeSegment {
+  if (propSpheres.length === 0) return segment;
+  const bounds = propBoundsById.get(contact.propId);
+  if (!bounds) return segment;
+
+  const origCell = resolveSegmentCarvePoint(
+    contact.pointMm,
+    segment,
+    bounds.sizeMm,
+    propSpheres,
+  );
+  if (origCell !== null) return segment;
+
+  const centreX = bounds.minMm.x + Math.floor(bounds.sizeMm.x / 2);
+  const centreZ = bounds.minMm.z + Math.floor(bounds.sizeMm.z / 2);
+  const reachMm = Math.max(1, Math.round(config.reachMetres * 1000));
+  const halfArcRad =
+    config.aimHelpArcDegrees > 0
+      ? ((config.aimHelpArcDegrees * Math.PI) / 180) / 2
+      : 0;
+
+  // 1. Original ray passed through an already-carved corner: aim toward prop centre within aim arc.
+  const dx1 = centreX - segment.startMm.x;
+  const dz1 = centreZ - segment.startMm.z;
+  const len1 = Math.hypot(dx1, dz1);
+  if (len1 > AIM_EPSILON) {
+    let dir1 = { x: dx1 / len1, z: dz1 / len1 };
+    if (facing && halfArcRad > 0) {
+      dir1 = clampDirectionToArc(dir1.x, dir1.z, facing.x, facing.z, halfArcRad);
+    }
+    const cand: PropStrikeSegment = {
+      ...segment,
+      endMm: {
+        x: Math.round(segment.startMm.x + dir1.x * reachMm),
+        y: segment.startMm.y,
+        z: Math.round(segment.startMm.z + dir1.z * reachMm),
+      },
+    };
+    const check = resolvePropContacts([cand], propBounds, breakables);
+    const hit = check.contacts[0];
+    if (hit && hit.propId === contact.propId) {
+      const cell = resolveSegmentCarvePoint(
+        hit.pointMm,
+        cand,
+        bounds.sizeMm,
+        propSpheres,
+      );
+      if (cell !== null) return cand;
+    }
+  }
+
+  // 2. Fallback: start strictly inside the target prop (never on a shared face with a neighbour)
+  //    and march toward prop centre while keeping both endpoints inside reachMetres.
+  //    Note: this fallback can start away from the hero (up to reachMetres) and point outside
+  //    aimHelpArcDegrees / 2 when the clamped cone contains no remaining solid voxels.
+  const inX = Math.max(
+    bounds.minMm.x + 1,
+    Math.min(bounds.minMm.x + bounds.sizeMm.x - 1, contact.worldPointMm.x),
+  );
+  const inY = Math.max(
+    bounds.minMm.y + 1,
+    Math.min(bounds.minMm.y + bounds.sizeMm.y - 1, contact.worldPointMm.y),
+  );
+  const inZ = Math.max(
+    bounds.minMm.z + 1,
+    Math.min(bounds.minMm.z + bounds.sizeMm.z - 1, contact.worldPointMm.z),
+  );
+
+  const dx2 = centreX - inX;
+  const dz2 = centreZ - inZ;
+  const len2 = Math.hypot(dx2, dz2);
+  if (len2 > AIM_EPSILON) {
+    const dir2 = { x: dx2 / len2, z: dz2 / len2 };
+    const rx = inX - segment.startMm.x;
+    const rz = inZ - segment.startMm.z;
+    const c = rx * rx + rz * rz - reachMm * reachMm;
+    if (c <= 0) {
+      const b = rx * dir2.x + rz * dir2.z;
+      const tMax = -b + Math.sqrt(Math.max(0, b * b - c));
+      let stepLen = Math.floor(Math.min(reachMm, tMax));
+      while (stepLen >= 1) {
+        const endX = Math.round(inX + dir2.x * stepLen);
+        const endZ = Math.round(inZ + dir2.z * stepLen);
+        if (Math.hypot(endX - segment.startMm.x, endZ - segment.startMm.z) <= reachMm) {
+          const fallbackCand: PropStrikeSegment = {
+            ...segment,
+            startMm: { x: inX, y: inY, z: inZ },
+            endMm: { x: endX, y: inY, z: endZ },
+          };
+          const fbCheck = resolvePropContacts([fallbackCand], propBounds, breakables);
+          const fbHit = fbCheck.contacts[0];
+          if (fbHit && fbHit.propId === contact.propId) {
+            const fbCell = resolveSegmentCarvePoint(
+              fbHit.pointMm,
+              fallbackCand,
+              bounds.sizeMm,
+              propSpheres,
+            );
+            if (fbCell !== null) return fallbackCand;
+          }
+          break;
+        }
+        stepLen -= 1;
+      }
+    }
+  }
+
+  return segment;
+}
+
+/**
  * Creates the initial mining state for the given room props and validated balance config.
  */
 export function createMining(
@@ -410,6 +701,7 @@ export function createMining(
     partyGold: 0,
     covers: [],
     seenSwingIds: [],
+    carvedSpheres: [],
   };
 }
 
@@ -467,6 +759,7 @@ export function stepMining(
   const events: MiningEvent[] = [];
   const nextSwings: SlotSwingState[] = [];
   const pickaxeStrikes: PropStrikeSegment[] = [];
+  const strikeFacingById = new Map<string, { readonly x: number; readonly z: number }>();
   const rootedBySlot: Record<Slot, boolean> = { 1: false, 2: false };
   const movementIgnoredBySlot: Record<Slot, boolean> = { 1: false, 2: false };
 
@@ -515,8 +808,12 @@ export function stepMining(
           age = nextAge;
           phase = "windup";
           if (input) {
-            aimTargetPropId =
-              findAimHelpTarget(input, propBounds, config)?.propId ?? null;
+            aimTargetPropId = previewStrikeHitPropId(
+              input,
+              propBounds,
+              state.breakables,
+              config,
+            );
           }
         }
       } else if (nextAge === config.windupTicks) {
@@ -525,15 +822,16 @@ export function stepMining(
         phase = "strike";
         if (input && swingId !== null) {
           const aimTarget = findAimHelpTarget(input, propBounds, config);
-          aimTargetPropId = aimTarget?.propId ?? null;
-          pickaxeStrikes.push(
-            buildPickaxeStrikeSegment(
-              input,
-              swingId,
-              config,
-              aimTarget?.aimFacing,
-            ),
+          const seg = buildPickaxeStrikeSegment(
+            input,
+            swingId,
+            config,
+            aimTarget?.aimFacing,
           );
+          const hitPreview = resolvePropContacts([seg], propBounds, state.breakables);
+          aimTargetPropId = hitPreview.contacts[0]?.propId ?? null;
+          pickaxeStrikes.push(seg);
+          strikeFacingById.set(swingId, normalizeFacing(input.facingX, input.facingZ));
         }
       } else if (nextAge < config.windupTicks + config.strikeTicks) {
         age = nextAge;
@@ -594,8 +892,12 @@ export function stepMining(
         phase = "windup";
         swingId = requestedId;
         age = 0;
-        aimTargetPropId =
-          findAimHelpTarget(input, propBounds, config)?.propId ?? null;
+        aimTargetPropId = previewStrikeHitPropId(
+          input,
+          propBounds,
+          state.breakables,
+          config,
+        );
         events.push({
           type: "swingStarted",
           slot,
@@ -673,22 +975,72 @@ export function stepMining(
     }
   }
 
-  // Cap the tool radius by the material on the nearest intact surface.
+  const carvedSpheres: CarvedSphereRecord[] = state.carvedSpheres.map(
+    (s) => ({ ...s }),
+  );
+
+  // Cap the tool radius by the material and ensure each accepted pickaxe hit reaches solid voxels.
+  // Same-tick strikes resolve sequentially against workingSpheres so a second hero sees the first hero's hole.
   if (pickaxeStrikes.length) {
+    const workingSpheres: CarvedSphereRecord[] = carvedSpheres.map((s) => ({ ...s }));
     const preview = resolvePropContacts(pickaxeStrikes, propBounds, state.breakables);
     for (const contact of preview.contacts) {
-      const material = propSpecById.get(contact.propId)?.material;
-      if (material !== "ore" && material !== "pillar") continue;
       const index = pickaxeStrikes.findIndex((s) => s.attackId === contact.attackId);
-      pickaxeStrikes[index] = {
-        ...pickaxeStrikes[index],
-        cutRadiusMm: Math.min(config.pickaxeCutRadiusMm, bConfig.materials[material].cutRadiusMm),
-      };
+      if (index < 0) continue;
+      const propSpheres = workingSpheres.filter((s) => s.propId === contact.propId);
+      let seg = ensureSolidCarveSegment(
+        pickaxeStrikes[index],
+        contact,
+        propBounds,
+        propBoundsById,
+        state.breakables,
+        propSpheres,
+        config,
+        strikeFacingById.get(contact.attackId),
+      );
+      const material = propSpecById.get(contact.propId)?.material;
+      if (material === "ore" || material === "pillar") {
+        seg = {
+          ...seg,
+          cutRadiusMm: Math.min(
+            config.pickaxeCutRadiusMm,
+            bConfig.materials[material].cutRadiusMm,
+          ),
+        };
+      }
+      pickaxeStrikes[index] = seg;
+
+      // Record this strike's planned carve sphere so a second same-tick strike on the same prop sees it.
+      const bounds = propBoundsById.get(contact.propId);
+      if (bounds) {
+        const segCheck = resolvePropContacts([seg], propBounds, state.breakables);
+        const segContact = segCheck.contacts[0];
+        if (segContact && segContact.propId === contact.propId) {
+          const cell = resolveSegmentCarvePoint(
+            segContact.pointMm,
+            seg,
+            bounds.sizeMm,
+            propSpheres,
+          );
+          if (cell) {
+            workingSpheres.push({
+              propId: contact.propId,
+              xMm: cell.x,
+              yMm: cell.y,
+              zMm: cell.z,
+              radiusMm: seg.cutRadiusMm ?? config.pickaxeCutRadiusMm,
+            });
+          }
+        }
+      }
     }
   }
 
   // Resolve simultaneous strikes together so only one hit earns the break bonus.
   const combinedStrikes = [...pickaxeStrikes, ...allowedThrownShots];
+  const strikeById = new Map<string, PropStrikeSegment>(
+    combinedStrikes.map((s) => [s.attackId, s]),
+  );
   const propStep = stepPropContacts(
     state.breakables,
     combinedStrikes,
@@ -712,7 +1064,7 @@ export function stepMining(
     });
   }
 
-  // 4. Process raw breakable events from stepPropContacts: award ore gold/bonus and publish pillar cover.
+  // 4. Process raw breakable events from stepPropContacts: award ore gold/bonus, record carved spheres, publish pillar cover.
   const goldBySlot: Record<Slot, number> = {
     1: state.goldBySlot[1],
     2: state.goldBySlot[2],
@@ -728,6 +1080,29 @@ export function stepMining(
 
   for (const ev of propStep.events) {
     events.push(ev);
+
+    if (ev.type === "carve") {
+      const bounds = propBoundsById.get(ev.propId);
+      const strike = strikeById.get(ev.hitId);
+      if (bounds && strike) {
+        const propSpheres = carvedSpheres.filter((s) => s.propId === ev.propId);
+        const cell = resolveSegmentCarvePoint(
+          ev.pointMm,
+          strike,
+          bounds.sizeMm,
+          propSpheres,
+        );
+        if (cell !== null) {
+          carvedSpheres.push({
+            propId: ev.propId,
+            xMm: cell.x,
+            yMm: cell.y,
+            zMm: cell.z,
+            radiusMm: ev.cutRadiusMm,
+          });
+        }
+      }
+    }
 
     if (ev.type === "carve" && ev.material === "ore") {
       const contact = contactByHitId.get(ev.hitId);
@@ -798,6 +1173,7 @@ export function stepMining(
       partyGold,
       covers,
       seenSwingIds,
+      carvedSpheres,
     },
     events,
     contacts: propStep.contacts,

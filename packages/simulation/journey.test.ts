@@ -541,12 +541,13 @@ describe("createJourney, stepJourney, toSave, and fromSave", () => {
 });
 
 describe("issue #150 follow-ups and journey rules moved from view", () => {
-  test("item 1a & rule 3: lone player in slot 2 without pickaxe leads and enters portal from standingOn", () => {
+  test("item 1a & rule 3: lone player in slot 2 without pickaxe leads and enters portal with activeSlots: [2]", () => {
     let state = walkToPortalRoom(createJourney());
     expect(state.pickaxeHolder).toBeNull();
     const events: JourneyEvent[] = [];
     for (let t = 0; t < journey.portalHoldTicks; t++) {
       const step = stepJourney(state, {
+        activeSlots: [2],
         sessionHeroCount: 1,
         standingOn: { 2: "portal-tree" },
       });
@@ -579,7 +580,7 @@ describe("issue #150 follow-ups and journey rules moved from view", () => {
     for (let t = 0; t < 2; t++) {
       state = stepJourney(
         state,
-        { sessionHeroCount: 1, standingOn: { 1: "portal-tree" } },
+        { activeSlots: [1], sessionHeroCount: 1, standingOn: { 1: "portal-tree" } },
         turnsCfg,
       ).state;
     }
@@ -589,13 +590,13 @@ describe("issue #150 follow-ups and journey rules moved from view", () => {
     // Step off to re-arm, then take return portal back to portalRoom
     state = stepJourney(
       state,
-      { sessionHeroCount: 1, standingOn: { 1: null } },
+      { activeSlots: [1], sessionHeroCount: 1, standingOn: { 1: null } },
       turnsCfg,
     ).state;
     for (let t = 0; t < 2; t++) {
       state = stepJourney(
         state,
-        { sessionHeroCount: 1, standingOn: { 1: "portal-tree-back" } },
+        { activeSlots: [1], sessionHeroCount: 1, standingOn: { 1: "portal-tree-back" } },
         turnsCfg,
       ).state;
     }
@@ -605,13 +606,13 @@ describe("issue #150 follow-ups and journey rules moved from view", () => {
     // Step off to re-arm, then enter a second outgoing portal (portal-ice)
     state = stepJourney(
       state,
-      { sessionHeroCount: 1, standingOn: { 1: null } },
+      { activeSlots: [1], sessionHeroCount: 1, standingOn: { 1: null } },
       turnsCfg,
     ).state;
     for (let t = 0; t < 2; t++) {
       state = stepJourney(
         state,
-        { sessionHeroCount: 1, standingOn: { 1: "portal-ice" } },
+        { activeSlots: [1], sessionHeroCount: 1, standingOn: { 1: "portal-ice" } },
         turnsCfg,
       ).state;
     }
@@ -621,7 +622,7 @@ describe("issue #150 follow-ups and journey rules moved from view", () => {
     for (let t = 0; t < 2; t++) {
       state = stepJourney(
         state,
-        { sessionHeroCount: 1, standingOn: { 1: ARRIVAL_PAD_SPOT } },
+        { activeSlots: [1], sessionHeroCount: 1, standingOn: { 1: ARRIVAL_PAD_SPOT } },
         turnsCfg,
       ).state;
     }
@@ -1049,7 +1050,7 @@ describe("issue #150 follow-ups and journey rules moved from view", () => {
     let solo2 = walkToPortalRoom(createJourney(fastCfg), fastCfg);
     solo2 = stepJourney(
       solo2,
-      { sessionHeroCount: 1, standingOn: { 2: "portal-tree" } },
+      { activeSlots: [2], sessionHeroCount: 1, standingOn: { 2: "portal-tree" } },
       fastCfg,
     ).state;
     expect(solo2.leader).toBe(2);
@@ -1060,17 +1061,110 @@ describe("issue #150 follow-ups and journey rules moved from view", () => {
       expect(restoredSolo2.state.leader).toBe(2);
     }
 
-    // sessionHeroCount: 1 with no activeSlots and only heroPlaces for slot 2 does not ignore hero 2
+    // With activeSlots: [2], hero 2 walking alone moves the party to portalRoom
     let walkingSolo2 = createJourney(fastCfg);
     for (let t = 0; t < 3; t++) {
       walkingSolo2 = stepJourney(
         walkingSolo2,
-        { sessionHeroCount: 1, heroPlaces: { 2: "portalRoom" } },
+        { activeSlots: [2], sessionHeroCount: 1, heroPlaces: { 2: "portalRoom" } },
         fastCfg,
       ).state;
     }
     expect(walkingSolo2.place).toBe("portalRoom");
     expect(walkingSolo2.leader).toBe(2);
+  });
+
+  test("issue #148 journey follow-ups: no idle-hero bounce without activeSlots, 5 mutations, and duplicate slot rejection", () => {
+    const fastCfg = readJourney({ ...journey, portalHoldTicks: 2 });
+
+    // 1. With only sessionHeroCount: 1 and no activeSlots, an idle hero 2 standing on a mat is NOT taken for the player
+    let noBounce = walkToPortalRoom(createJourney(fastCfg), fastCfg);
+    for (let t = 0; t < 6; t++) {
+      noBounce = stepJourney(
+        noBounce,
+        { sessionHeroCount: 1, standingOn: { 1: null, 2: "portal-tree" } },
+        fastCfg,
+      ).state;
+    }
+    expect(noBounce.place).toBe("portalRoom");
+    expect(noBounce.leader).toBe(1);
+
+    // 2a. Mutation: [1, 2] in place of [...activeSlots] at portal entry
+    let loneEnter = walkToPortalRoom(createJourney(fastCfg), fastCfg);
+    for (let t = 0; t < 2; t++) {
+      loneEnter = stepJourney(
+        loneEnter,
+        { activeSlots: [2], standingOn: { 2: "portal-tree" } },
+        fastCfg,
+      ).state;
+    }
+    expect(loneEnter.place).toBe("treeDungeon");
+    expect(loneEnter.portalRearmSlots).toEqual([2]);
+
+    // 2b. Mutation: removing activeSlots.includes filter (2-hero entry -> 1-hero drop while idle stays on mat)
+    let twoToOne = walkToPortalRoom(createJourney(fastCfg), fastCfg);
+    twoToOne = holdPortal(twoToOne, "portal-tree", 2, fastCfg).state;
+    expect(twoToOne.portalRearmSlots).toEqual([1, 2]);
+    // Switch to activeSlots: [1]; slot 1 steps off while idle slot 2 stays on portal-tree-back
+    twoToOne = stepJourney(
+      twoToOne,
+      { activeSlots: [1], standingOn: { 1: null, 2: "portal-tree-back" } },
+      fastCfg,
+    ).state;
+    expect(twoToOne.portalRearmSlots).toEqual([]);
+    for (let t = 0; t < 2; t++) {
+      twoToOne = stepJourney(
+        twoToOne,
+        { activeSlots: [1], standingOn: { 1: "portal-tree-back", 2: "portal-tree-back" } },
+        fastCfg,
+      ).state;
+    }
+    expect(twoToOne.place).toBe("portalRoom");
+
+    // 2c. Mutation: forwardFromPortalRoom counting any origin instead of portalRoomPlace
+    expect(() =>
+      readJourney({
+        ...journey,
+        places: [
+          ...journey.places,
+          { id: "sideBranch", links: [] },
+        ],
+        portals: [
+          ...journey.portals,
+          {
+            id: "portal-deep-to-side",
+            fromPlace: "deep2",
+            toPlace: "sideBranch",
+            requires: "always",
+          },
+          {
+            id: "portal-side-back",
+            fromPlace: "sideBranch",
+            toPlace: "portalRoom",
+            requires: "always",
+          },
+        ],
+      }),
+    ).toThrow(/no forward portal/i);
+
+    // 2d & 2e & 3. fromSave rejects bad portalRearmSlots, bad leader, and duplicate slots in portalRearmSlots
+    const baseSave = toSave(createJourney(fastCfg), fastCfg);
+    expect(fromSave({ ...baseSave, portalRearmSlots: [3] }, fastCfg)).toEqual({
+      ok: false,
+      reason: "invalid_portal_rearm_slots",
+    });
+    expect(fromSave({ ...baseSave, portalRearmSlots: "bad" }, fastCfg)).toEqual({
+      ok: false,
+      reason: "invalid_portal_rearm_slots",
+    });
+    expect(fromSave({ ...baseSave, portalRearmSlots: [1, 1] }, fastCfg)).toEqual({
+      ok: false,
+      reason: "invalid_portal_rearm_slots",
+    });
+    expect(fromSave({ ...baseSave, leader: 3 }, fastCfg)).toEqual({
+      ok: false,
+      reason: "invalid_leader",
+    });
   });
 
   test("small items: validator closes the four gaps (two return portals from one place, orphan return portal, arrival_pad portal id, walkPath ending at road)", () => {

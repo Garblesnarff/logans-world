@@ -284,6 +284,11 @@ export function readNubby(input: unknown) {
     "partySplitDistanceMetres",
     "sitWhileMining",
     "sitOffsetMetres",
+    "miningRestTicks",
+    "miningWatchRadiusMetres",
+    "miningElbowMarginMetres",
+    "basketWakeDistanceMetres",
+    "warningAlarmTicksBeforeImpact",
     "punchRangeMetres",
     "punchHeightMetres",
     "punchHitTick",
@@ -291,6 +296,8 @@ export function readNubby(input: unknown) {
     "punchCooldownTicks",
     "coinDropValue",
     "coinWalkDropTicks",
+    "coinWalkDropDistanceMetres",
+    "maxPunchCoinsPerEnemy",
     "coinPickupRadiusMetres",
     "coinExpiryTicks",
     "maxFloorCoins",
@@ -340,6 +347,23 @@ export function readNubby(input: unknown) {
   if (n.sitOffsetMetres < 0 || n.sitOffsetMetres > 10) {
     throw new Error("sitOffsetMetres must be in [0, 10]");
   }
+  integer(n.miningRestTicks, "miningRestTicks", 0);
+  if (n.miningRestTicks > MAX_ACTION_TICKS) {
+    throw new Error("miningRestTicks exceeds one minute");
+  }
+  if (n.miningWatchRadiusMetres <= 0 || n.miningWatchRadiusMetres > 50) {
+    throw new Error("miningWatchRadiusMetres must be in (0, 50]");
+  }
+  if (n.miningElbowMarginMetres < 0 || n.miningElbowMarginMetres > 10) {
+    throw new Error("miningElbowMarginMetres must be in [0, 10]");
+  }
+  if (n.basketWakeDistanceMetres <= 0 || n.basketWakeDistanceMetres > 100) {
+    throw new Error("basketWakeDistanceMetres must be in (0, 100]");
+  }
+  integer(n.warningAlarmTicksBeforeImpact, "warningAlarmTicksBeforeImpact", 0);
+  if (n.warningAlarmTicksBeforeImpact > MAX_ACTION_TICKS) {
+    throw new Error("warningAlarmTicksBeforeImpact exceeds one minute");
+  }
   if (n.punchRangeMetres <= 0 || n.punchRangeMetres > 10) {
     throw new Error("punchRangeMetres must be in (0, 10]");
   }
@@ -359,6 +383,13 @@ export function readNubby(input: unknown) {
   integer(n.coinWalkDropTicks, "coinWalkDropTicks", 1);
   if (n.coinWalkDropTicks > MAX_ACTION_TICKS * 10) {
     throw new Error("coinWalkDropTicks exceeds limit");
+  }
+  if (n.coinWalkDropDistanceMetres <= 0 || n.coinWalkDropDistanceMetres > 1000) {
+    throw new Error("coinWalkDropDistanceMetres must be in (0, 1000]");
+  }
+  integer(n.maxPunchCoinsPerEnemy, "maxPunchCoinsPerEnemy", 0);
+  if (n.maxPunchCoinsPerEnemy > 100) {
+    throw new Error("maxPunchCoinsPerEnemy cannot exceed 100");
   }
   if (n.coinPickupRadiusMetres <= 0 || n.coinPickupRadiusMetres > 20) {
     throw new Error("coinPickupRadiusMetres must be in (0, 20]");

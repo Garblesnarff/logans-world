@@ -137,6 +137,7 @@ export interface JourneyStepResult {
 export interface JourneySaveData {
   readonly version: number;
   readonly place: string;
+  readonly leader: Slot;
   readonly turnLeader: Slot;
   readonly pickaxeHolder: Slot | null;
   readonly gold: number;
@@ -148,6 +149,7 @@ export interface JourneySaveData {
   readonly beatenBossesThisRun: readonly string[];
   readonly beatenBossesForever: readonly string[];
   readonly secretDoorOpen: boolean;
+  readonly portalRearmSlots: readonly Slot[];
   readonly hutVisitCount: number;
   readonly healedThisVisit: boolean;
 }
@@ -207,6 +209,10 @@ function resolveEffectiveActiveSlots(
   if (input.sessionHeroCount === 1) {
     if (spot1 !== null && spot2 === null) return [1];
     if (spot2 !== null && spot1 === null) return [2];
+    const hasPlace1 = typeof input.heroPlaces?.[1] === "string";
+    const hasPlace2 = typeof input.heroPlaces?.[2] === "string";
+    if (hasPlace1 && !hasPlace2) return [1];
+    if (hasPlace2 && !hasPlace1) return [2];
     return [resolveLeader(pickaxeHolder, turnLeader, config)];
   }
   return [1, 2];
@@ -646,12 +652,14 @@ export function stepJourney(
     homeHoldTicks = 0;
   }
 
-  // 5. Handle portals: re-arm after arrival (both heroes must step off), awake portal,
+  // 5. Handle portals: re-arm after arrival (active heroes must step off), awake portal,
   //    leader on their feet chooses, partner on their feet (unless solo session allowed) holds.
   if (!transitionedThisTick) {
     if (portalRearmSlots.length > 0) {
-      portalRearmSlots = portalRearmSlots.filter((slot) =>
-        isPortalSpotAtPlace(config, place, spotBySlot[slot]),
+      portalRearmSlots = portalRearmSlots.filter(
+        (slot) =>
+          activeSlots.includes(slot) &&
+          isPortalSpotAtPlace(config, place, spotBySlot[slot]),
       );
     }
 
@@ -700,7 +708,7 @@ export function stepJourney(
             chosenPortalId = null;
             portalHoldTicks = 0;
             homeHoldTicks = 0;
-            portalRearmSlots = [1, 2];
+            portalRearmSlots = [...activeSlots];
             healedThisVisit = false;
             events.push({
               type: "portalEntered",
@@ -797,7 +805,8 @@ export function replayJourney(
 /**
  * Serializes journey state into a plain JSON object with a version number.
  * Save note: in-progress portal/home hold timers are intentionally not persisted;
- * restoring a save always starts holds at 0 (`portalHoldTicks: 0`, `homeHoldTicks: 0`, `chosenPortalId: null`).
+ * restoring a save always starts holds at 0 (`portalHoldTicks: 0`, `homeHoldTicks: 0`, `chosenPortalId: null`),
+ * while `portalRearmSlots` and `leader` are preserved so restored parties cannot bypass re-arming or lose lone-hero leadership.
  * Uses no storage APIs.
  */
 export function toSave(
@@ -807,6 +816,7 @@ export function toSave(
   return {
     version: config.saveVersion,
     place: state.place,
+    leader: state.leader,
     turnLeader: state.turnLeader,
     pickaxeHolder: state.pickaxeHolder,
     gold: state.gold,
@@ -824,6 +834,7 @@ export function toSave(
     beatenBossesThisRun: [...state.beatenBossesThisRun],
     beatenBossesForever: [...state.beatenBossesForever],
     secretDoorOpen: state.secretDoorOpen,
+    portalRearmSlots: [...state.portalRearmSlots],
     hutVisitCount: state.hutVisitCount,
     healedThisVisit: state.healedThisVisit,
   };
@@ -854,6 +865,20 @@ function readStringArray(raw: unknown): string[] | null {
   const seen = new Set<string>();
   for (const item of raw) {
     if (typeof item !== "string" || item.trim().length === 0) return null;
+    if (!seen.has(item)) {
+      seen.add(item);
+      out.push(item);
+    }
+  }
+  return out;
+}
+
+function readSlotArray(raw: unknown): Slot[] | null {
+  if (!Array.isArray(raw)) return null;
+  const out: Slot[] = [];
+  const seen = new Set<Slot>();
+  for (const item of raw) {
+    if (item !== 1 && item !== 2) return null;
     if (!seen.has(item)) {
       seen.add(item);
       out.push(item);
@@ -903,6 +928,23 @@ export function fromSave(
     }
     if (!isValidSlotOrNull(rec.pickaxeHolder)) {
       return { ok: false, reason: "invalid_pickaxe_holder" };
+    }
+    let leader: Slot;
+    if (rec.leader !== undefined) {
+      if (rec.leader !== 1 && rec.leader !== 2) {
+        return { ok: false, reason: "invalid_leader" };
+      }
+      leader = rec.leader;
+    } else {
+      leader = resolveLeader(rec.pickaxeHolder, rec.turnLeader, config);
+    }
+    let portalRearmSlots: Slot[] = [];
+    if (rec.portalRearmSlots !== undefined) {
+      const parsedRearm = readSlotArray(rec.portalRearmSlots);
+      if (!parsedRearm) {
+        return { ok: false, reason: "invalid_portal_rearm_slots" };
+      }
+      portalRearmSlots = parsedRearm;
     }
     if (
       typeof rec.gold !== "number" ||
@@ -968,8 +1010,6 @@ export function fromSave(
       return { ok: false, reason: "invalid_healed_this_visit" };
     }
 
-    const leader = resolveLeader(rec.pickaxeHolder, rec.turnLeader, config);
-
     return {
       ok: true,
       state: {
@@ -987,7 +1027,7 @@ export function fromSave(
         chosenPortalId: null,
         portalHoldTicks: 0,
         homeHoldTicks: 0,
-        portalRearmSlots: [],
+        portalRearmSlots,
         hutVisitCount: rec.hutVisitCount,
         healedThisVisit: rec.healedThisVisit,
       },

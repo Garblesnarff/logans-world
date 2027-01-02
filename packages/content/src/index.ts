@@ -642,6 +642,9 @@ export function readJourney(input: unknown): JourneyConfig {
   if (walkPath[0] !== homePlace) {
     throw new Error(`journey.walkPath must start at homePlace (${homePlace})`);
   }
+  if (walkPath[walkPath.length - 1] !== portalRoomPlace) {
+    throw new Error(`journey.walkPath must end at portalRoomPlace (${portalRoomPlace})`);
+  }
   for (let i = 0; i + 1 < walkPath.length; i++) {
     const a = walkPath[i];
     const b = walkPath[i + 1];
@@ -659,6 +662,8 @@ export function readJourney(input: unknown): JourneyConfig {
   }
   const portalIds = new Set<string>();
   const outgoingPortalDestinations = new Set<string>();
+  const forwardFromPortalRoom = new Set<string>();
+  const returnPortalOrigins = new Set<string>();
   const portals: JourneyPortalSpec[] = [];
   let hasRaidPortal = false;
   for (let i = 0; i < record.portals.length; i++) {
@@ -675,6 +680,9 @@ export function readJourney(input: unknown): JourneyConfig {
       throw new Error(`journey.portals[${i}] must have exact keys id, fromPlace, toPlace, requires`);
     }
     const id = nonEmptyString(pr.id, `journey.portals[${i}].id`);
+    if (id === "arrival_pad") {
+      throw new Error('Portal id cannot be reserved spot "arrival_pad"');
+    }
     if (portalIds.has(id)) {
       throw new Error(`Duplicate portal id: ${id}`);
     }
@@ -698,17 +706,30 @@ export function readJourney(input: unknown): JourneyConfig {
       if (req !== "always") {
         throw new Error(`Return portal ${id} to ${portalRoomPlace} must have requires "always"`);
       }
+      if (returnPortalOrigins.has(fromPlace)) {
+        throw new Error(`Duplicate return portal from ${fromPlace}`);
+      }
+      returnPortalOrigins.add(fromPlace);
     } else {
       if (outgoingPortalDestinations.has(toPlace)) {
         throw new Error(`Duplicate portal destination: ${toPlace}`);
       }
       outgoingPortalDestinations.add(toPlace);
+      if (fromPlace === portalRoomPlace) {
+        forwardFromPortalRoom.add(toPlace);
+      }
     }
     if (toPlace === raidPlace && req === "all_solo_bosses") {
       hasRaidPortal = true;
     }
     portalIds.add(id);
     portals.push(Object.freeze({ id, fromPlace, toPlace, requires: req }));
+  }
+
+  for (const portal of portals) {
+    if (portal.toPlace === portalRoomPlace && !forwardFromPortalRoom.has(portal.fromPlace)) {
+      throw new Error(`Return portal ${portal.id} from ${portal.fromPlace} has no forward portal`);
+    }
   }
 
   if (soloBossIds.length > 1 && !hasRaidPortal) {

@@ -511,7 +511,10 @@ describe("createJourney, stepJourney, toSave, and fromSave", () => {
       ...journey,
       soloBossIds: ["tree", "ice"],
       portalHoldTicks: 2,
-      portals: journey.portals.filter((p) => p.id !== "portal-mars"),
+      places: journey.places.filter((p) => p.id !== "marsDungeon"),
+      portals: journey.portals.filter(
+        (p) => p.id !== "portal-mars" && p.id !== "portal-mars-back",
+      ),
     });
 
     let state = walkToPortalRoom(createJourney(twoBossConfig), twoBossConfig);
@@ -909,5 +912,217 @@ describe("issue #150 follow-ups and journey rules moved from view", () => {
     expect(() => readJourney({ ...journey, portalMatRadiusMetres: -0.5 })).toThrow();
     expect(() => readJourney({ ...journey, portalMatRadiusMetres: Number.NaN })).toThrow();
     expect(() => readJourney({ ...journey, portalMatRadiusMetres: 15 })).toThrow();
+  });
+
+  test("fix first: lone hero 1 and lone hero 2 can come back through a return portal even while the idle hero stays on the mat", () => {
+    const fastCfg = readJourney({ ...journey, portalHoldTicks: 2 });
+    for (const activeSlot of [1, 2] as const) {
+      const idleSlot = activeSlot === 1 ? 2 : 1;
+      let state = walkToPortalRoom(createJourney(fastCfg), fastCfg);
+      for (let t = 0; t < 2; t++) {
+        state = stepJourney(
+          state,
+          { activeSlots: [activeSlot], standingOn: { [activeSlot]: "portal-tree" } },
+          fastCfg,
+        ).state;
+      }
+      expect(state.place).toBe("treeDungeon");
+
+      // Active hero steps off while idle hero remains on portal-tree-back -> re-arms!
+      state = stepJourney(
+        state,
+        {
+          activeSlots: [activeSlot],
+          standingOn: { [activeSlot]: null, [idleSlot]: "portal-tree-back" },
+        },
+        fastCfg,
+      ).state;
+      expect(state.portalRearmSlots).toEqual([]);
+
+      // Active hero steps back onto portal-tree-back while idle hero stays on it -> returns to portalRoom!
+      for (let t = 0; t < 2; t++) {
+        state = stepJourney(
+          state,
+          {
+            activeSlots: [activeSlot],
+            standingOn: {
+              [activeSlot]: "portal-tree-back",
+              [idleSlot]: "portal-tree-back",
+            },
+          },
+          fastCfg,
+        ).state;
+      }
+      expect(state.place).toBe("portalRoom");
+    }
+  });
+
+  test("mutation 1: split-party place respects activeSlots and ignores an inactive hero's place", () => {
+    expect(
+      resolveSplitPartyPlace({ 1: "road", 2: "portalRoom" }, journey, [1]),
+    ).toBe("road");
+    expect(
+      resolveSplitPartyPlace({ 1: "portalRoom", 2: "stairs" }, journey, [2]),
+    ).toBe("stairs");
+
+    let state = createJourney();
+    for (let t = 0; t < 5; t++) {
+      state = stepJourney(state, {
+        activeSlots: [1],
+        heroPlaces: { 1: "road", 2: "portalRoom" },
+      }).state;
+    }
+    expect(state.place).toBe("road");
+  });
+
+  test("mutation 2 & 3: walking to another place and going home both clear portalRearmSlots", () => {
+    const fastCfg = readJourney({ ...journey, portalHoldTicks: 2 });
+    // Mutation 2: walking deep1 -> deep2 -> deep1 clears re-arm without stepping off a mat
+    let state = walkToPortalRoom(createJourney(fastCfg), fastCfg);
+    state = stepJourney(state, { bossesBeaten: ["tree", "mars", "ice"] }, fastCfg).state;
+    state = holdPortal(state, "portal-raid", 2, fastCfg).state;
+    state = stepJourney(state, { bossesBeaten: ["raid"] }, fastCfg).state;
+    state = stepJourney(state, { standingOn: { 1: null, 2: null } }, fastCfg).state;
+    state = holdPortal(state, "portal-raid-back", 2, fastCfg).state;
+    state = stepJourney(state, { standingOn: { 1: null, 2: null } }, fastCfg).state;
+    state = holdPortal(state, "portal-secret-door", 2, fastCfg).state;
+    expect(state.place).toBe("deep1");
+    expect(state.portalRearmSlots).toEqual([1, 2]);
+
+    state = stepJourney(state, { moveToPlace: "deep2" }, fastCfg).state;
+    expect(state.place).toBe("deep2");
+    expect(state.portalRearmSlots).toEqual([]);
+    state = stepJourney(state, { moveToPlace: "deep1" }, fastCfg).state;
+    state = holdPortal(state, "portal-secret-door-back", 2, fastCfg).state;
+    expect(state.place).toBe("portalRoom");
+
+    // Mutation 3: going home clears re-arm
+    state = stepJourney(state, { standingOn: { 1: null, 2: null } }, fastCfg).state;
+    state = holdPortal(state, "portal-tree", 2, fastCfg).state;
+    expect(state.portalRearmSlots).toEqual([1, 2]);
+    state = stepJourney(state, { returnHome: true }, fastCfg).state;
+    expect(state.place).toBe("hut");
+    expect(state.portalRearmSlots).toEqual([]);
+  });
+
+  test("mutation 4 & 5: validator rejects return portal with non-always requires and walkPath with unlinked steps", () => {
+    // Mutation 4: return portal with requires !== "always"
+    const gatedReturn = {
+      ...journey,
+      portals: journey.portals.map((p) =>
+        p.id === "portal-tree-back" ? { ...p, requires: "all_solo_bosses" } : p,
+      ),
+    };
+    expect(() => readJourney(gatedReturn)).toThrow(/always/i);
+
+    // Mutation 5: walkPath skips road (hut -> stairs has no walking link)
+    const unlinkedWalkPath = {
+      ...journey,
+      walkPath: ["hut", "stairs", "portalRoom"],
+    };
+    expect(() => readJourney(unlinkedWalkPath)).toThrow(/linked by walking/i);
+  });
+
+  test("small items: toSave/fromSave preserve portalRearmSlots and lone hero 2 leader, and sessionHeroCount: 1 infers lone hero 2 from heroPlaces", () => {
+    const fastCfg = readJourney({ ...journey, portalHoldTicks: 2 });
+
+    // Restoring right after arrival preserves portalRearmSlots so the party cannot travel immediately
+    let state = walkToPortalRoom(createJourney(fastCfg), fastCfg);
+    state = holdPortal(state, "portal-tree", 2, fastCfg).state;
+    expect(state.portalRearmSlots).toEqual([1, 2]);
+    const restored = fromSave(toSave(state, fastCfg), fastCfg);
+    expect(restored.ok).toBe(true);
+    if (restored.ok) {
+      expect(restored.state.portalRearmSlots).toEqual([1, 2]);
+      let after = restored.state;
+      for (let t = 0; t < 4; t++) {
+        after = stepJourney(
+          after,
+          { standingOn: { 1: "portal-tree-back", 2: "portal-tree-back" } },
+          fastCfg,
+        ).state;
+      }
+      expect(after.place).toBe("treeDungeon");
+    }
+
+    // Restoring a lone hero 2 (no pickaxe) preserves leader === 2
+    let solo2 = walkToPortalRoom(createJourney(fastCfg), fastCfg);
+    solo2 = stepJourney(
+      solo2,
+      { sessionHeroCount: 1, standingOn: { 2: "portal-tree" } },
+      fastCfg,
+    ).state;
+    expect(solo2.leader).toBe(2);
+    expect(solo2.pickaxeHolder).toBeNull();
+    const restoredSolo2 = fromSave(toSave(solo2, fastCfg), fastCfg);
+    expect(restoredSolo2.ok).toBe(true);
+    if (restoredSolo2.ok) {
+      expect(restoredSolo2.state.leader).toBe(2);
+    }
+
+    // sessionHeroCount: 1 with no activeSlots and only heroPlaces for slot 2 does not ignore hero 2
+    let walkingSolo2 = createJourney(fastCfg);
+    for (let t = 0; t < 3; t++) {
+      walkingSolo2 = stepJourney(
+        walkingSolo2,
+        { sessionHeroCount: 1, heroPlaces: { 2: "portalRoom" } },
+        fastCfg,
+      ).state;
+    }
+    expect(walkingSolo2.place).toBe("portalRoom");
+    expect(walkingSolo2.leader).toBe(2);
+  });
+
+  test("small items: validator closes the four gaps (two return portals from one place, orphan return portal, arrival_pad portal id, walkPath ending at road)", () => {
+    // 1. Two return portals from one place
+    expect(() =>
+      readJourney({
+        ...journey,
+        portals: [
+          ...journey.portals,
+          {
+            id: "portal-tree-back-2",
+            fromPlace: "treeDungeon",
+            toPlace: "portalRoom",
+            requires: "always",
+          },
+        ],
+      }),
+    ).toThrow(/Duplicate return portal/i);
+
+    // 2. Return portal with no forward portal
+    expect(() =>
+      readJourney({
+        ...journey,
+        places: [...journey.places, { id: "orphan", links: [] }],
+        portals: [
+          ...journey.portals,
+          {
+            id: "portal-orphan-back",
+            fromPlace: "orphan",
+            toPlace: "portalRoom",
+            requires: "always",
+          },
+        ],
+      }),
+    ).toThrow(/no forward portal/i);
+
+    // 3. Portal with reserved id "arrival_pad"
+    expect(() =>
+      readJourney({
+        ...journey,
+        portals: journey.portals.map((p) =>
+          p.id === "portal-tree" ? { ...p, id: "arrival_pad" } : p,
+        ),
+      }),
+    ).toThrow(/arrival_pad/i);
+
+    // 4. walkPath ending at "road" instead of portalRoomPlace
+    expect(() =>
+      readJourney({
+        ...journey,
+        walkPath: ["hut", "road"],
+      }),
+    ).toThrow(/portalRoomPlace/i);
   });
 });

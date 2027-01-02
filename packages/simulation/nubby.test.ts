@@ -3,10 +3,14 @@ import { mining, nubby, readNubby, slime } from "@logans-world/content";
 import nubbyArt from "../../assets/models/nubby/nubby.json";
 import { createMining, stepMining } from "./src/mining";
 import {
+  computePartyGold,
   createNubby,
+  createNubbyParty,
+  findNubbyPathCorner,
   replayNubby,
   resetNubby,
   stepNubby,
+  stepNubbyParty,
   type NubbyEvent,
   type NubbyTickInput,
 } from "./src/nubby";
@@ -99,17 +103,24 @@ describe("createNubby, stepNubby, resetNubby, and replayNubby", () => {
     );
   });
 
-  test("never stands inside a hero (uses bodyRadiusMetres + heroBodyRadiusMetres)", () => {
-    const initial = createNubby();
+  test("never stands inside a hero (uses bodyRadiusMetres + heroBodyRadiusMetres) while respecting the per-tick step limit", () => {
+    let state = createNubby();
     const minSep = nubby.bodyRadiusMetres + nubby.heroBodyRadiusMetres;
+    const maxStep = nubby.runMps / 60;
     // Hero stands right on top of Nubby's spawn position
     const overlapping: readonly Player[] = [
-      { slot: 1, x: initial.x, z: initial.z, dodgeTicks: 0 },
+      { slot: 1, x: state.x, z: state.z, dodgeTicks: 0 },
     ];
-    const step = stepNubby(initial, { players: overlapping, bounds: ROOM_BOUNDS });
+    for (let t = 0; t < 10; t++) {
+      const prev = { x: state.x, z: state.z };
+      state = stepNubby(state, { players: overlapping, bounds: ROOM_BOUNDS }).state;
+      expect(Math.hypot(state.x - prev.x, state.z - prev.z)).toBeLessThanOrEqual(
+        maxStep + 1e-6,
+      );
+    }
     const dist = Math.hypot(
-      step.state.x - overlapping[0].x,
-      step.state.z - overlapping[0].z,
+      state.x - overlapping[0].x,
+      state.z - overlapping[0].z,
     );
     expect(dist).toBeGreaterThanOrEqual(minSep - 1e-6);
   });
@@ -169,7 +180,7 @@ describe("createNubby, stepNubby, resetNubby, and replayNubby", () => {
     expect(state.partySplitActive).toBe(true);
   });
 
-  test("sits near the ore without blocking the swing while a hero mines, and stands after", () => {
+  test("sits near the ore without blocking the swing while a hero mines, rests for miningRestTicks, and stands after", () => {
     const oreProps = [
       { propId: "ore-1", material: "ore", minMm: { x: -256, y: 550, z: -4256 } },
     ] as const;
@@ -184,7 +195,7 @@ describe("createNubby, stepNubby, resetNubby, and replayNubby", () => {
 
     const totalSwing =
       mining.windupTicks + mining.strikeTicks + mining.recoverTicks;
-    for (let tick = 0; tick <= totalSwing + 5; tick++) {
+    for (let tick = 0; tick <= totalSwing + nubby.miningRestTicks + 5; tick++) {
       const mStep = stepMining(miningState, oreProps, [
         {
           slot: 1,
@@ -213,7 +224,7 @@ describe("createNubby, stepNubby, resetNubby, and replayNubby", () => {
     }
 
     expect(satDuringSwing).toBe(true);
-    // After the swing ends, Nubby stands up (no longer sitting)
+    // After the swing + miningRestTicks end, Nubby stands up (no longer sitting)
     expect(state.phase).not.toBe("sit");
   });
 
@@ -312,14 +323,15 @@ describe("createNubby, stepNubby, resetNubby, and replayNubby", () => {
     const fastCoins = readNubby({
       ...nubby,
       coinWalkDropTicks: 2,
+      coinWalkDropDistanceMetres: 0.05,
       coinExpiryTicks: 100,
       maxFloorCoins: 24,
     });
     let capState = createNubby(fastCoins);
-    // Keep party far ahead so Nubby keeps walking and dropping coins (30 drops -> capped at 24)
-    for (let t = 0; t < 62; t++) {
+    // Keep party genuinely walking ahead so Nubby keeps walking and dropping coins (30 drops -> capped at 24)
+    for (let t = 0; t < 64; t++) {
       const movingPlayers: readonly Player[] = [
-        { slot: 1, x: capState.x, z: capState.z - 4, dodgeTicks: 0 },
+        { slot: 1, x: capState.x, z: -6 - t * 0.1, dodgeTicks: 0 },
       ];
       capState = stepNubby(
         capState,
@@ -368,7 +380,6 @@ describe("createNubby, stepNubby, resetNubby, and replayNubby", () => {
       for (let tick = 0; tick <= nubby.punchHitTick + 2; tick++) {
         const nStep = stepNubby(nubbyState, {
           players,
-          // Deliberately omit watchedSlot so safety comes structurally from SlimeAllyStrike!
           enemies: [
             {
               id: "secret-slime",
@@ -408,19 +419,26 @@ describe("createNubby, stepNubby, resetNubby, and replayNubby", () => {
     }
   });
 
-  test("blocker 2: Nubby squeezed between two heroes at (+/-0.5, -5) separates to >= 0.72 m from both", () => {
+  test("blocker 2: Nubby squeezed between two heroes at (+/-0.5, -5) separates to >= 0.72 m from both without exceeding runMps/60 per tick", () => {
     const minSep = nubby.bodyRadiusMetres + nubby.heroBodyRadiusMetres; // 0.72 m
+    const maxStep = nubby.runMps / 60;
     const pinchingHeroes: readonly Player[] = [
       { slot: 1, x: -0.5, z: -5, dodgeTicks: 0 },
       { slot: 2, x: 0.5, z: -5, dodgeTicks: 0 },
     ];
-    const start = { ...createNubby(), x: 0, z: -5 };
-    const step = stepNubby(start, {
-      players: pinchingHeroes,
-      bounds: ROOM_BOUNDS,
-    });
+    let state = { ...createNubby(), x: 0, z: -5 };
+    for (let t = 0; t < 10; t++) {
+      const prev = { x: state.x, z: state.z };
+      state = stepNubby(state, {
+        players: pinchingHeroes,
+        bounds: ROOM_BOUNDS,
+      }).state;
+      expect(Math.hypot(state.x - prev.x, state.z - prev.z)).toBeLessThanOrEqual(
+        maxStep + 1e-6,
+      );
+    }
     for (const hero of pinchingHeroes) {
-      const dist = Math.hypot(step.state.x - hero.x, step.state.z - hero.z);
+      const dist = Math.hypot(state.x - hero.x, state.z - hero.z);
       expect(dist).toBeGreaterThanOrEqual(minSep - 1e-6);
     }
   });
@@ -606,5 +624,266 @@ describe("createNubby, stepNubby, resetNubby, and replayNubby", () => {
       ).state;
     }
     expect(soloFollow.x).toBeLessThan(-1);
+  });
+});
+
+describe("issue #148 follow-ups and 8 Nubby rules moved from view", () => {
+  test("item 1 & rule 8: NubbyPunchEvent exposes only safe SlimeAllyStrike (no raw segment), and slime ignores ally hits in loneSafeHitsBySlot", () => {
+    const players: readonly Player[] = [
+      { slot: 1, x: 0, z: -5.5, dodgeTicks: 0 },
+    ];
+    let slimeState = createSlime();
+    for (let t = 0; t <= slime.wakeTicks; t++) {
+      slimeState = stepSlime(slimeState, players, [], ROOM_BOUNDS).state;
+    }
+
+    let nubbyState = { ...createNubby(), x: 0, z: -3.1 };
+    let punchEvent: NubbyEvent | null = null;
+    for (let tick = 0; tick <= nubby.punchHitTick; tick++) {
+      const step = stepNubby(nubbyState, {
+        players,
+        enemies: [
+          {
+            id: "secret-slime",
+            x: slimeState.x,
+            z: slimeState.z,
+            radius: slimeState.bodyRadius,
+          },
+        ],
+        bounds: ROOM_BOUNDS,
+      });
+      nubbyState = step.state;
+      const p = step.events.find((e) => e.type === "nubbyPunch");
+      if (p) punchEvent = p;
+    }
+
+    expect(punchEvent?.type).toBe("nubbyPunch");
+    if (punchEvent?.type === "nubbyPunch") {
+      // Raw `segment` footgun is removed from NubbyPunchEvent
+      expect("segment" in punchEvent).toBe(false);
+      expect(punchEvent.strike.kind).toBe("ally");
+
+      // Feeding the ally strike to stepSlime emits safeHit with isAlly: true and does NOT increment loneSafeHitsBySlot
+      const allyRes = stepSlime(slimeState, players, [punchEvent.strike], ROOM_BOUNDS);
+      const safe = allyRes.events.find((e) => e.type === "safeHit");
+      expect(safe?.type).toBe("safeHit");
+      if (safe?.type === "safeHit") {
+        expect(safe.isAlly).toBe(true);
+      }
+      expect(allyRes.state.loneSafeHitsBySlot).toEqual({ 1: 0, 2: 0 });
+      slimeState = allyRes.state;
+
+      // By contrast, a lone hero's own safe hit sets isAlly: false and increments loneSafeHitsBySlot[1]
+      const heroRes = stepSlime(
+        slimeState,
+        players,
+        [
+          {
+            attackId: "hero-safe-1",
+            slot: 1,
+            startMm: { x: 0, y: 400, z: -5500 },
+            endMm: { x: 0, y: 400, z: -3800 },
+          },
+        ],
+        ROOM_BOUNDS,
+      );
+      const heroSafe = heroRes.events.find((e) => e.type === "safeHit");
+      expect(heroSafe?.type).toBe("safeHit");
+      if (heroSafe?.type === "safeHit") {
+        expect(heroSafe.isAlly).toBe(false);
+      }
+      expect(heroRes.state.loneSafeHitsBySlot[1]).toBe(1);
+    }
+  });
+
+  test("item 2: walking in place drops 0 coins over 60 seconds, and punch coins cap at maxPunchCoinsPerEnemy per enemy", () => {
+    // Part A: Heroes stationary at (+/-1.35, -5) and Nubby at (3, -5) -> 0 walk coins in 3,600 ticks
+    const stationaryHeroes: readonly Player[] = [
+      { slot: 1, x: -1.35, z: -5, dodgeTicks: 0 },
+      { slot: 2, x: 1.35, z: -5, dodgeTicks: 0 },
+    ];
+    let walkState = { ...createNubby(), x: 3, z: -5 };
+    let walkCoins = 0;
+    for (let t = 0; t < 3600; t++) {
+      const step = stepNubby(walkState, {
+        players: stationaryHeroes,
+        bounds: ROOM_BOUNDS,
+      });
+      walkState = step.state;
+      walkCoins += step.events.filter((e) => e.type === "coinDropped").length;
+    }
+    expect(walkCoins).toBe(0);
+
+    // Part B: Punching a live enemy repeatedly caps at maxPunchCoinsPerEnemy (3 coins = 15 gold)
+    let punchState = createNubby();
+    const enemy = { id: "live-tree", x: 0, z: -2.9, radius: 0.4 };
+    const nearHero: readonly Player[] = [{ slot: 1, x: 0, z: -1.1, dodgeTicks: 0 }];
+    let punchCount = 0;
+    let punchCoinCount = 0;
+    for (let t = 0; t < 600; t++) {
+      const step = stepNubby(punchState, {
+        players: nearHero,
+        enemies: [enemy],
+        bounds: ROOM_BOUNDS,
+      });
+      punchState = step.state;
+      punchCount += step.events.filter((e) => e.type === "nubbyPunch").length;
+      punchCoinCount += step.events.filter((e) => e.type === "coinDropped").length;
+    }
+    expect(punchCount).toBeGreaterThan(nubby.maxPunchCoinsPerEnemy);
+    expect(punchCoinCount).toBe(nubby.maxPunchCoinsPerEnemy);
+  });
+
+  test("item 3: neverHurt: 0 records nubbyHurt and hurtCount on warnings, and impCount: 2 creates and steps two non-overlapping imps", () => {
+    const vulnerableCfg = readNubby({ ...nubby, neverHurt: 0 });
+    const warn = [{ id: "hurt-warn", x: 0, z: -2, radius: 1.0 }];
+    const hurtStep = stepNubby(
+      createNubby(vulnerableCfg),
+      { players: [], warnings: warn },
+      vulnerableCfg,
+    );
+    expect(hurtStep.state.hurtCount).toBe(1);
+    expect(hurtStep.events).toContainEqual(
+      expect.objectContaining({ type: "nubbyHurt", warningId: "hurt-warn" }),
+    );
+
+    const safeStep = stepNubby(createNubby(), { players: [], warnings: warn });
+    expect(safeStep.state.hurtCount).toBe(0);
+    expect(safeStep.events.some((e) => e.type === "nubbyHurt")).toBe(false);
+
+    const twoImpsCfg = readNubby({ ...nubby, impCount: 2 });
+    let imps = createNubbyParty(twoImpsCfg);
+    expect(imps).toHaveLength(2);
+    expect(Math.hypot(imps[0].x - imps[1].x, imps[0].z - imps[1].z)).toBeGreaterThanOrEqual(
+      twoImpsCfg.bodyRadiusMetres * 2 - 1e-6,
+    );
+    const heroes: readonly Player[] = [{ slot: 1, x: 0, z: -6, dodgeTicks: 0 }];
+    for (let t = 0; t < 20; t++) {
+      imps = stepNubbyParty(imps, { players: heroes, bounds: ROOM_BOUNDS }, twoImpsCfg).states;
+    }
+    expect(Math.hypot(imps[0].x - imps[1].x, imps[0].z - imps[1].z)).toBeGreaterThanOrEqual(
+      twoImpsCfg.bodyRadiusMetres * 2 - 0.15,
+    );
+  });
+
+  test("item 6: a scare after punch hit preserves remaining recovery + cooldown (minimum punch gap >= 80 ticks)", () => {
+    let state = createNubby();
+    const enemy = { id: "e1", x: 0, z: -2.9, radius: 0.4 };
+    const players: readonly Player[] = [{ slot: 1, x: 0, z: -1.1, dodgeTicks: 0 }];
+    const punchTicks: number[] = [];
+
+    for (let tick = 0; tick <= 120; tick++) {
+      const warnings =
+        tick === nubby.punchHitTick + 1
+          ? [{ id: "scare-recover", x: state.x, z: state.z, radius: 1.0 }]
+          : [];
+      const step = stepNubby(state, {
+        players,
+        enemies: [enemy],
+        warnings,
+        bounds: ROOM_BOUNDS,
+      });
+      state = step.state;
+      if (step.events.some((e) => e.type === "nubbyPunch")) {
+        punchTicks.push(tick);
+      }
+    }
+
+    expect(punchTicks.length).toBeGreaterThanOrEqual(2);
+    expect(punchTicks[1] - punchTicks[0]).toBeGreaterThanOrEqual(
+      nubby.punchTotalTicks + nubby.punchCooldownTicks,
+    );
+  });
+
+  test("rules 1-7: distances in data, basket wake, portal mat wait, single-pass floor & doorway block, warning alarm lead, and party gold total", () => {
+    // Rule 1: distances and rest time live in nubby.json and are validated
+    expect(nubby.miningRestTicks).toBe(45);
+    expect(nubby.miningWatchRadiusMetres).toBe(4.5);
+    expect(nubby.miningElbowMarginMetres).toBe(0.3);
+    expect(nubby.basketWakeDistanceMetres).toBe(9.0);
+    expect(nubby.warningAlarmTicksBeforeImpact).toBe(30);
+    expect(nubby.coinWalkDropDistanceMetres).toBe(9.0);
+    expect(nubby.maxPunchCoinsPerEnemy).toBe(3);
+    expect(() => readNubby({ ...nubby, miningWatchRadiusMetres: 0 })).toThrow();
+    expect(() => readNubby({ ...nubby, basketWakeDistanceMetres: 0 })).toThrow();
+    expect(() => readNubby({ ...nubby, coinWalkDropDistanceMetres: 0 })).toThrow();
+
+    // Rule 3a: wake from basket only when all active heroes leave basketWakeDistanceMetres
+    const basket = { x: 0, z: 0 };
+    let sleepy = createNubby(nubby, { asleep: true, x: 0, z: 0 });
+    expect(sleepy.asleep).toBe(true);
+    expect(sleepy.target).toBe("basket");
+    sleepy = stepNubby(sleepy, {
+      players: [{ slot: 1, x: 5, z: 0, dodgeTicks: 0 }],
+      basketPosition: basket,
+    }).state;
+    expect(sleepy.asleep).toBe(true);
+    sleepy = stepNubby(sleepy, {
+      players: [{ slot: 1, x: 10, z: 0, dodgeTicks: 0 }],
+      basketPosition: basket,
+    }).state;
+    expect(sleepy.asleep).toBe(false);
+
+    // Rule 3b: crossingPortal moves Nubby to portalMatPosition with target === "mat"
+    let matState = { ...createNubby(), x: 0, z: -2 };
+    for (let t = 0; t < 20; t++) {
+      matState = stepNubby(matState, {
+        players: [{ slot: 1, x: 0, z: -2, dodgeTicks: 0 }],
+        crossingPortal: true,
+        portalMatPosition: { x: 2, z: -2 },
+      }).state;
+    }
+    expect(matState.target).toBe("mat");
+    expect(matState.x).toBeGreaterThan(0.5);
+
+    // Rules 4 & 5: single-pass floor input, pathfinding around a wall, and waiting when doorway is blocked
+    const wallAtX0 = (a: { x: number; z: number }, b: { x: number; z: number }) =>
+      !(Math.min(a.x, b.x) < 0 && Math.max(a.x, b.x) > 0 && Math.min(a.z, b.z) < 2);
+    const corner = findNubbyPathCorner(
+      { x: -1, z: 0 },
+      { x: 1, z: 0 },
+      [{ x: -1, z: 3 }, { x: 1, z: 3 }],
+      wallAtX0,
+    );
+    expect(corner?.at).toEqual({ x: -1, z: 3 });
+
+    // Doorway blocked (sees === false and no path corner): Nubby waits (phase: "idle") and drops 0 coins
+    let blocked = { ...createNubby(), x: -1, z: 0 };
+    let blockedCoins = 0;
+    for (let t = 0; t < 200; t++) {
+      const step = stepNubby(blocked, {
+        players: [{ slot: 1, x: 3, z: 0, dodgeTicks: 0 }],
+        floor: {
+          walk: (_from, to) => to,
+          stands: () => true,
+          sees: () => false,
+          nextCorner: () => null,
+        },
+      });
+      blocked = step.state;
+      blockedCoins += step.events.filter((e) => e.type === "coinDropped").length;
+    }
+    expect(blocked.phase).toBe("idle");
+    expect(blocked.x).toBeCloseTo(-1, 6);
+    expect(blockedCoins).toBe(0);
+
+    // Rule 6: warning alarm lead time (stays calm while ticksUntilImpact > 30, scared at <= 30)
+    const calm = stepNubby(createNubby(), {
+      players: [],
+      warnings: [{ id: "early-tree", x: 0, z: -2, radius: 1.5, ticksUntilImpact: 45 }],
+    });
+    expect(calm.state.phase).not.toBe("scared");
+    expect(calm.events.some((e) => e.type === "nubbyScared")).toBe(false);
+
+    const alarmed = stepNubby(calm.state, {
+      players: [],
+      warnings: [{ id: "early-tree", x: 0, z: -2, radius: 1.5, ticksUntilImpact: 30 }],
+    });
+    expect(alarmed.state.phase).toBe("scared");
+    expect(alarmed.events.some((e) => e.type === "nubbyScared")).toBe(true);
+
+    // Rule 7: pure party gold total
+    expect(computePartyGold(65, 25)).toBe(90);
+    expect(computePartyGold(-10, Number.NaN)).toBe(0);
   });
 });

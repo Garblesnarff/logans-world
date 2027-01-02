@@ -197,8 +197,6 @@ function resolveLeader(
 
 function resolveEffectiveActiveSlots(
   input: JourneyTickInput,
-  spot1: string | null,
-  spot2: string | null,
   pickaxeHolder: Slot | null,
   turnLeader: Slot,
   config: JourneyConfig,
@@ -207,12 +205,6 @@ function resolveEffectiveActiveSlots(
     return normalizeActiveSlots(input.activeSlots);
   }
   if (input.sessionHeroCount === 1) {
-    if (spot1 !== null && spot2 === null) return [1];
-    if (spot2 !== null && spot1 === null) return [2];
-    const hasPlace1 = typeof input.heroPlaces?.[1] === "string";
-    const hasPlace2 = typeof input.heroPlaces?.[2] === "string";
-    if (hasPlace1 && !hasPlace2) return [1];
-    if (hasPlace2 && !hasPlace1) return [2];
     return [resolveLeader(pickaxeHolder, turnLeader, config)];
   }
   return [1, 2];
@@ -470,8 +462,6 @@ export function stepJourney(
 
   const activeSlots = resolveEffectiveActiveSlots(
     input,
-    spot1,
-    spot2,
     pickaxeHolder,
     turnLeader,
     config,
@@ -879,10 +869,9 @@ function readSlotArray(raw: unknown): Slot[] | null {
   const seen = new Set<Slot>();
   for (const item of raw) {
     if (item !== 1 && item !== 2) return null;
-    if (!seen.has(item)) {
-      seen.add(item);
-      out.push(item);
-    }
+    if (seen.has(item)) return null;
+    seen.add(item);
+    out.push(item);
   }
   return out;
 }

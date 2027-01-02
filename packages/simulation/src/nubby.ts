@@ -7,10 +7,14 @@ import type { Player, Slot } from "./world";
 
 const TICKS_PER_SECOND = 60;
 const GEOMETRY_EPSILON = 1e-9;
+const MAX_PARTY_STEP_PER_TICK_METRES = 0.5;
+const MIN_REAL_MOVE_METRES = 0.005;
 
 export type NubbyConfig = typeof nubby;
 
 export type NubbyPhase = "idle" | "walk" | "run" | "sit" | "punch" | "scared";
+
+export type NubbyTarget = "basket" | "party" | "hero-1" | "hero-2" | "seat" | "mat";
 
 export interface NubbyEnemyInput {
   readonly id: string;
@@ -19,8 +23,6 @@ export interface NubbyEnemyInput {
   readonly radius: number;
   /** Optional active flag (defaults to true). */
   readonly active?: boolean;
-  /** Optional watched hero slot (kept for caller compatibility; ally strikes never trigger redHit). */
-  readonly watchedSlot?: Slot | null;
 }
 
 export interface NubbyWarningInput {
@@ -28,6 +30,8 @@ export interface NubbyWarningInput {
   readonly x: number;
   readonly z: number;
   readonly radius: number;
+  /** Optional ticks remaining before impact; Nubby stays calm while > `warningAlarmTicksBeforeImpact`. */
+  readonly ticksUntilImpact?: number;
 }
 
 export interface NubbyMiningInput {
@@ -37,6 +41,28 @@ export interface NubbyMiningInput {
   readonly isMining?: boolean;
   /** Optional ore position so Nubby sits nearby without blocking the swing. */
   readonly orePosition?: Vec2XZ | null;
+  /** Optional slot of the hero who is mining (used to keep Nubby clear of their swing line). */
+  readonly minerSlot?: Slot | null;
+  /** Optional mining swing reach in metres (defaults to 1.45 m for elbow-clearance check). */
+  readonly reachMetres?: number;
+}
+
+export interface NubbyFloorInput {
+  /** Constrains a step from `from` to `to` against real walls and solid props. */
+  readonly walk: (from: Vec2XZ, to: Vec2XZ) => Vec2XZ;
+  /** Returns true if Nubby can stand at `point` without overlapping walls or props. */
+  readonly stands: (point: Vec2XZ) => boolean;
+  /** Optional line-of-sight check along the walkable floor. */
+  readonly sees?: (from: Vec2XZ, to: Vec2XZ) => boolean;
+  /** Optional precomputed next waypoint corner around walls. */
+  readonly nextCorner?: (
+    from: Vec2XZ,
+    goal: Vec2XZ,
+  ) => { readonly at: Vec2XZ; readonly far: number } | null;
+  /** Optional waypoint nodes used by `findNubbyPathCorner` when `nextCorner` is omitted. */
+  readonly nodes?: readonly Vec2XZ[];
+  /** Optional dynamic push (e.g. moving slime body). */
+  readonly push?: (from: Vec2XZ, to: Vec2XZ) => Vec2XZ;
 }
 
 export interface NubbyTickInput {
@@ -45,6 +71,18 @@ export interface NubbyTickInput {
   readonly warnings?: readonly NubbyWarningInput[];
   readonly bounds?: WalkableBounds;
   readonly mining?: NubbyMiningInput;
+  /** Optional real walkable floor callbacks so one `stepNubby` pass handles walls and coins. */
+  readonly floor?: NubbyFloorInput;
+  /** Optional active player slots in the session (defaults to all valid players). */
+  readonly activeSlots?: readonly Slot[];
+  /** Optional basket position for waking from the basket when all active heroes leave. */
+  readonly basketPosition?: Vec2XZ | null;
+  /** When true, keeps an asleep Nubby in the basket even after heroes leave. */
+  readonly stayInBasket?: boolean;
+  /** True while the party is walking into a portal (Nubby waits on `portalMatPosition`). */
+  readonly crossingPortal?: boolean;
+  /** Optional portal mat position where Nubby waits while heroes are crossing or in a dungeon. */
+  readonly portalMatPosition?: Vec2XZ | null;
 }
 
 export interface NubbyCoin {
@@ -66,6 +104,10 @@ export interface NubbyState {
   readonly facing: Vec2XZ;
   /** Published body radius in metres from data. */
   readonly bodyRadius: number;
+  /** True while Nubby is still sleeping in the hut basket. */
+  readonly asleep: boolean;
+  /** Current high-level navigation target. */
+  readonly target: NubbyTarget;
   /** Currently punched enemy id, or null. */
   readonly punchTargetId: string | null;
   /** 0-based tick age within the current punch, or -1 when not punching. */
@@ -74,8 +116,18 @@ export interface NubbyState {
   readonly punchCooldown: number;
   /** Next sequential punch ID counter. */
   readonly nextPunchSeq: number;
-  /** Elapsed walking/running ticks toward the next walk coin drop. */
+  /** Remaining ticks Nubby stays seated after a nearby mining swing. */
+  readonly miningRestTicksRemaining: number;
+  /** Slot of the hero Nubby is currently sitting for while mining, or null. */
+  readonly miningMinerSlot: Slot | null;
+  /** Elapsed walking/running ticks with real party movement toward the next walk coin drop. */
   readonly walkCoinTimer: number;
+  /** Accumulated real party travel distance in metres toward the next walk coin drop. */
+  readonly walkCoinDistanceMetres: number;
+  /** Last observed active party centroid (for real-movement coin gating), or null. */
+  readonly lastPartyCentroid: Vec2XZ | null;
+  /** Punch coins already dropped per enemy ID (capped by `maxPunchCoinsPerEnemy`). */
+  readonly punchCoinsByEnemy: Readonly<Record<string, number>>;
   /** Next sequential coin ID counter. */
   readonly nextCoinSeq: number;
   /** Active coins currently on the floor (capped by `maxFloorCoins`). */
@@ -86,6 +138,8 @@ export interface NubbyState {
   readonly partyGold: number;
   /** True while the two heroes are split past `partySplitDistanceMetres`. */
   readonly partySplitActive: boolean;
+  /** Number of times Nubby was hurt by a warning (always 0 when `neverHurt === 1`). */
+  readonly hurtCount: number;
   /** Warning IDs that have already emitted `nubbyScared`. */
   readonly seenWarningIds: readonly string[];
 }
@@ -105,8 +159,6 @@ export interface NubbyPunchEvent {
   readonly yaw: number;
   /** Ally strike directly accepted by `stepSlime` (can never be red and never emits needsFriend). */
   readonly strike: SlimeAllyStrike;
-  /** Underlying strike segment for callers that inspect geometry directly. */
-  readonly segment: PropStrikeSegment;
 }
 
 export interface NubbyCoinDroppedEvent {
@@ -132,16 +184,30 @@ export interface NubbyScaredEvent {
   readonly position: Vec2XZ;
 }
 
+export interface NubbyHurtEvent {
+  readonly type: "nubbyHurt";
+  readonly warningId: string;
+  readonly position: Vec2XZ;
+}
+
 export type NubbyEvent =
   | NubbyPartySplitEvent
   | NubbyPunchEvent
   | NubbyCoinDroppedEvent
   | NubbyGoldGainedEvent
-  | NubbyScaredEvent;
+  | NubbyScaredEvent
+  | NubbyHurtEvent;
 
 export interface NubbyStepResult {
   readonly state: NubbyState;
   readonly events: readonly NubbyEvent[];
+}
+
+export interface NubbyCreateOptions {
+  readonly asleep?: boolean;
+  readonly x?: number;
+  readonly z?: number;
+  readonly yaw?: number;
 }
 
 function facingFromYaw(yaw: number): Vec2XZ {
@@ -224,15 +290,28 @@ function isValidEnemy(enemy: NubbyEnemyInput): boolean {
   );
 }
 
-function isValidWarning(warning: NubbyWarningInput): boolean {
-  return (
-    typeof warning.id === "string" &&
-    warning.id.length > 0 &&
-    Number.isFinite(warning.x) &&
-    Number.isFinite(warning.z) &&
-    Number.isFinite(warning.radius) &&
-    warning.radius > 0
-  );
+function isValidWarning(
+  warning: NubbyWarningInput,
+  config: NubbyConfig,
+): boolean {
+  if (
+    typeof warning.id !== "string" ||
+    warning.id.length === 0 ||
+    !Number.isFinite(warning.x) ||
+    !Number.isFinite(warning.z) ||
+    !Number.isFinite(warning.radius) ||
+    warning.radius <= 0
+  ) {
+    return false;
+  }
+  if (
+    warning.ticksUntilImpact !== undefined &&
+    Number.isFinite(warning.ticksUntilImpact) &&
+    warning.ticksUntilImpact > config.warningAlarmTicksBeforeImpact
+  ) {
+    return false;
+  }
+  return true;
 }
 
 function filterValidPlayers(players: readonly Player[]): Player[] {
@@ -285,7 +364,73 @@ function isClearOfHeroes(
 }
 
 /**
- * Keeps Nubby out of every valid hero's body circle and inside walkable bounds.
+ * Pure shortest-path waypoint corner finder around walls and doorways.
+ * Returns the first visible node along the shortest path from `from` to `goal`,
+ * or `null` when no walkable path exists (e.g. a hero blocks a narrow doorway).
+ */
+export function findNubbyPathCorner(
+  from: Vec2XZ,
+  goal: Vec2XZ,
+  nodes: readonly Vec2XZ[],
+  sees: (a: Vec2XZ, b: Vec2XZ) => boolean,
+): { readonly at: Vec2XZ; readonly far: number } | null {
+  if (nodes.length === 0) return null;
+  const distToGoal = nodes.map((n) =>
+    sees(n, goal) ? Math.hypot(n.x - goal.x, n.z - goal.z) : Number.POSITIVE_INFINITY,
+  );
+  const open = new Set<number>();
+  for (let i = 0; i < nodes.length; i++) open.add(i);
+
+  while (open.size > 0) {
+    let best = -1;
+    for (const i of open) {
+      if (best < 0 || distToGoal[i] < distToGoal[best]) {
+        best = i;
+      }
+    }
+    if (best < 0 || !Number.isFinite(distToGoal[best])) break;
+    open.delete(best);
+    for (const other of open) {
+      if (!sees(nodes[best], nodes[other])) continue;
+      const edge = Math.hypot(
+        nodes[best].x - nodes[other].x,
+        nodes[best].z - nodes[other].z,
+      );
+      if (distToGoal[best] + edge < distToGoal[other]) {
+        distToGoal[other] = distToGoal[best] + edge;
+      }
+    }
+  }
+
+  let bestIdx = -1;
+  let leastTotal = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < nodes.length; i++) {
+    if (!Number.isFinite(distToGoal[i])) continue;
+    const step = Math.hypot(from.x - nodes[i].x, from.z - nodes[i].z);
+    if (step <= 0.1) continue;
+    const total = step + distToGoal[i];
+    if (total < leastTotal - GEOMETRY_EPSILON && sees(from, nodes[i])) {
+      leastTotal = total;
+      bestIdx = i;
+    }
+  }
+  return bestIdx < 0 ? null : { at: nodes[bestIdx], far: leastTotal };
+}
+
+/**
+ * Pure party gold total combining mining gold and Nubby coin gold.
+ */
+export function computePartyGold(
+  miningPartyGold: number,
+  nubbyPartyGold: number,
+): number {
+  const a = Number.isFinite(miningPartyGold) && miningPartyGold > 0 ? Math.round(miningPartyGold) : 0;
+  const b = Number.isFinite(nubbyPartyGold) && nubbyPartyGold > 0 ? Math.round(nubbyPartyGold) : 0;
+  return Math.min(Number.MAX_SAFE_INTEGER, a + b);
+}
+
+/**
+ * Keeps Nubby out of every valid hero's body circle and inside walkable bounds/floor.
  * Handles collinear / pinching two-hero cases via exact circle-circle intersection
  * and deterministic boundary fallback. Never mutates heroes.
  */
@@ -293,11 +438,13 @@ function resolveHeroSeparationAndBounds(
   pos: Vec2XZ,
   players: readonly Player[],
   insetBounds: WalkableBounds | undefined,
+  floor: NubbyFloorInput | undefined,
   config: NubbyConfig,
 ): Vec2XZ {
   let x = pos.x;
   let z = pos.z;
   const minSep = config.bodyRadiusMetres + config.heroBodyRadiusMetres;
+  const canStand = (p: Vec2XZ) => (floor ? floor.stands(p) : true);
 
   for (let pass = 0; pass < 4; pass++) {
     let moved = false;
@@ -328,7 +475,7 @@ function resolveHeroSeparationAndBounds(
     if (!moved) break;
   }
 
-  if (isClearOfHeroes({ x, z }, players, minSep)) {
+  if (isClearOfHeroes({ x, z }, players, minSep) && canStand({ x, z })) {
     return { x, z };
   }
 
@@ -353,7 +500,7 @@ function resolveHeroSeparationAndBounds(
     }
   }
 
-  // Deterministic ring candidates around each hero in case bounds clip the intersection
+  // Deterministic ring candidates around each hero in case bounds or walls clip the intersection
   const ringDist = minSep + 1e-4;
   for (const hero of players) {
     for (let k = 0; k < 16; k++) {
@@ -374,6 +521,7 @@ function resolveHeroSeparationAndBounds(
   let bestDistToPos = Number.POSITIVE_INFINITY;
   for (const cand of candidates) {
     if (!isClearOfHeroes(cand, players, minSep)) continue;
+    if (!canStand(cand)) continue;
     const d = Math.hypot(cand.x - pos.x, cand.z - pos.z);
     if (d < bestDistToPos - GEOMETRY_EPSILON) {
       bestDistToPos = d;
@@ -401,47 +549,95 @@ function moveToward(
   };
 }
 
+/**
+ * Finds a walkable seat for Nubby during a mining swing that stays clear of every
+ * hero AND at least `bodyRadiusMetres + miningElbowMarginMetres` away from the hero->ore swing line.
+ */
 function computeSitSpot(
   nubbyPos: Vec2XZ,
   orePos: Vec2XZ,
+  miner: Player | null,
   players: readonly Player[],
   insetBounds: WalkableBounds | undefined,
+  floor: NubbyFloorInput | undefined,
+  reachMetres: number,
   config: NubbyConfig,
-): Vec2XZ {
-  const nearest = findNearestPlayer(orePos.x, orePos.z, players);
-  let dirX = 1;
-  let dirZ = 0;
-  if (nearest !== null) {
-    // Sit to the side of the ore perpendicular to the hero -> ore swing line so Nubby never blocks the swing.
-    const sx = orePos.x - nearest.player.x;
-    const sz = orePos.z - nearest.player.z;
-    const slen = Math.hypot(sx, sz);
-    if (slen > GEOMETRY_EPSILON) {
-      const px1 = -sz / slen;
-      const pz1 = sx / slen;
-      const cand1 = clampToBounds(
-        {
-          x: orePos.x + px1 * config.sitOffsetMetres,
-          z: orePos.z + pz1 * config.sitOffsetMetres,
-        },
-        insetBounds,
+): Vec2XZ | null {
+  const minSep = config.bodyRadiusMetres + config.heroBodyRadiusMetres;
+  const elbow = config.bodyRadiusMetres + config.miningElbowMarginMetres;
+  const canStand = (p: Vec2XZ) => (floor ? floor.stands(p) : true);
+  const canSee = (a: Vec2XZ, b: Vec2XZ) => (floor?.sees ? floor.sees(a, b) : true);
+
+  const hero = miner ?? findNearestPlayer(orePos.x, orePos.z, players)?.player ?? null;
+  if (hero !== null) {
+    const sx = orePos.x - hero.x;
+    const sz = orePos.z - hero.z;
+    const slen = Math.hypot(sx, sz) || 1;
+    const ux = sx / slen;
+    const uz = sz / slen;
+
+    const isElbowFree = (p: Vec2XZ): boolean => {
+      if (!isClearOfHeroes(p, players, minSep) || !canStand(p)) return false;
+      const along = clamp(
+        (p.x - hero.x) * ux + (p.z - hero.z) * uz,
+        0,
+        reachMetres,
       );
-      const cand2 = clampToBounds(
-        {
-          x: orePos.x - px1 * config.sitOffsetMetres,
-          z: orePos.z - pz1 * config.sitOffsetMetres,
-        },
-        insetBounds,
+      const distToLine = Math.hypot(
+        p.x - hero.x - ux * along,
+        p.z - hero.z - uz * along,
       );
-      const d1 = Math.hypot(cand1.x - nubbyPos.x, cand1.z - nubbyPos.z);
-      const d2 = Math.hypot(cand2.x - nubbyPos.x, cand2.z - nubbyPos.z);
-      return d1 <= d2 ? cand1 : cand2;
+      return distToLine >= elbow - 1e-6;
+    };
+
+    if (isElbowFree(nubbyPos)) return nubbyPos;
+
+    // Search deterministic rings around the miner and perpendicular to the ore swing line.
+    let best: Vec2XZ | null = null;
+    let bestDist = Number.POSITIVE_INFINITY;
+    for (const r of [config.sitOffsetMetres, config.sitOffsetMetres + 0.4]) {
+      for (let k = 0; k < 16; k++) {
+        const a = (k * Math.PI) / 8;
+        const cand = clampToBounds(
+          { x: hero.x + Math.cos(a) * r, z: hero.z + Math.sin(a) * r },
+          insetBounds,
+        );
+        if (!isElbowFree(cand) || !canSee(nubbyPos, cand)) continue;
+        const d = Math.hypot(cand.x - nubbyPos.x, cand.z - nubbyPos.z);
+        if (d < bestDist - GEOMETRY_EPSILON) {
+          bestDist = d;
+          best = cand;
+        }
+      }
     }
+    if (best !== null) return best;
+
+    // Fallback perpendicular to the ore itself if rings around the hero are clipped.
+    const px1 = -uz;
+    const pz1 = ux;
+    const cand1 = clampToBounds(
+      {
+        x: orePos.x + px1 * config.sitOffsetMetres,
+        z: orePos.z + pz1 * config.sitOffsetMetres,
+      },
+      insetBounds,
+    );
+    const cand2 = clampToBounds(
+      {
+        x: orePos.x - px1 * config.sitOffsetMetres,
+        z: orePos.z - pz1 * config.sitOffsetMetres,
+      },
+      insetBounds,
+    );
+    const d1 = Math.hypot(cand1.x - nubbyPos.x, cand1.z - nubbyPos.z);
+    const d2 = Math.hypot(cand2.x - nubbyPos.x, cand2.z - nubbyPos.z);
+    return d1 <= d2 ? cand1 : cand2;
   }
+
   return clampToBounds(
     {
-      x: orePos.x + dirX * config.sitOffsetMetres,
-      z: orePos.z + dirZ * config.sitOffsetMetres,
+      x: orePos.x + config.sitOffsetMetres,
+      z: orePos.z,
     },
     insetBounds,
   );
@@ -450,34 +646,114 @@ function computeSitSpot(
 /**
  * Creates the initial Nubby state from validated @logans-world/content data.
  */
-export function createNubby(config: NubbyConfig = nubby): NubbyState {
-  const yaw = 0;
+export function createNubby(
+  config: NubbyConfig = nubby,
+  options: NubbyCreateOptions = {},
+): NubbyState {
+  const yaw = options.yaw !== undefined && Number.isFinite(options.yaw) ? options.yaw : 0;
+  const x = options.x !== undefined && Number.isFinite(options.x) ? options.x : config.spawnXMetres;
+  const z = options.z !== undefined && Number.isFinite(options.z) ? options.z : config.spawnZMetres;
+  const asleep = options.asleep === true;
   return {
     phase: "idle",
-    x: config.spawnXMetres,
-    z: config.spawnZMetres,
+    x,
+    z,
     yaw,
     facing: facingFromYaw(yaw),
     bodyRadius: config.bodyRadiusMetres,
+    asleep,
+    target: asleep ? "basket" : "party",
     punchTargetId: null,
     punchAge: -1,
     punchCooldown: 0,
     nextPunchSeq: 1,
+    miningRestTicksRemaining: 0,
+    miningMinerSlot: null,
     walkCoinTimer: 0,
+    walkCoinDistanceMetres: 0,
+    lastPartyCentroid: null,
+    punchCoinsByEnemy: {},
     nextCoinSeq: 1,
     coins: [],
     goldBySlot: { 1: 0, 2: 0 },
     partyGold: 0,
     partySplitActive: false,
+    hurtCount: 0,
     seenWarningIds: [],
   };
 }
 
 /**
+ * Creates `config.impCount` imps (e.g. 2 when `impCount: 2`), spaced side-by-side so they never overlap.
+ */
+export function createNubbyParty(
+  config: NubbyConfig = nubby,
+  options: NubbyCreateOptions = {},
+): readonly NubbyState[] {
+  const count = Math.max(1, Math.round(config.impCount));
+  const spacing = config.bodyRadiusMetres * 2 + 0.12;
+  const baseX = options.x !== undefined && Number.isFinite(options.x) ? options.x : config.spawnXMetres;
+  const baseZ = options.z !== undefined && Number.isFinite(options.z) ? options.z : config.spawnZMetres;
+  const imps: NubbyState[] = [];
+  for (let i = 0; i < count; i++) {
+    const offset = (i - (count - 1) * 0.5) * spacing;
+    imps.push(
+      createNubby(config, {
+        ...options,
+        x: baseX + offset,
+        z: baseZ,
+      }),
+    );
+  }
+  return imps;
+}
+
+/**
+ * Steps a party of `config.impCount` imps for one tick, keeping imps separated from each other as well as heroes.
+ */
+export function stepNubbyParty(
+  states: readonly NubbyState[],
+  input: NubbyTickInput,
+  config: NubbyConfig = nubby,
+): { readonly states: readonly NubbyState[]; readonly events: readonly NubbyEvent[]; readonly partyGold: number } {
+  const nextStates: NubbyState[] = [];
+  const allEvents: NubbyEvent[] = [];
+  const minImpSep = config.bodyRadiusMetres * 2;
+  const maxTickStep = Math.max(config.runMps, config.scaredSpeedMps) / TICKS_PER_SECOND;
+
+  for (let i = 0; i < states.length; i++) {
+    const res = stepNubby(states[i], input, config);
+    let imp = res.state;
+    // Separate from earlier imps while respecting the per-tick step limit.
+    for (let j = 0; j < nextStates.length; j++) {
+      const other = nextStates[j];
+      const dx = imp.x - other.x;
+      const dz = imp.z - other.z;
+      const d = Math.hypot(dx, dz);
+      if (d < minImpSep - GEOMETRY_EPSILON) {
+        const ux = d > GEOMETRY_EPSILON ? dx / d : 1;
+        const uz = d > GEOMETRY_EPSILON ? dz / d : 0;
+        const targetPos = { x: other.x + ux * minImpSep, z: other.z + uz * minImpSep };
+        const clamped = moveToward({ x: states[i].x, z: states[i].z }, targetPos, maxTickStep);
+        imp = { ...imp, x: clamped.x, z: clamped.z };
+      }
+    }
+    nextStates.push(imp);
+    allEvents.push(...res.events);
+  }
+
+  const partyGold = nextStates.reduce((sum, s) => sum + s.partyGold, 0);
+  return { states: nextStates, events: allEvents, partyGold };
+}
+
+/**
  * Resets Nubby back to the exact initial state.
  */
-export function resetNubby(config: NubbyConfig = nubby): NubbyState {
-  return createNubby(config);
+export function resetNubby(
+  config: NubbyConfig = nubby,
+  options: NubbyCreateOptions = {},
+): NubbyState {
+  return createNubby(config, options);
 }
 
 /**
@@ -494,18 +770,33 @@ export function stepNubby(
       : undefined;
 
   const validPlayers = filterValidPlayers(input.players ?? []);
+  const activePlayers =
+    input.activeSlots !== undefined && input.activeSlots.length > 0
+      ? validPlayers.filter((p) => input.activeSlots!.includes(p.slot))
+      : validPlayers;
   const validEnemies = (input.enemies ?? []).filter(isValidEnemy);
-  const validWarnings = (input.warnings ?? []).filter(isValidWarning);
+  const validWarnings = (input.warnings ?? []).filter((w) => isValidWarning(w, config));
+  const floor = input.floor;
+  const maxTickStep = Math.max(config.runMps, config.scaredSpeedMps) / TICKS_PER_SECOND;
 
+  const prevX = state.x;
+  const prevZ = state.z;
   let phase: NubbyPhase = state.phase;
   let x = state.x;
   let z = state.z;
   let yaw = state.yaw;
+  let asleep = state.asleep;
+  let target: NubbyTarget = state.target;
   let punchTargetId: string | null = state.punchTargetId;
   let punchAge = state.punchAge;
   let punchCooldown = state.punchCooldown;
   let nextPunchSeq = state.nextPunchSeq;
+  let miningRestTicksRemaining = state.miningRestTicksRemaining;
+  let miningMinerSlot: Slot | null = state.miningMinerSlot;
   let walkCoinTimer = state.walkCoinTimer;
+  let walkCoinDistanceMetres = state.walkCoinDistanceMetres;
+  let lastPartyCentroid: Vec2XZ | null = state.lastPartyCentroid;
+  const punchCoinsByEnemy: Record<string, number> = { ...state.punchCoinsByEnemy };
   let nextCoinSeq = state.nextCoinSeq;
   const goldBySlot: Record<Slot, number> = {
     1: state.goldBySlot[1],
@@ -513,6 +804,7 @@ export function stepNubby(
   };
   let partyGold = state.partyGold;
   let partySplitActive = state.partySplitActive;
+  let hurtCount = state.hurtCount;
   const seenWarningIds: string[] = [...state.seenWarningIds];
   const seenWarningSet = new Set<string>(seenWarningIds);
   const events: NubbyEvent[] = [];
@@ -533,6 +825,57 @@ export function stepNubby(
     }
   }
 
+  // 0. Basket wake rule: while asleep, stay in basket until all active heroes leave basketWakeDistanceMetres.
+  if (asleep) {
+    const basketPos = input.basketPosition ?? { x, z };
+    const shouldWake =
+      input.stayInBasket !== true &&
+      activePlayers.length > 0 &&
+      activePlayers.every(
+        (p) =>
+          Math.hypot(p.x - basketPos.x, p.z - basketPos.z) >=
+          config.basketWakeDistanceMetres - GEOMETRY_EPSILON,
+      );
+    if (!shouldWake) {
+      return {
+        state: {
+          ...state,
+          phase: "idle",
+          asleep: true,
+          target: "basket",
+          coins,
+        },
+        events,
+      };
+    }
+    asleep = false;
+  }
+
+  // Compute current active party centroid and real party movement delta.
+  const currentPartyCentroid: Vec2XZ | null =
+    activePlayers.length === 0
+      ? null
+      : activePlayers.length === 1
+        ? { x: activePlayers[0].x, z: activePlayers[0].z }
+        : {
+            x: (activePlayers[0].x + activePlayers[1].x) * 0.5,
+            z: (activePlayers[0].z + activePlayers[1].z) * 0.5,
+          };
+  const rawPartyMove =
+    currentPartyCentroid !== null && lastPartyCentroid !== null
+      ? Math.hypot(
+          currentPartyCentroid.x - lastPartyCentroid.x,
+          currentPartyCentroid.z - lastPartyCentroid.z,
+        )
+      : 0;
+  const realPartyMove =
+    rawPartyMove > MIN_REAL_MOVE_METRES && rawPartyMove <= MAX_PARTY_STEP_PER_TICK_METRES
+      ? rawPartyMove
+      : 0;
+  if (currentPartyCentroid !== null) {
+    lastPartyCentroid = currentPartyCentroid;
+  }
+
   const dropCoin = (source: "punch" | "walk") => {
     const f = facingFromYaw(yaw);
     // Drop slightly behind Nubby's tail (opposite facing), clamped inside walkable bounds.
@@ -540,7 +883,8 @@ export function stepNubby(
       x: x - f.x * config.coinDropOffsetMetres,
       z: z - f.z * config.coinDropOffsetMetres,
     };
-    const pos = clampToBounds(rawPos, insetBounds);
+    const bounded = clampToBounds(rawPos, insetBounds);
+    const pos = floor ? floor.walk({ x, z }, bounded) : bounded;
     const coin: NubbyCoin = {
       id: `nubby-coin-${nextCoinSeq++}`,
       x: pos.x,
@@ -556,7 +900,27 @@ export function stepNubby(
     events.push({ type: "coinDropped", coin });
   };
 
-  // 1. Check enemy attack warnings covering Nubby (highest priority: scared & move out, never hurt).
+  // Helper to resolve navigation step toward a goal point, routing around walls via `floor` when needed.
+  // Returns `null` when no walkable path exists (e.g. a hero blocks a doorway), so Nubby waits instead of running in place.
+  const resolveWaypoint = (
+    goal: Vec2XZ,
+  ): { readonly point: Vec2XZ; readonly totalDist: number } | null => {
+    const directDist = Math.hypot(goal.x - x, goal.z - z);
+    if (!floor?.sees || floor.sees({ x, z }, goal)) {
+      return { point: goal, totalDist: directDist };
+    }
+    const corner = floor.nextCorner
+      ? floor.nextCorner({ x, z }, goal)
+      : floor.nodes
+        ? findNubbyPathCorner({ x, z }, goal, floor.nodes, floor.sees)
+        : null;
+    if (!corner) return null;
+    return { point: corner.at, totalDist: corner.far };
+  };
+
+  let attemptedWalkOrRun = false;
+
+  // 1. Check enemy attack warnings covering Nubby (highest priority: scared & move out).
   const coveringWarnings = validWarnings.filter(
     (w) =>
       Math.hypot(x - w.x, z - w.z) <=
@@ -564,9 +928,14 @@ export function stepNubby(
   );
 
   if (coveringWarnings.length > 0) {
-    // Cancel any active punch if scared, preserving cooldown if the hit already landed.
+    // Cancel any active punch if scared; if the hit already landed, preserve remaining recovery + full cooldown
+    // so a scare can never shorten the minimum interval between two punches.
     if (punchAge >= config.punchHitTick) {
-      punchCooldown = Math.max(punchCooldown, config.punchCooldownTicks);
+      const remainingRecovery = Math.max(0, config.punchTotalTicks - punchAge);
+      punchCooldown = Math.max(
+        punchCooldown,
+        remainingRecovery + config.punchCooldownTicks,
+      );
     }
     punchTargetId = null;
     punchAge = -1;
@@ -581,6 +950,14 @@ export function stepNubby(
           warningId: w.id,
           position: { x, z },
         });
+        if (config.neverHurt === 0) {
+          hurtCount += 1;
+          events.push({
+            type: "nubbyHurt",
+            warningId: w.id,
+            position: { x, z },
+          });
+        }
       }
     }
 
@@ -641,8 +1018,7 @@ export function stepNubby(
           targetEnemy.z,
           validPlayers,
         );
-        const safeSlot: Slot =
-          targetEnemy.watchedSlot ?? nearestToEnemy?.player.slot ?? 1;
+        const safeSlot: Slot = nearestToEnemy?.player.slot ?? 1;
 
         const punchY = Math.round(config.punchHeightMetres * 1000);
         const segment: PropStrikeSegment = {
@@ -671,11 +1047,14 @@ export function stepNubby(
           position: { x, z },
           yaw,
           strike,
-          segment,
         });
 
-        // Drop one coin on each punch that hits.
-        dropCoin("punch");
+        // Drop a punch coin only up to `maxPunchCoinsPerEnemy` per enemy to prevent coin farming.
+        const droppedForEnemy = punchCoinsByEnemy[targetEnemy.id] ?? 0;
+        if (droppedForEnemy < config.maxPunchCoinsPerEnemy) {
+          punchCoinsByEnemy[targetEnemy.id] = droppedForEnemy + 1;
+          dropCoin("punch");
+        }
       }
     }
 
@@ -711,19 +1090,52 @@ export function stepNubby(
       }
     }
 
-    const isMining =
+    // Track mining swing rest timer (from data: miningRestTicks & miningWatchRadiusMetres).
+    const activeMiningSwing =
       config.sitWhileMining !== 0 &&
       (input.mining?.isMining === true ||
         (input.mining?.swings?.some((s) => s.phase !== "idle") ?? false));
+
+    const explicitMiner =
+      input.mining?.minerSlot != null
+        ? validPlayers.find((p) => p.slot === input.mining?.minerSlot) ?? null
+        : null;
+    const nearbyMiner =
+      explicitMiner !== null
+        ? Math.hypot(explicitMiner.x - x, explicitMiner.z - z) <= config.miningWatchRadiusMetres
+          ? explicitMiner
+          : null
+        : findNearestPlayer(x, z, validPlayers)?.player ?? null;
+    const minerInWatchRadius =
+      nearbyMiner !== null &&
+      Math.hypot(nearbyMiner.x - x, nearbyMiner.z - z) <= config.miningWatchRadiusMetres + GEOMETRY_EPSILON;
+
+    if (activeMiningSwing && (validPlayers.length === 0 || minerInWatchRadius)) {
+      miningRestTicksRemaining = config.miningRestTicks;
+      miningMinerSlot = nearbyMiner?.slot ?? null;
+    } else if (miningRestTicksRemaining > 0) {
+      miningRestTicksRemaining -= 1;
+      if (miningRestTicksRemaining === 0) miningMinerSlot = null;
+    }
+
+    const shouldSitForMining =
+      config.sitWhileMining !== 0 &&
+      input.crossingPortal !== true &&
+      (activeMiningSwing || (miningRestTicksRemaining > 0 && minerInWatchRadius));
 
     if (chosenEnemy !== null) {
       phase = "punch";
       punchTargetId = chosenEnemy.id;
       punchAge = 0;
       yaw = yawToward(chosenEnemy.x - x, chosenEnemy.z - z, yaw);
-    } else if (isMining) {
-      // 4. Sit near the ore without blocking the swing while any hero is mining.
+    } else if (shouldSitForMining) {
+      // 4. Sit near the ore without blocking the swing while any nearby hero is mining (or resting after a swing).
+      target = "seat";
       const orePos = input.mining?.orePosition ?? null;
+      const seatedMiner =
+        miningMinerSlot !== null
+          ? validPlayers.find((p) => p.slot === miningMinerSlot) ?? nearbyMiner
+          : nearbyMiner;
       if (
         orePos !== null &&
         Number.isFinite(orePos.x) &&
@@ -732,48 +1144,89 @@ export function stepNubby(
         const sitSpot = computeSitSpot(
           { x, z },
           orePos,
+          seatedMiner,
           validPlayers,
           insetBounds,
+          floor,
+          input.mining?.reachMetres ?? 1.45,
           config,
         );
-        const distToSit = Math.hypot(sitSpot.x - x, sitSpot.z - z);
-        if (distToSit > 0.1) {
-          const moved = moveToward(
-            { x, z },
-            sitSpot,
-            config.walkMps / TICKS_PER_SECOND,
-          );
-          yaw = yawToward(moved.x - x, moved.z - z, yaw);
-          x = moved.x;
-          z = moved.z;
-          phase =
-            Math.hypot(sitSpot.x - x, sitSpot.z - z) <= 0.1 ? "sit" : "walk";
+        if (sitSpot !== null) {
+          const distToSit = Math.hypot(sitSpot.x - x, sitSpot.z - z);
+          if (distToSit > 0.1) {
+            const wp = resolveWaypoint(sitSpot);
+            if (wp !== null) {
+              const moved = moveToward(
+                { x, z },
+                wp.point,
+                config.walkMps / TICKS_PER_SECOND,
+              );
+              yaw = yawToward(moved.x - x, moved.z - z, yaw);
+              x = moved.x;
+              z = moved.z;
+              phase =
+                Math.hypot(sitSpot.x - x, sitSpot.z - z) <= 0.1 ? "sit" : "walk";
+            } else {
+              phase = "sit";
+            }
+          } else {
+            phase = "sit";
+            yaw = yawToward(orePos.x - x, orePos.z - z, yaw);
+          }
         } else {
           phase = "sit";
-          yaw = yawToward(orePos.x - x, orePos.z - z, yaw);
         }
       } else {
         phase = "sit";
       }
+    } else if (
+      (input.crossingPortal === true || activePlayers.length === 0) &&
+      input.portalMatPosition != null &&
+      Number.isFinite(input.portalMatPosition.x) &&
+      Number.isFinite(input.portalMatPosition.z)
+    ) {
+      // 4b. Wait on the portal mat while heroes cross or are behind a portal.
+      target = "mat";
+      const mat = input.portalMatPosition;
+      const distToMat = Math.hypot(mat.x - x, mat.z - z);
+      if (distToMat > 0.05) {
+        const wp = resolveWaypoint(mat);
+        if (wp !== null) {
+          const running = wp.totalDist > config.runThresholdMetres + GEOMETRY_EPSILON;
+          const speed = running ? config.runMps : config.walkMps;
+          const moved = moveToward({ x, z }, wp.point, speed / TICKS_PER_SECOND);
+          yaw = yawToward(moved.x - x, moved.z - z, yaw);
+          x = moved.x;
+          z = moved.z;
+          phase = running ? "run" : "walk";
+        } else {
+          phase = "idle";
+        }
+      } else {
+        phase = "idle";
+      }
     } else {
-      // 5. Follow target (party midpoint or single hero from data).
+      // 5. Follow target (party midpoint or single hero from data, routing around walls via floor).
       let followTarget: Vec2XZ | null = null;
-      if (validPlayers.length > 0) {
+      if (activePlayers.length > 0) {
         if (config.followTargetSlot === 1 || config.followTargetSlot === 2) {
           partySplitActive = false;
           const pinned =
-            validPlayers.find((p) => p.slot === config.followTargetSlot) ??
-            validPlayers[0];
+            activePlayers.find((p) => p.slot === config.followTargetSlot) ??
+            activePlayers[0];
+          target = pinned.slot === 2 ? "hero-2" : "hero-1";
           followTarget = { x: pinned.x, z: pinned.z };
-        } else if (validPlayers.length === 1) {
+        } else if (activePlayers.length === 1) {
           partySplitActive = false;
-          followTarget = { x: validPlayers[0].x, z: validPlayers[0].z };
+          target = activePlayers[0].slot === 2 ? "hero-2" : "hero-1";
+          followTarget = { x: activePlayers[0].x, z: activePlayers[0].z };
         } else {
-          const p1 = validPlayers[0];
-          const p2 = validPlayers[1];
+          const p1 = activePlayers[0];
+          const p2 = activePlayers[1];
           const partyGap = Math.hypot(p1.x - p2.x, p1.z - p2.z);
           if (partyGap > config.partySplitDistanceMetres + GEOMETRY_EPSILON) {
-            const nearer = findNearestPlayer(x, z, validPlayers)!;
+            const nearer = findNearestPlayer(x, z, activePlayers)!;
+            target = nearer.player.slot === 2 ? "hero-2" : "hero-1";
             followTarget = { x: nearer.player.x, z: nearer.player.z };
             if (!partySplitActive) {
               partySplitActive = true;
@@ -786,43 +1239,43 @@ export function stepNubby(
             }
           } else {
             partySplitActive = false;
-            followTarget = {
+            const mid = {
               x: (p1.x + p2.x) * 0.5,
               z: (p1.z + p2.z) * 0.5,
             };
+            if (!floor?.sees || floor.sees({ x, z }, mid)) {
+              target = "party";
+              followTarget = mid;
+            } else {
+              const nearer = findNearestPlayer(x, z, activePlayers)!;
+              target = nearer.player.slot === 2 ? "hero-2" : "hero-1";
+              followTarget = { x: nearer.player.x, z: nearer.player.z };
+            }
           }
         }
       }
 
       if (followTarget !== null) {
-        const dx = followTarget.x - x;
-        const dz = followTarget.z - z;
-        const dist = Math.hypot(dx, dz);
-
-        if (dist > config.followDistanceMetres + GEOMETRY_EPSILON) {
-          const running = dist > config.runThresholdMetres + GEOMETRY_EPSILON;
+        const wp = resolveWaypoint(followTarget);
+        if (wp !== null && wp.totalDist > config.followDistanceMetres + GEOMETRY_EPSILON) {
+          const running = wp.totalDist > config.runThresholdMetres + GEOMETRY_EPSILON;
           const speed = running ? config.runMps : config.walkMps;
           const maxStep = Math.min(
             speed / TICKS_PER_SECOND,
-            dist - config.followDistanceMetres,
+            wp.totalDist - config.followDistanceMetres,
           );
-          const moved = moveToward({ x, z }, followTarget, Math.max(0, maxStep));
+          const moved = moveToward({ x, z }, wp.point, Math.max(0, maxStep));
           const entersWarning = validWarnings.some(
             (w) =>
               Math.hypot(moved.x - w.x, moved.z - w.z) <
               w.radius + config.bodyRadiusMetres - GEOMETRY_EPSILON,
           );
           if (!entersWarning) {
-            yaw = yawToward(dx, dz, yaw);
+            yaw = yawToward(wp.point.x - x, wp.point.z - z, yaw);
             x = moved.x;
             z = moved.z;
             phase = running ? "run" : "walk";
-
-            walkCoinTimer += 1;
-            if (walkCoinTimer >= config.coinWalkDropTicks) {
-              walkCoinTimer = 0;
-              dropCoin("walk");
-            }
+            attemptedWalkOrRun = true;
           } else {
             phase = "idle";
           }
@@ -835,15 +1288,44 @@ export function stepNubby(
     }
   }
 
-  // 6. Enforce hero body separation and walkable bounds on every tick.
-  const settled = resolveHeroSeparationAndBounds(
-    { x, z },
+  // 6. Apply real walkable floor, dynamic push, hero body separation, bounds, AND per-tick step limit.
+  let constrained: Vec2XZ = { x, z };
+  if (floor) {
+    constrained = floor.walk({ x: prevX, z: prevZ }, constrained);
+    if (floor.push) {
+      const pushed = floor.push({ x: prevX, z: prevZ }, constrained);
+      if (pushed.x !== constrained.x || pushed.z !== constrained.z) {
+        constrained = floor.walk({ x: prevX, z: prevZ }, pushed);
+      }
+    }
+  }
+  const separated = resolveHeroSeparationAndBounds(
+    constrained,
     validPlayers,
     insetBounds,
+    floor,
     config,
   );
-  x = settled.x;
-  z = settled.z;
+  // Limit total one-tick displacement (including separation) to run/scared speed.
+  const limited = moveToward({ x: prevX, z: prevZ }, separated, maxTickStep);
+  const finalPos = floor ? floor.walk({ x: prevX, z: prevZ }, limited) : limited;
+  x = finalPos.x;
+  z = finalPos.z;
+
+  // 6b. Advance walk coin timer ONLY when both Nubby AND the party genuinely moved (stops walking-in-place farming).
+  const actualNubbyMove = Math.hypot(x - prevX, z - prevZ);
+  if (attemptedWalkOrRun && actualNubbyMove > MIN_REAL_MOVE_METRES && realPartyMove > 0) {
+    walkCoinTimer += 1;
+    walkCoinDistanceMetres += realPartyMove;
+    if (
+      walkCoinTimer >= config.coinWalkDropTicks &&
+      walkCoinDistanceMetres >= config.coinWalkDropDistanceMetres
+    ) {
+      walkCoinTimer = 0;
+      walkCoinDistanceMetres = 0;
+      dropCoin("walk");
+    }
+  }
 
   // 7. Resolve coin pickups by the nearer valid hero (lower slot wins ties).
   const remainingCoins: NubbyCoin[] = [];
@@ -880,16 +1362,24 @@ export function stepNubby(
       yaw,
       facing: facingFromYaw(yaw),
       bodyRadius: config.bodyRadiusMetres,
+      asleep,
+      target,
       punchTargetId,
       punchAge,
       punchCooldown,
       nextPunchSeq,
+      miningRestTicksRemaining,
+      miningMinerSlot,
       walkCoinTimer,
+      walkCoinDistanceMetres,
+      lastPartyCentroid,
+      punchCoinsByEnemy,
       nextCoinSeq,
       coins: remainingCoins,
       goldBySlot,
       partyGold,
       partySplitActive,
+      hurtCount,
       seenWarningIds,
     },
     events,

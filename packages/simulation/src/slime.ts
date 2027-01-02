@@ -79,6 +79,8 @@ export interface SlimeState {
   readonly exploded: boolean;
   /** Silver that this slime gave to the party. Gold comes only from mining. */
   readonly partySilver: number;
+  /** Consecutive safe hits landed by each hero while fighting alone (ally hits never count). */
+  readonly loneSafeHitsBySlot: Readonly<Record<Slot, number>>;
 }
 
 export interface SlimeWokeEvent {
@@ -99,6 +101,8 @@ export interface SlimeSafeHitEvent {
   readonly type: "safeHit";
   readonly hitId: string;
   readonly slot: Slot;
+  /** True when the hit came from an ally (e.g. Nubby); ally hits never count as a hero try. */
+  readonly isAlly: boolean;
   readonly position: Vec2XZ;
   readonly y: number;
   readonly angleFromFaceDeg: number;
@@ -422,6 +426,7 @@ export function createSlime(config: SlimeConfig = slime): SlimeState {
     redHitBy: null,
     exploded: false,
     partySilver: 0,
+    loneSafeHitsBySlot: { 1: 0, 2: 0 },
   };
 }
 
@@ -465,6 +470,10 @@ export function stepSlime(
   let hopStart: Vec2XZ | null = state.hopStart
     ? { x: state.hopStart.x, z: state.hopStart.z }
     : null;
+  const loneSafeHitsBySlot: Record<Slot, number> = {
+    1: state.loneSafeHitsBySlot[1],
+    2: state.loneSafeHitsBySlot[2],
+  };
   let hopTarget: Vec2XZ | null = state.hopTarget
     ? { x: state.hopTarget.x, z: state.hopTarget.z }
     : null;
@@ -780,10 +789,16 @@ export function stepSlime(
             type: "safeHit",
             hitId: contact.attackId,
             slot: contact.slot,
+            isAlly,
             position: { x, z },
             y,
             angleFromFaceDeg: classification.angleFromFaceDeg,
           });
+          if (!isAlly) {
+            loneSafeHitsBySlot[contact.slot] = isLonePlayer
+              ? loneSafeHitsBySlot[contact.slot] + 1
+              : 0;
+          }
           if (!isAlly && classification.isRedSide && isLonePlayer) {
             events.push({
               type: "needsFriend",
@@ -825,6 +840,7 @@ export function stepSlime(
       redHitBy,
       exploded,
       partySilver,
+      loneSafeHitsBySlot,
     },
     events,
     contacts,

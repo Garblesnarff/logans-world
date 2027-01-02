@@ -155,10 +155,6 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     baseUrl = `http://127.0.0.1:${address.port}`;
   });
 
-  test.afterAll(async () => {
-    if (!server) return; // ARENA_URL points to an externally managed server.
-    await new Promise<void>((resolve) => server?.close(() => resolve()));
-  });
 
   const errors = new WeakMap<Page, string[]>();
   const frame = (page: Page) =>
@@ -178,7 +174,7 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
       if (r.status() >= 400) seen.push(`${r.status()}: ${r.url()}`);
     });
     await page.setViewportSize(size);
-    await page.goto(`${baseUrl}/?debug=frame${query}`);
+    await page.goto(`${baseUrl}/?debug=frame&buffer=90${query}`);
     const f = await until(
       page,
       "the game to load",

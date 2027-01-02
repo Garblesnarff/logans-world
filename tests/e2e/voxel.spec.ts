@@ -44,6 +44,10 @@ if (!isBun) {
   let serverBase = "";
   const base = () => process.env.ARENA_URL ?? serverBase;
 
+  // Serial: parallel workers each spawn a Vite dev server and
+  // contend on its dependency cache; startup timed out in CI
+  // (issue #142). Other files still run in parallel.
+  test.describe.configure({ mode: "serial" });
   test.setTimeout(180_000);
 
   test.beforeAll(async ({ browser }, testInfo) => {
@@ -52,19 +56,18 @@ if (!isBun) {
       // Port 0: Vite picks a free port, so parallel workers and a
       // stale server on a fixed port cannot collide or be tested
       // by accident. The chosen URL is read from Vite's output.
+      // Direct vite via bun: `bun run` startup under parallel
+      // workers timed out before printing its URL (issue #142).
       server = spawn(
         "bun",
         [
-          "run",
-          "--cwd",
-          "apps/web",
-          "vite",
+          path.join(repoRoot, "apps", "web", "node_modules", "vite", "bin", "vite.js"),
           "--host",
           "127.0.0.1",
           "--port",
           "0",
         ],
-        { cwd: repoRoot },
+        { cwd: path.join(repoRoot, "apps", "web") },
       );
       serverBase = await new Promise<string>((resolve, reject) => {
         let out = "";

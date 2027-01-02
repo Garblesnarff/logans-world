@@ -248,7 +248,13 @@ modal.addEventListener("close", () => canvas.focus({ preventScroll: true }));
 function resize() {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
-  const h = new URLSearchParams(location.search).has("hd") ? 540 : 360;
+  const params = new URLSearchParams(location.search);
+  // ?debug&buffer=90 renders fewer pixels for tests (issue #142);
+  // the picture, framing and simulation are unchanged.
+  const buffer = params.has("debug")
+    ? Math.min(360, Math.max(90, Number(params.get("buffer")) || 360))
+    : 360;
+  const h = params.has("hd") ? 540 : buffer;
   renderer.setSize(Math.round(h * camera.aspect), h, false);
 }
 resize();

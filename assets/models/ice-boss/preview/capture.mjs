@@ -27,6 +27,7 @@ const scenes = () => job("scenes", async () => {
   shot("stuck", "Stuck", 34, { at: CRACK, mixed: true, held: true, yaw: 0.2 }); shot("fall", "Defeat", 88, { ice: 90 }); shot("beaten", "Beaten", 52, { ice: 90 });
   shot("healing", "Idle", 20, { before: (q) => q.boss.heal({ tick: 968, from: q.HEAL }) });
   const face = { eye: [0, 3.3, 3.4], target: [0, 2.5, -2.2] }; for (const [n, c, t] of [["face1", "Idle", 10], ["face2", "Freeze", 44], ["face3", "Healed", 44], ["face6", "Twirl", 156]]) shot(n, c, t, { view: face, modes: ["low"] });
+  for (const [n, c, t] of [["eyeswide", "Stuck", 2], ["eyesdizzy", "Twirl", 160]]) { shot(n, c, t); shot(n + "tall", c, t, { size: [540, 960] }); shot(n + "near", c, n === "eyeswide" ? 104 : t, { view: { eye: [0, 3.1, 1.2], target: [0, 2.3, -2.2] }, modes: ["low"], size: [540, 540] }); }
   const fell = { eye: [-0.8, 2.9, 3.0], target: [-0.8, 1.7, -2.2] }; for (const [n, c, t] of [["face4", "Beaten", 20], ["face5", "Beaten", 60]]) shot(n, c, t, { view: fell, modes: ["low"] });
   return out;
 });

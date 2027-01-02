@@ -109,14 +109,17 @@ async function behave(still) {
     out.moves = document.getAnimations().map((a) => a.animationName); await wait(150);
     out.outside = [...stage.querySelectorAll(".lw-gain")].slice(0, 5).filter((n) => { const q = n.getBoundingClientRect(); return q.left < -8 || q.top < -8 || q.right > 1288 || q.bottom > 728; }).length;
     await wait(1300); out.left = nodes() - start; out.running = document.getAnimations().length;
-    out.throws = [() => hud.set({ heroes: [{ health: "dead" }] }), () => hud.set({ card: "x" }), () => hud.set({ gold: NaN }), () => hud.set({ tree: { health: 1, phase: "x" } }), () => hud.set({ heroes: [{ hint: "x" }] }), () => hud.pulse("boss")].filter((f) => { try { f(); return false; } catch { return true; } }).length;
+    out.throws = [() => hud.set({ heroes: [{ health: "dead" }] }), () => hud.set({ card: "x" }), () => hud.set({ gold: NaN }), () => hud.set({ tree: { health: 1, phase: "x" } }), () => hud.set({ heroes: [{ hint: "x" }] }), () => hud.pulse("boss"), () => hud.set({ leader: 2 })].filter((f) => { try { f(); return false; } catch { return true; } }).length;
     hud.set({ gold: 12.9, tree: { health: -4 }, heroes: [{}, { health: "out" }] }); out.keeps = stage.querySelector(".lw-gold").getAttribute("aria-label") + "|" + stage.querySelector(".lw-tree").getAttribute("aria-label") + "|" + stage.querySelector('.lw-hero[data-slot="1"]').getAttribute("aria-label");
+    const crowns = () => [...stage.querySelectorAll(".lw-crown")].map((n) => +!!n.offsetParent).join(""); out.crowns = [0, 1, null, 0].map((leader) => { hud.set({ leader }); hud.pulse("leader"); return crowns(); }).join(" ");
+    hud.set({ heroes: [{}, { here: false, hint: "join" }] }); out.alone = ["hero", "hint"].map((c) => !!stage.querySelector(`.lw-${c}[data-slot="2"]`).offsetParent).join(" ");
     out.text = stage.querySelector(".lw-hud").innerText.trim(); hud.dispose(); hud.dispose(); hud.set({ gold: 5 }); hud.pulse("gold"); out.after = stage.querySelectorAll(".lw-hud").length;
     return out;
   });
-  assert(r.same && r.leaf && r.noLeaf && r.oneLeaf && r.gains === 65 && r.outside === 0 && r.left === 0 && r.running === 0 && r.throws === 6 && r.after === 0 && r.text === "", JSON.stringify(r));
+  assert(r.same && r.leaf && r.noLeaf && r.oneLeaf && r.gains === 65 && r.outside === 0 && r.left === 0 && r.running === 0 && r.throws === 7 && r.crowns === "10 01 00 10" && r.alone === "false true" && r.after === 0 && r.text === "", JSON.stringify(r));
   assert.equal(r.keeps, "Gold: 12|Tree: 0 of 3, fight|Player 1: full, has the golden pickaxe");
   if (still) assert(r.moves.length && r.moves.every((n) => ["lw-flash", "lw-hold"].includes(n)), r.moves.join()); else assert(r.moves.includes("lw-hit") && r.moves.includes("lw-rise") && r.moves.includes("lw-fall"));
+  report.leader = "one crown, on the face of the leader only, and none without a leader. A hero who is not there leaves the corner, and the hint to join stays";
   report[still ? "reduced" : "motion"] = `65 "+n" at one time, 0 nodes and 0 animations left; movements: ${[...new Set(r.moves)].join(", ")}`;
   await p.close();
 }

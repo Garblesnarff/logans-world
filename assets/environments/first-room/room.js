@@ -147,5 +147,5 @@ export function doorAt(state, age, reduced = false) {
 export const fall = Object.freeze({ land: 20 });
 export function collapseAt(age, reduced = false) {
   const t = reduced ? 1 : clamp(age / fall.land);
-  return { foot: t < 1 ? { drop: 0.6 * t * t, tilt: 0.3 * t * t } : null, cover: { drop: 0.75 * (1 - ease(0.2, 1, t)) } };
+  return { foot: t < 1 ? { drop: 0.6 * t * t, tilt: 0.3 * t * t } : null, cover: { drop: 1.06 * (1 - ease(0.2, 1, t)) } };
 }

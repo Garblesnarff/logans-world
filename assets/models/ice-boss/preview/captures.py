@@ -45,6 +45,7 @@ sheet("tells", both([("freeze44", "Freeze, tick 44"), ("twirl40", "Twirl, tick 4
 sheet("ice", both([("ice10", "it spreads"), ("ice90", "it stays"), ("ice560", "it melts")]) + [[tile("edgelava-low", "Close: the edge beside lava", 480, (0, 0, 945, 540)), tile("edgemix-low", "Close: the edge beside the mixture", 480, (0, 0, 945, 540)), tile("icemix-high", "High camera: mixture", 480, MID)]])
 sheet("spun", both([("spun70", "tick 70, caught"), ("spun84", "tick 84, it goes round"), ("dizzy", "both are dizzy")]) + [[tile("both-low", "Both heroes at one time", 480, MID), tile("calmspun-low", "Reduced motion: lifted, not turned", 480, MID), tile("calmspun-high", "Reduced motion, high camera", 480, MID)]])
 sheet("ground", [[tile("ground1-low", "The ground patch", 720), tile("ground2-low", "Its crack with the mixture, and the spring", 720)]])
+sheet("eyes", [[tile(f"{f}near-low", f"{t}, near", 260)] + [tile(f"{f}-{m}", f"{m.capitalize()} camera", 260, (330, 20, 630, 320)) for m in ("low", "high")] + [tile(f"{f}tall-{m}", f"Tall, {m}", 260, (120, 190, 420, 490) if m == "low" else (120, 60, 420, 360)) for m in ("low", "high")] for f, t in (("eyeswide", "Surprised"), ("eyesdizzy", "Dizzy"))], 58)
 sheet("lose", both([("stuck", "stuck in the mixture"), ("fall", "it runs out of speed"), ("beaten", "beaten")]) + [[tile("healing-low", "The tree sends hearts", 480, MID), tile("healing-high", "High camera: hearts", 480, MID), tile("slam-low", "Freeze: the crystal breaks", 480, MID)]])
 sheet("heroes", [[tile(f"hero-{w}-{c}-{i}", c, 200) for c in pair for i in range(4)] for w in ("one", "two") for pair in (("IceSlide", "IceSpun"),)] + [[tile(f"hero-{w}-IceDizzy-{i}", "IceDizzy", 200) for w in ("one", "two") for i in range(4)]])
 SAY = {"TurnL": "Turn"}
@@ -63,7 +64,7 @@ def encode(q):  # all qualities at the same time, then the best one that fits
 
 with ThreadPoolExecutor(4) as pool:
     tries = list(pool.map(encode, (40, 32, 26, 22, 19, 16, 13, 10)))
-fits = [x for x in tries if len(x[1]) < 590 * 1024]
+fits = [x for x in tries if len(x[1]) < 540 * 1024]
 q, data = max(fits, key=lambda x: x[0])
 (out / "moving.webp").write_bytes(data)
 print("moving", len(film), "frames, quality", q, round(len(data) / 1024), "KB. All:", round(sum(f.stat().st_size for f in out.iterdir()) / 1024), "KB")

@@ -10,7 +10,13 @@ const scene = async (name) => {
     if (slime) { slime.place(0, { x: 0.6, z: z - 1.7, yaw: Math.PI }); slime.play(0, "Idle", { tick: 0 }); }
     for (const [n, clip, t, yaw] of [["face", "Idle", 20, Math.PI], ["back", "Idle", 20, 0], ["punch", "Punch", 18, 0.35], ["drop", "Drop", 32, Math.PI]]) {
       k.clear(); k.place(0, { x: 0, z, yaw }); k.play(0, clip, { tick: 100 - t }); for (const mode of ["low", "high"]) { stage.draw({ mode }); out[`${name}-${n}-${mode}`] = renderer.domElement.toDataURL(); }
-    } return out;
+    }
+    if (name === "room") { // on the dark floor, without and with his light edge
+      const mats = new Set(); k.root.traverse((n) => { if (n.isMesh && n.material.isMeshStandardMaterial) mats.add(n.material); }); slime.remove?.(0); slime.root.visible = false;
+      stage.stand([{ x: -0.6, z: -3 }, { x: 0.5, z: -3.3 }]); const own = [...mats][0].onBeforeCompile;
+      for (const [look, f] of [["without", () => {}], ["with", own]]) { for (const m of mats) { m.onBeforeCompile = f; m.customProgramCacheKey = () => look; m.needsUpdate = true; } for (const [side, yaw] of [["face", Math.PI], ["back", 0]]) { k.clear(); k.place(0, { x: 1.9, z: -2.6, yaw }); k.play(0, "Idle", { tick: 80 }); for (const [shape, w, h] of [["wide", 1280, 720], ["tall", 780, 1688]]) for (const mode of ["low", "high"]) { renderer.setSize(w, h, false); stage.draw({ mode }); out[`dark-${look}-${side}-${shape}-${mode}`] = renderer.domElement.toDataURL(); } } }
+    }
+    return out;
   }, name); for (const [n, d] of Object.entries(r)) save(n, d); if (b.problems.length) console.log(name, b.problems); await b.close();
 };
 const clips = async () => {

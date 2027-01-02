@@ -13,7 +13,7 @@
 import facts from "./ice-boss.json" with { type: "json" };
 import { createFx, mix, rand, step, TAU } from "./fx.js";
 export { facts };
-const HZ = facts.ticksPerSecond, BLEND = 8, TINY = 0.002, { Freeze: FREEZE, Twirl: TWIRL, Slide: SLIDE } = facts.attacks, HEAL = facts.heal, SPIN = TWIRL.spin, HOLD = TWIRL.hold, DAZE = facts.daze.ticks;
+const HZ = facts.ticksPerSecond, BLEND = 8, MOST = 256, TINY = 0.002, { Freeze: FREEZE, Twirl: TWIRL, Slide: SLIDE } = facts.attacks, HEAL = facts.heal, SPIN = TWIRL.spin, HOLD = TWIRL.hold, DAZE = facts.daze.ticks;
 const GREEN = [0x6ff06a, 0xb6ff8a], GOO = [0x8b3fc4, 0xb068ea, 0x7030a8], FROST = [0xffffff, 0xd6f3ff, 0xa4dcff], LINE = 0xffffff, FIELD = 0x1a1a72;
 
 /** How much of a turn is done, k ticks after the start of TurnL or TurnR: 0 to 1. The game adds it to its yaw. */
@@ -78,6 +78,8 @@ export async function createIceBoss(T, GLTFLoader, { reducedMotion = false, grou
   const world = (x, y, z) => { const c = Math.cos(at.yaw), s = Math.sin(at.yaw); return [at.x + x * c + z * s, at.y + y, at.z - x * s + z * c]; }, round = (a, r, y) => world(-Math.sin(a) * r, y, -Math.cos(a) * r); // a: from its face, plus is to its left
   const shared = reducedMotion ? 0.35 : 1;
 
+  /** The list keeps the newest MOST entries: a speed that changes on each tick adds one each time. */
+  const trim = () => { while (acts.length > MOST) { acts.shift(); for (const a of acts) a.from = Math.max(-1, a.from - 1); } };
   /** Which clip plays, and how far it is. */
   function now(act, tick) {
     let { name } = act, t = Math.max(0, tick - act.tick) * act.rate, c = facts.clips[name];
@@ -157,8 +159,8 @@ export async function createIceBoss(T, GLTFLoader, { reducedMotion = false, grou
       if (!(metres > 0 && metres <= SLIDE.length)) throw new RangeError("metres must be more than 0 and at most " + SLIDE.length);
       if (!(rate > 0)) throw new RangeError("rate must be more than 0");
       while (acts.length && acts.at(-1).start > tick) acts.pop(); // the newest call wins: clips that start later are gone. All others stay until clear()
-      if (name === act?.name && c.loop) { if (rate !== act.rate) acts.push({ ...act, start: tick, tick: tick - Math.max(0, tick - act.tick) * act.rate / rate, rate }); return; } // the same loop at another speed: the stroke goes on from where it is
-      acts.push({ name, tick, rate, metres, then: next, start: tick, born: tick, from: acts.length - 1, goo: name === "Stuck" || (inGoo && (HELD.includes(name) || name === "Exit")) }); // hit, healed or beaten in the mixture: it still holds the boss, until Exit or a clip in which it is free
+      if (name === act?.name && c.loop) { if (rate !== act.rate) acts.push({ ...act, start: tick, tick: tick - Math.max(0, tick - act.tick) * act.rate / rate, rate }); trim(); return; } // the same loop at another speed: the stroke goes on from where it is
+      acts.push({ name, tick, rate, metres, then: next, start: tick, born: tick, from: acts.length - 1, goo: name === "Stuck" || (inGoo && (HELD.includes(name) || name === "Exit")) }); trim(); // hit, healed or beaten in the mixture: it still holds the boss, until Exit or a clip in which it is free
     },
     /** Hearts fly from the tree to its chest. Returns the tick on which the first one arrives. */
     heal({ tick, from, hearts = 4 }) { num(tick, "tick"); for (const k of ["x", "y", "z"]) num(from?.[k], k); if (links.length > 2) links.shift(); links.push({ tick, from: { x: from.x, y: from.y, z: from.z }, hearts: Math.min(6, Math.max(1, hearts)) }); return tick + HEAL.travel; },
@@ -193,7 +195,7 @@ export async function createIceBoss(T, GLTFLoader, { reducedMotion = false, grou
       }
       fx.end();
     },
-    read() { const act = acts.at(-1) ?? null; return { act: act && { ...act, ...at }, links: links.length }; },
+    read() { const act = acts.at(-1) ?? null; return { act: act && { ...act, ...at }, kept: acts.length, links: links.length }; },
     clear() { acts = []; links = []; dazed = []; at = { x: 0, y: 0, z: 0, yaw: 0 }; holder.visible = false; hide(); fx.begin(); fx.end(); },
     dispose() { kit.clear(); root.removeFromParent(); fx.dispose(); for (const x of [...geometries, ...materials]) x.dispose(); },
   };

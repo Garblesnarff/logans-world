@@ -441,6 +441,19 @@ def below():
     return rim(im, WHITE, 1)
 
 
+def crown():
+    """Who leads. Three high points with balls: the shape alone says it, also in grey."""
+    w, h = 31, 20
+    im = poly(w, h, (GOLD, [(0, 5), (8, 11), (15, 1), (22, 11), (30, 5), (27, 19), (3, 19)]), (AMBER, [(4, 15), (26, 15), (26, 19), (4, 19)]), (SHINE, [(13, 7), (15, 3), (15, 13), (11, 13)]))
+    d = ImageDraw.Draw(im)
+    for x, y in ((1, 4), (15, 1), (29, 4)):
+        d.ellipse((x - 2, y - 2, x + 2, y + 2), fill=(*SHINE, 255))
+    for x, c in ((8, (72, 170, 255)), (15, RED), (22, (72, 170, 255))):
+        d.rectangle((x - 1, 15, x + 1, 17), fill=(*c, 255))
+    return rim(rim(im, INK, 1), WHITE, 1)
+
+
+add("crown", rim(crown(), INK, 1))
 add("reward", reward())
 add("below", below())
 

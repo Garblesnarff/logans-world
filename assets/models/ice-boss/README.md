@@ -34,13 +34,13 @@ Open the picture, say the words, and write down his own words. Each answer can b
 | 2 | `captures/three-ideas.webp` | "Here are three ice bosses. Which one do you want?" |
 | 3 | `captures/scale.webp` | "Here it is beside the tree and the dragon. Is it big enough?" |
 | 4 | `captures/moving.webp` | "How does it move? Do you like that?" |
-| 5 | `captures/ice.webp` | "It breaks a big crystal, and the floor is ice. Is that how you want it?" |
+| 5 | `captures/lose.webp`, "Freeze: the crystal breaks" | "It breaks a big crystal, and the floor is ice. Is that how you want it?" |
 | 6 | `captures/spun.webp` | "It spins you round two times, and then you are both dizzy. Is that fun, or too much?" |
 | 7 | `captures/tells.webp`, the right column | "Here it gets ready to slide at you. Do you want it to do that?" |
 | 8 | `captures/ice.webp`, the pictures beside the lava | "What happens to the ice beside the lava?" Then: "Here it melts. Is that right?" |
 | 9 | `captures/faces.webp` | "Is it funny, or is it scary? What is this face?" Point at Dizzy |
-| 10 | `captures/lose.webp` | "You win! It falls over, and its crown slips over its eyes. Do you like that?" |
-| 11 | The blue spring in `captures/ground.webp` | "When it comes back, what can it do? Can it freeze the water, so that you can walk on it?" |
+| 10 | `captures/faces.webp`, "Beaten: the crown slips" | "You win! It falls over, and its crown slips over its eyes. Do you like that?" |
+| 11 | `captures/faces.webp`, "Beaten: it waves" | "You beat it. What happens then?" Then: "If it comes back, what can it do?" Wait, and give no example |
 
 ## Pictures
 
@@ -57,6 +57,14 @@ Open the picture, say the words, and write down his own words. Each answer can b
 | Its faces, also when it is beaten. All clips, and all clips with reduced motion | `captures/faces.webp`, `captures/clips.webp`, `captures/reduced-motion.webp` |
 
 To see it move, start `node assets/environments/first-room/preview/server.mjs`, open the printed address and replace `environments/first-room` with `models/ice-boss`. Press **Story**.
+
+## Eyes that read (#157)
+
+![Surprised and dizzy: near, both cameras, portrait](captures/eyes.webp)
+
+**Proposals.** The surprised eyes (stuck, hurt, end of Freeze) have a dark line round them and a small pupil. Before, they were white on pale skin. The dizzy face is the same picture, 1.28 times as large, so the spirals stand out over the edge of the head. This costs no draw call.
+
+**What the director must change in the view:** nothing.
 
 ## Use
 
@@ -78,7 +86,7 @@ boss.clear(); boss.dispose();
 
 All numbers are in `ice-boss.json`: size, clips, cues, attacks, ice, sockets and the mixture. Ticks are 60 in a second. The types are in the `.d.ts` files.
 
-- **Before its first clip it is not to see.** This is intended: play `Return` or `Idle` when it must be there. You can schedule clips ahead, in the order of their ticks, and all stay until `clear()`. A call removes the clips that start later than its tick.
+- **Before its first clip it is not to see.** This is intended: play `Return` or `Idle` when it must be there. You can schedule clips ahead, in the order of their ticks, and they stay. The kit keeps the newest 256 calls, and the oldest go. `play("Glide", ...)` on each tick is allowed: it adds a call only when its `rate` changes. 256 is more than 4 seconds of a speed that changes on each tick, so do not schedule more clips ahead than that. A call removes the clips that start later than its tick.
 - **Who is hit is a game decision.** The JSON gives the circle or the lane of each attack and the ticks of its tell and its strike. The picture has the same shape.
 - **Freeze**: circle of 3.4 m, tell 0 to 60, strike 60 to 90. **Twirl**: circle of 3 m, tell 0 to 48, strike 48 to 66, the hero is held from 66 to 112. **Slide**: lane of 7 by 3.4 m, tell 0 to 44, strike 44 to 74.
 - The game moves the boss. `slideAt(k)` and `turnAt(k)` tell how far. For a shorter slide give `metres` to `play` too.

@@ -77,8 +77,9 @@ pass("floor and road are flat: nothing stands more than 2 cm above y 0");
   assert.equal(last.drop, L.door.height); assert.equal(last.sink, R.doorAt("open", 999).sink);
   for (let t = 0; t < 300; t++) { const d = R.doorAt("open", t, true); assert.ok(d.drop === 0 && d.sink === 0 && d.shake === 0); }
   for (const n of ["foot-", "foot-cracked-"]) for (const k of "abc") assert.ok(facts.meshes[n + k].max[1] <= L.pillar.seat, n + k);
-  for (const k of "abc") { const h = facts.meshes["rubble-" + k].max[1]; assert.ok(h >= 0.6 && h <= 0.8, "rubble " + h); }
-  pass(`a pillar ends at ${L.pillar.seat} m, the underside of its cube: five faces are free. Rubble is ${L.pillar.coverHeight} m high`);
+  for (const k of "abc") { const h = facts.meshes["rubble-" + k].max[1]; assert.ok(Math.abs(h - 1) < 1e-4, "rubble " + h); }
+  assert.equal(L.pillar.coverHeight, JSON.parse(readFileSync(join(repo, "packages/content/data/mining.json"), "utf8")).pillarCoverHeightMetres, "the height of the rule");
+  pass(`a pillar ends at ${L.pillar.seat} m, the underside of its cube: five faces are free. Rubble is ${L.pillar.coverHeight} m high, the height of the rule`);
   for (const age of [-1e9, -5, 0]) { const c = R.collapseAt(age); assert.equal(c.foot.tilt, 0); assert.equal(c.foot.drop, 0); }
   assert.equal(R.collapseAt(5, true).foot, null); assert.equal(R.collapseAt(R.fall.land).foot, null); assert.equal(R.collapseAt(99).cover.drop, 0);
   { const d = R.doorAt("hidden", 50); assert.ok(d.glow === 0 && d.ghost === 0 && d.sink === 0); }
@@ -93,7 +94,7 @@ if (part === "rebuild") {
   const out = mkdtempSync(join(tmpdir(), "first-room-build-"));
   const run = spawnSync(arg("--python"), [here + "source/build.py", "--out", out], { encoding: "utf8" });
   assert.equal(run.status, 0, run.stderr);
-  for (const f of ["first-room.glb", "first-room.json", "layout.js"]) assert.ok(readFileSync(join(out, f)).equals(readFileSync(here + f)), f);
+  for (const f of ["first-room.glb", "first-room.json", "layout.js", "portals.glb", "arrival.glb", "portal-art.png"]) assert.ok(readFileSync(join(out, f)).equals(readFileSync(here + f)), f);
   rmSync(out, { recursive: true });
   pass("a fresh build gives identical files");
 }
@@ -178,15 +179,29 @@ if (part === "portals") {
     // the same tick gives the same picture, and clear ends a movement
     stage.room.portal("ice", "entering", { tick: 280 }); const one = grab(view, size); stage.tick = 420; grab(view, size); stage.tick = 300; r.same = grab(view, size).every((x, i) => x === one[i]);
     stage.room.clear(); r.read = stage.room.read(); stage.room.pillar(1, "collapsed"); stage.room.door("open"); stage.room.mark("ice"); stage.room.reset(); r.reset = stage.room.read(); r.fresh = grab(view, size); stage.gates({ p: ["asleep", "asleep", "asleep"] }); r.fresh = grab(view, size).every((x, i) => x === r.fresh[i]);
-    r.bad = []; for (const f of [() => stage.room.portal("fire", "awake"), () => stage.room.portal("ice", "open"), () => stage.room.portal("ice", "chosen", { leader: 2 }), () => stage.room.portal("ice", "awake", { tick: NaN }), () => stage.room.mark("fire")]) { try { f(); r.bad.push(String(f)); } catch (e) { if (!(e instanceof RangeError)) r.bad.push(String(e)); } }
+    r.bad = []; for (const f of [() => stage.room.portal("fire", "awake"), () => stage.room.portal("ice", "open"), () => stage.room.portal("ice", "chosen", { leader: 2 }), () => stage.room.portal("ice", "chosen", { heroes: 3 }), () => stage.room.portal("ice", "awake", { tick: NaN }), () => stage.room.mark("fire")]) { try { f(); r.bad.push(String(f)); } catch (e) { if (!(e instanceof RangeError)) r.bad.push(String(e)); } }
     stage.dispose(); window.stage = await lib.createStage(renderer, { reducedMotion: true }); stage.tick = 300; stage.reset(mid); await shots(r.still);
     stage.gates({ p: ["awake", "awake", "awake"] }); const a = grab(view, size); stage.tick = 900; r.calm = grab(view, size).every((x, i) => x === a[i]);
     stage.dispose(); r.left = []; const { createFar } = await import(far);
+    r.soon = {}; r.signs = {}; const lum = (p, i) => { const f = (v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * f(p[i]) + 0.7152 * f(p[i + 1]) + 0.0722 * f(p[i + 2]); };
+    for (const k of ids) { // the stones, and the sign of a hero alone
+      const f = await createFar(renderer, k), at = [{ x: -0.65, z: 4.2 }, { x: 0.65, z: 4.2 }], stones = f.far.root.getObjectByName("MoreSoon");
+      const pic = (o, [w, h] = [640, 360]) => { renderer.setSize(w, h, false); f.draw({ at, ...o }); const px = new Uint8Array(w * h * 4); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px); return px; };
+      r.soon[k] = [["low", [640, 360]], ["high", [640, 360]], ["low", [390, 844]], ["high", [390, 844]]].map(([mode, size]) => { const on = pic({ mode }, size); stones.visible = false; const off = pic({ mode }, size); stones.visible = true; const tones = []; for (let i = 0; i < on.length; i += 4) if (diff(on, off, i) > 24) tones.push(lum(on, i)); tones.sort((a, c) => a - c); const q = (x) => tones[Math.floor(tones.length * x)] + 0.05; return [tones.length, +(q(0.9) / q(0.1)).toFixed(1)]; });
+      r.signs[k] = [2, 1].map((heroes) => { f.far.portal("awake", { heroes, leader: 0 }); const idle = pic({ tick: 300 }); f.far.portal("chosen", { heroes, leader: 0 }); const same = () => { const [a, c] = [300, 330].map((tick) => pic({ tick })); let n = 0; const sign = f.sign(640, 360); for (let y = sign[1]; y < sign[3]; y++) for (let x = sign[0]; x < sign[2]; x++) n += diff(a, c, (y * 640 + x) * 4) > 60; return n; }; const on = pic({ tick: 300 }); let n = 0; for (let i = 0; i < on.length; i += 4) n += diff(on, idle, i) > 60; return [n, same()]; });
+      f.dispose();
+    }
     for (const k of ids) { const f = await createFar(renderer, k); f.draw({}); const up = f.far.read(); f.far.portal("chosen", { tick: 0, leader: 1 }); f.draw({ tick: 40 }); f.dispose(); r.left.push([up.state, renderer.info.memory.geometries, renderer.info.memory.textures]); }
     try { await (await import(far.replace("preview/far.js", "portals.js"))).createArrival(T, lib.GLTFLoader, "fire"); r.bad.push("arrival"); } catch (e) { if (!(e instanceof RangeError)) r.bad.push(String(e)); }
     return r;
   }, "/@fs" + repo + "/assets/environments/first-room/preview/far.js");
   console.log("    % of each portal in view from the foot of the stairs [tree, dragon, ice]", JSON.stringify(out.seen));
+  console.log("    the stones of more-soon: [pixels, light against dark] low, high, tall low, tall high", JSON.stringify(out.soon));
+  for (const s of Object.values(out.soon)) for (const [n, c] of s) assert.ok(n > 700 && c >= 4, "soon " + JSON.stringify(out.soon));
+  pass("the stones that say \"more comes soon\" show in both cameras and in portrait, and carry their own light and dark");
+  console.log("    the sign: [pixels from awake to chosen, pixels that blink] with two heroes, with one", JSON.stringify(out.signs));
+  for (const [two, one] of Object.values(out.signs)) assert.ok(one[0] > 100 && one[1] < 10 && two[1] > 60, "signs " + JSON.stringify(out.signs));
+  pass("the sign: for two heroes the other one blinks on the sign. For a hero alone nothing blinks (a few pixels are the lava behind the sign)");
   for (const k of ["low", "high", "tall low, look", "tall high, look"]) for (const n of out.seen[k]) assert.ok(n >= 60, k + n);
   pass("both cameras see all three portals from the foot of the stairs, over the heads of the heroes. In a tall window with layout.portals.look");
   console.log("    pixels that differ between two states", JSON.stringify(out.apart), "reduced motion", JSON.stringify(out.still));

@@ -10,7 +10,7 @@ const KEYS = {
   dodge: ["key-space", "key-shift", "pad-dodge"], throw: ["key-f", "key-l", "pad-throw"], swing: ["key-e", "key-k", "pad-swing"], join: ["pad-dodge", "pad-dodge", "pad-dodge"], // only a gamepad joins, with its bottom button
 };
 const HEARTS = { full: 2, hurt: 1, out: 0 }, PHASES = ["fight", "stagger", "beaten"];
-const HERO = { health: "full", pickaxe: false, input: "keys", hint: null }, MOST_GOLD = 9999;
+const HERO = { health: "full", pickaxe: false, input: "keys", hint: null, here: true }, MOST_GOLD = 9999;
 
 const CSS = `
 .lw-hud{position:absolute;inset:0;overflow:hidden;pointer-events:none;user-select:none;contain:strict}
@@ -24,6 +24,9 @@ const CSS = `
 .lw-slot{padding-top:calc(var(--s)*12)}
 .lw-slot i+i{margin-top:calc(var(--s)*-7)}
 .lw-hearts{display:flex;margin-top:calc(var(--s)*-9);z-index:1;gap:var(--s)}
+.lw-face{position:relative}
+.lw-crown{position:absolute;top:calc(var(--s)*-3);left:50%;translate:-50% 0;z-index:1}
+.lw-led .lw-hero{top:calc(var(--top) + var(--s)*11)}
 .lw-gold{top:var(--top);left:50%;translate:-50% 0;align-items:center;gap:calc(var(--s)*2)}
 .lw-digits{display:flex}.lw-digits i+i{margin-left:calc(var(--s)*-2)}
 .lw-tree{bottom:var(--bottom);left:50%;translate:-50% 0;align-items:center}
@@ -60,7 +63,7 @@ export function createHud(root, { reducedMotion, inset = {} } = {}) {
   style.textContent = CSS;
   hud.style.zIndex = "2"; hud.style.setProperty("--atlas", `url("${atlasUrl}")`);
   let s = 1, small = 1, lost = null, disposed = false; // lost: the leaf that the last hit took away
-  let state = { heroes: [{ ...HERO }, { ...HERO }], tree: null, gold: 0, card: null };
+  let state = { heroes: [{ ...HERO }, { ...HERO }], tree: null, gold: 0, card: null, leader: null };
 
   const scaleOf = (n) => (n.closest(".lw-hint,.lw-tree") ? small : s);
   /** scale is in screen pixels for one pixel of the picture. */
@@ -78,10 +81,10 @@ export function createHud(root, { reducedMotion, inset = {} } = {}) {
   const label = (n, text) => { n.setAttribute("role", "img"); n.setAttribute("aria-label", text); }; // for screen readers only
 
   const heroes = [1, 2].map((slot) => {
-    const box = el("div", "lw-hero", hud), face = el("div", "lw-face", box), medal = el("i", "", face), hearts = el("div", "lw-hearts", face), slotBox = el("div", "lw-slot", box);
+    const box = el("div", "lw-hero", hud), face = el("div", "lw-face", box), medal = el("i", "", face), crown = show(el("i", "lw-crown", face), "crown"), hearts = el("div", "lw-hearts", face), slotBox = el("div", "lw-slot", box);
     const hint = el("div", "lw-hint", hud);
     box.dataset.slot = hint.dataset.slot = slot;
-    return { box, face, medal, hearts: [el("i", "", hearts), el("i", "", hearts)], slot: slotBox, pick: show(el("i", "", slotBox), "pickaxe"), key: el("i", "", slotBox), hint, picture: el("i", "", hint), hintKey: el("i", "", hint) };
+    return { box, face, medal, crown, hearts: [el("i", "", hearts), el("i", "", hearts)], slot: slotBox, pick: show(el("i", "", slotBox), "pickaxe"), key: el("i", "", slotBox), hint, picture: el("i", "", hint), hintKey: el("i", "", hint) };
   });
   const gold = el("div", "lw-gold", hud), coin = show(el("i", "", gold), "coin"), digits = el("div", "lw-digits", gold);
   const tree = el("div", "lw-tree", hud), treeFace = el("i", "", tree), twig = el("div", "lw-twig", tree), card = el("div", "lw-card", hud), cardPicture = el("i", "", card);
@@ -93,15 +96,17 @@ export function createHud(root, { reducedMotion, inset = {} } = {}) {
   const keyOf = (kind, slot, input) => KEYS[kind]?.[input === "pad" ? 2 : slot - 1] ?? null;
 
   function draw() {
+    hud.classList.toggle("lw-led", state.leader !== null);
     state.heroes.forEach((h, i) => {
       const n = heroes[i], slot = i + 1;
+      n.box.hidden = !h.here; n.crown.hidden = state.leader !== i;
       show(n.medal, `hero-${slot}-${h.health}`);
       n.hearts.forEach((x, k) => show(x, k < HEARTS[h.health] ? "heart-full" : "heart-empty"));
       n.slot.hidden = !h.pickaxe;
       show(n.key, keyOf("swing", slot, h.input));
       n.hint.hidden = !h.hint;
       if (h.hint) { show(n.picture, `hint-${h.hint}-${slot}`); show(n.hintKey, keyOf(h.hint, slot, h.input)); label(n.hint, `Player ${slot}: ${h.hint}`); }
-      label(n.box, `Player ${slot}: ${h.health}${h.pickaxe ? ", has the golden pickaxe" : ""}`);
+      label(n.box, `Player ${slot}: ${h.health}${h.pickaxe ? ", has the golden pickaxe" : ""}${state.leader === i ? ", leads" : ""}`);
     });
     const count = String(Math.min(MOST_GOLD, state.gold));
     gold.hidden = !state.gold; write(digits, count); label(gold, `Gold: ${count}`);
@@ -167,6 +172,7 @@ export function createHud(root, { reducedMotion, inset = {} } = {}) {
       to.tree = { ...to.tree, maxHealth: max, health: Math.max(0, Math.min(max, Math.round(to.tree.health ?? max))) };
     }
     if (![null, "reward", "below"].includes(to.card)) throw new Error(`Unknown card "${to.card}"`);
+    if (![null, 0, 1].includes(to.leader)) throw new Error(`Unknown leader "${to.leader}"`);
     if (!Number.isFinite(to.gold)) throw new Error("gold must be a number");
     to.gold = Math.max(0, Math.floor(to.gold));
     const was = state.tree, is = to.tree;
@@ -176,7 +182,7 @@ export function createHud(root, { reducedMotion, inset = {} } = {}) {
   }
 
   /**
-   * One short movement. kind: "hero-1", "hero-2", "tree", "gold", "pickaxe-1", "pickaxe-2".
+   * One short movement. kind: "hero-1", "hero-2", "tree", "gold", "pickaxe-1", "pickaxe-2", "leader".
    * at: { x, y, amount } in pixels from the top left of root. Only "gold" uses it: "+amount" floats up from there.
    */
   function pulse(kind, at) {
@@ -184,6 +190,7 @@ export function createHud(root, { reducedMotion, inset = {} } = {}) {
     const [what, slot] = kind.split("-"), hero = heroes[slot - 1];
     if (what === "hero" && hero) play(hero.face, "lw-hit");
     else if (what === "pickaxe" && hero) play(hero.pick, "lw-pop");
+    else if (what === "leader" && !slot) { if (state.leader !== null) play(heroes[state.leader].crown, "lw-pop"); }
     else if (what === "tree" && !slot) {
       play(treeFace, "lw-hit");
       const cell = lost !== null && twig.children[lost]; lost = null; // only a leaf that set() took away falls, and only once

@@ -8,6 +8,8 @@ export interface HeroState {
   /** Which pictures the prompts use. */
   input: "keys" | "pad";
   hint: Hint | null;
+  /** false: nobody plays this hero, and the corner is empty. A hint still shows, for example "join". Default true. */
+  here: boolean;
 }
 export interface TreeState {
   health: number;
@@ -23,9 +25,14 @@ export interface HudState {
   gold?: number;
   card?: "reward" | "below" | null;
 }
-export type Pulse = "hero-1" | "hero-2" | "tree" | "gold" | "pickaxe-1" | "pickaxe-2";
+/** Apart from HudState, so that a game that gives a whole HudState does not have to know it. */
+export interface HudLeader {
+  /** The hero who leads wears a crown: 0 or 1, as in the portal room. null: no crown. Default null. */
+  leader?: 0 | 1 | null;
+}
+export type Pulse = "hero-1" | "hero-2" | "tree" | "gold" | "pickaxe-1" | "pickaxe-2" | "leader";
 export interface Hud {
-  set(state: HudState): void;
+  set(state: HudState & HudLeader): void;
   /** at: pixels from the top left of root. Only "gold" uses it. */
   pulse(kind: Pulse, at?: { x: number; y: number; amount: number }): void;
   dispose(): void;

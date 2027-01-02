@@ -40,6 +40,8 @@ sheet("clips", two("clip"), 220)
 sheet("reduced-motion", two("calm"), 220)
 for place, title in (("meadow", "Meadow"), ("room", "First room, with the slime")):
     sheet(place, [[(f"{place}-{n}-{m}", f"{title}, {m} camera: {n}") for n in ("face", "back", "punch", "drop")] for m in ("low", "high")], 480, (320, 180, 960, 540))
+sheet("dark-room", [[(f"dark-{look}-{side}-wide-{m}", f"{title}, {m}: {side}") for m in ("low", "high") for side in ("face", "back")] for look, title in (("without", "Without"), ("with", "Now"))], 320, (620, 232, 980, 592))
+sheet("dark-room-portrait", [[(f"dark-{look}-face-tall-{m}", f"{title}, {m}") for look, title in (("without", "Without"), ("with", "Now")) for m in ("low", "high")]], 260)
 film = [Image.open(p).convert("RGB").crop((20, 45, 580, 360)) for p in sorted(raw.glob("film-*.png"))]
 
 

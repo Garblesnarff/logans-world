@@ -14,6 +14,47 @@ import facts from "./nubby.json" with { type: "json" };
 export { facts };
 const HZ = facts.ticksPerSecond, BLEND = 6, COIN = facts.coin, TINY = 0.002, STAR = 12;
 
+/** His own light edge: pale on the outline and on what looks up, so that a black imp reads on a dark floor from above. It is a part of his material, so it needs no light and no second draw. */
+function edge(shader) {
+  const from = "#include <emissivemap_fragment>";
+  shader.fragmentShader = shader.fragmentShader.replace(from, `${from}
+float nubbyEdge = 1. - saturate(dot(normal, normalize(vViewPosition)));
+totalEmissiveRadiance += vec3(.50, .80, .58) * smoothstep(.42, .90, nubbyEdge);`);
+}
+
+/** The normals of his model, one time. */
+function round(T, scene) {
+  scene.traverse((n) => { // half the flat side of the cell, half a ball round the middle of the part
+    if (!n.isMesh || n.geometry.attributes.normal) return;
+    const g = n.geometry, at = g.attributes.position, box = new T.Box3().setFromBufferAttribute(at), mid = box.getCenter(new T.Vector3()), half = box.getSize(new T.Vector3()).multiplyScalar(0.5), a = new T.Vector3(), p = new T.Vector3(), c = new T.Vector3(), out = new Float32Array(at.count * 3), face = /^(Eyes|Mouth)/.test(n.name);
+    for (let i = 0; i < at.count; i += 4) { // four corners make one side
+      a.fromBufferAttribute(at, i); p.fromBufferAttribute(at, i + 1).sub(a); c.fromBufferAttribute(at, i + 2).sub(a); p.cross(c).normalize();
+      for (let k = i; k < i + 4; k++) { c.fromBufferAttribute(at, k).sub(mid).divide(half); if (face) c.set(0, 0.2, -1); c.normalize().multiplyScalar(face ? 3 : 1.3).add(p).normalize().toArray(out, k * 3); }
+    }
+    g.setAttribute("normal", new T.BufferAttribute(out, 3));
+    n.material.flatShading = false; n.material.color.setScalar(1.35);
+  });
+}
+
+/** One load for every kit on the page: his model and his coin. The last kit that goes frees them. */
+const loads = new WeakMap();
+async function load(T, GLTFLoader) {
+  let shared = loads.get(GLTFLoader);
+  if (!shared) {
+    const loader = new GLTFLoader();
+    // Literal addresses: a bundler only emits a file when it can read its name here.
+    shared = { users: 0, ready: null, files: Promise.all([new URL("./nubby.glb", import.meta.url), new URL("./coin.glb", import.meta.url)].map((u) => loader.loadAsync(u.href))).then(([model, things]) => { round(T, model.scene); return (shared.ready = { model, things }); }) };
+    loads.set(GLTFLoader, shared);
+  }
+  shared.users++;
+  const free = () => {
+    if (--shared.users) return;
+    if (loads.get(GLTFLoader) === shared) loads.delete(GLTFLoader);
+    for (const f of Object.values(shared.ready ?? {})) f.scene.traverse((n) => { if (n.isMesh) { n.geometry.dispose(); n.material.dispose(); } });
+  };
+  try { return { ...(await shared.files), free }; } catch (e) { free(); throw e; }
+}
+
 /** Where a coin is, age ticks after it left the tail. Pure numbers, for tests and for the game. */
 export function coinAt({ from, to }, age, reduced = false) {
   const hop = [[0, COIN.land, 0.95], [COIN.land, 48, 0.24], [48, COIN.rest, 0.07]], rest = to.y + COIN.radius + 0.04;
@@ -26,34 +67,23 @@ export function coinAt({ from, to }, age, reduced = false) {
 
 export async function createNubby(T, GLTFLoader, { nubbies = 1, coins = 24, ground = () => null, reducedMotion = false } = {}) {
   for (const [name, n, most] of [["nubbies", nubbies, 8], ["coins", coins, 128]]) if (!Number.isInteger(n) || n < 1 || n > most) throw new RangeError(`${name} must be 1 to ${most}`);
-  const loader = new GLTFLoader();
-  // Literal addresses: a bundler only emits a file when it can read its name here.
-  const [model, things] = await Promise.all([new URL("./nubby.glb", import.meta.url), new URL("./coin.glb", import.meta.url)].map((u) => loader.loadAsync(u.href)));
+  const { model, things, free } = await load(T, GLTFLoader);
   const root = new T.Group(), geometries = new Set(), materials = new Set(), parts = {}, tint = new T.Color(); root.name = "nubby";
-  things.scene.traverse((n) => { if (n.isMesh) { parts[n.name] = n.geometry; geometries.add(n.geometry); materials.add(n.material); } });
+  things.scene.traverse((n) => { if (n.isMesh) { parts[n.name] = n.geometry; } });
   const bright = new T.MeshBasicMaterial({ vertexColors: true }), dark = new T.MeshBasicMaterial({ color: 0x0a0c26, transparent: true, opacity: 0.42, depthWrite: false }), disc = new T.CircleGeometry(1, 10).rotateX(-Math.PI / 2); // the coin is its own light: gold also in the dark
   materials.add(bright); materials.add(dark); geometries.add(disc);
   const pool = (name, geometry, material, count) => { const m = new T.InstancedMesh(geometry, material, count); m.name = name; m.count = 0; m.visible = m.frustumCulled = false; root.add(m); return m; };
   const shadows = pool("Shadow", disc, dark, coins + nubbies), coinMesh = pool("Coin", parts.Coin, bright, coins), stars = pool("Star", parts.Star, bright, nubbies * 2); shadows.renderOrder = -1; stars.setColorAt(0, tint);
   const clips = Object.fromEntries(model.animations.map((c) => [c.name, c.tracks.map((t) => { const cut = t.name.lastIndexOf("."); return { node: t.name.slice(0, cut), prop: t.name.slice(cut + 1), read: t.createInterpolant() }; })]));
-  model.scene.traverse((n) => { // half the flat side of the cell, half a ball round the middle of the part
-    if (!n.isMesh || n.geometry.attributes.normal) return;
-    const g = n.geometry, at = g.attributes.position, box = new T.Box3().setFromBufferAttribute(at), mid = box.getCenter(new T.Vector3()), half = box.getSize(new T.Vector3()).multiplyScalar(0.5), a = new T.Vector3(), p = new T.Vector3(), c = new T.Vector3(), out = new Float32Array(at.count * 3), face = /^(Eyes|Mouth)/.test(n.name);
-    for (let i = 0; i < at.count; i += 4) { // four corners make one side
-      a.fromBufferAttribute(at, i); p.fromBufferAttribute(at, i + 1).sub(a); c.fromBufferAttribute(at, i + 2).sub(a); p.cross(c).normalize();
-      for (let k = i; k < i + 4; k++) { c.fromBufferAttribute(at, k).sub(mid).divide(half); if (face) c.set(0, 0.2, -1); c.normalize().multiplyScalar(face ? 3 : 1.3).add(p).normalize().toArray(out, k * 3); }
-    }
-    g.setAttribute("normal", new T.BufferAttribute(out, 3));
-    n.material.flatShading = false; n.material.color.setScalar(1.35); n.material.needsUpdate = true;
-  });
+  const skins = new Map(), mine = (m) => { if (!skins.has(m)) { const own = m.clone(); own.onBeforeCompile = edge; skins.set(m, own); materials.add(own); } return skins.get(m); }; // a game can change the material of one kit alone
   const all = Array.from({ length: nubbies }, () => {
     const holder = model.scene.clone(true), joints = {};
-    holder.traverse((n) => { joints[n.name] = n; if (n.isMesh) { geometries.add(n.geometry); materials.add(n.material); n.castShadow = true; n.frustumCulled = false; } });
+    holder.traverse((n) => { joints[n.name] = n; if (n.isMesh) { n.material = mine(n.material); n.castShadow = true; n.frustumCulled = false; } });
     holder.visible = false; root.add(holder);
     return { holder, joints, meshes: Object.values(joints).filter((n) => n.isMesh), at: { x: 0, y: 0, z: 0, yaw: 0 }, act: null, last: null };
   });
   const flying = Array(coins).fill(null), eye = new T.Quaternion(), o = new T.Object3D(), q = new T.Quaternion(), v = new T.Vector3();
-  let made = 0;
+  let made = 0, gone = false;
   const point = (p) => { for (const k of ["x", "z"]) if (!Number.isFinite(p?.[k])) throw new TypeError(k + " must be a number"); return { x: p.x, y: p.y ?? ground(p.x, p.z) ?? 0, z: p.z, yaw: p.yaw ?? 0 }; };
   const need = (i) => { if (!all[i]) throw new RangeError("no Nubby " + i); return all[i]; }, time = (t) => { if (!Number.isFinite(t)) throw new TypeError("tick must be a number"); return t; };
   const stamp = (mesh, x, y, z, size) => { if (size <= TINY || mesh.count >= mesh.instanceMatrix.count) return; o.position.set(x, y, z); o.scale.setScalar(size); o.updateMatrix(); mesh.setMatrixAt(mesh.count++, o.matrix); };
@@ -125,7 +155,7 @@ export async function createNubby(T, GLTFLoader, { nubbies = 1, coins = 24, grou
     },
     read() { return { nubbies: all.map((s) => s.act && { ...s.act, ...s.at }), coins: flying.filter((c) => c && !c.done).map(({ id, tick, to, taken }) => ({ id, tick, x: to.x, y: to.y, z: to.z, taken: !!taken })) }; },
     clear() { made = 0; flying.fill(null); for (const s of all) { s.act = s.last = null; s.holder.visible = false; s.at = { x: 0, y: 0, z: 0, yaw: 0 }; } for (const m of [shadows, coinMesh, stars]) { m.count = 0; m.visible = false; } },
-    dispose() { kit.clear(); root.removeFromParent(); for (const m of [shadows, coinMesh, stars]) m.dispose(); for (const x of [...geometries, ...materials]) x.dispose(); },
+    dispose() { if (gone) return; gone = true; kit.clear(); root.removeFromParent(); for (const m of [shadows, coinMesh, stars]) m.dispose(); for (const x of [...geometries, ...materials]) x.dispose(); free(); },
   };
   return kit;
 }

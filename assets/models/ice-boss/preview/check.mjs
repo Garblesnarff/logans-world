@@ -73,6 +73,9 @@ if (!part) {
       }
       { // a clip that starts later, a change in the middle of a change, ice that melts while it spreads, a fifth patch, a raised crack, three heals at once
         const y = (n) => { d.root.updateMatrixWorld(true); return v.setFromMatrixPosition(find(n).matrixWorld).y; }; d.clear(); origin(); d.play("Return", { tick: 40 }); d.sample(39); out.first = [find("IceBoss").parent.visible]; d.sample(90); out.first.push(find("IceBoss").parent.visible);
+        { const all = () => { const l = []; d.root.traverse((n) => { if (n.name && !n.isInstancedMesh) l.push(...n.position.toArray(), ...n.quaternion.toArray()); }); return l; }, rate = (t) => 1 + 0.5 * Math.sin(t / 9); // a speed that changes on each tick
+          d.clear(); origin(); for (let t = 0; t < 5000; t++) d.play("Glide", { tick: t, rate: rate(t) }); d.sample(5000); const long = all(), { act, kept } = d.read(); d.clear(); origin(); d.play("Glide", { tick: act.tick, rate: act.rate }); d.sample(5000); const one = all(); for (let t = 0; t < 99; t++) d.play("Glide", { tick: 5000 + t, rate: act.rate });
+          out.many = [kept, Math.max(...long.map((x, i) => Math.abs(x - one[i]))), d.read().kept]; }
         { const plan = ["Freeze", "Twirl", "Slide", "Hurt", "Healed", "Twirl", "Freeze", "Slide", "Hurt", "Twirl", "Freeze", "Slide"], seen = (from) => plan.map((n, i) => { d.clear(); origin(); plan.forEach((m, j) => { if (j >= from(i) && j <= i) d.play(m, { tick: j * 200 }); }); d.sample(i * 200 + 30); return at(i * 200 + 30); }); const alone = seen((i) => Math.max(0, i - 1)); d.clear(); origin(); plan.forEach((m, j) => d.play(m, { tick: j * 200 })); out.plan = plan.filter((m, j) => at(j * 200 + 30) !== alone[j]).length; d.sample(30); out.plan += find("WarningFreeze-edge").visible ? 0 : 1; }
         d.clear(); origin(); d.play("Glide", { tick: 0 }); d.sample(50); const stroke = find("Skirt").quaternion.y; d.play("Glide", { tick: 100, rate: 2 }); d.sample(50); out.ahead = Math.abs(find("Skirt").quaternion.y - stroke);
         d.clear(); origin(); d.play("Idle", { tick: 0 }); d.sample(40); const calm = y("Crown"); d.play("Beaten", { tick: 100 }); d.sample(40); out.early = Math.abs(y("Crown") - calm);
@@ -103,6 +106,7 @@ if (!part) {
     ok(r.early < 1e-6 && r.jump < 0.35, `a clip that starts later changes nothing before its tick, and a new clip in the middle of a change does not jump (crown at most ${r.jump.toFixed(2)} m in a tick)`);
     ok(r.melt[0] > 1 && r.melt[0] > r.melt[1] && r.melt[2] > 0 && r.melt[3] === 0 && r.fifth && r.puffs[0] === 56 && r.puffs[0] < r.puffs[1], `melt() works while the ice spreads (${r.melt.map((n) => n.toFixed(2)).join(", ")} m), a fifth patch takes the place of a melted one, a patch can be on a high floor, and the snow of four patches fits`);
     ok(r.raised.every((y) => y > 2), "a crack on a high floor has its mixture and bubbles there");
+    ok(r.many[0] === 256 && r.many[1] < 1e-4 && r.many[2] === 1, `a Glide with a new rate on each of 5,000 ticks keeps ${r.many[0]} calls, and the pose is the same as that of one call (${r.many[1].toExponential(0)}). The same rate again adds nothing`);
     ok(!r.first[0] && r.first[1], "it is not to see before the tick of its first clip, and it is there after it");
     ok(r.plan === 0 && r.ahead < 1e-6, "twelve clips that are scheduled ahead all stay, each with its warning. A speed that changes later changes nothing before its tick");
     ok(r.low[2] === 0, "it has exactly one face on each tick, in all clips");

@@ -172,7 +172,7 @@ FACES = {  # its left eye (the right one is the mirror), 4 or 5 wide. Then the m
     "Open": ([" ww ", "wwww", "wokw", "wokw", "wokw", " ww "], ["k   k", "kkkkk", " ppp "]),
     "Shut": (["    ", "    ", "    ", "k  k", "kkkk", "    "], ["     ", " kkk ", "     "]),
     "Dizzy": ([" ooo ", "owwwo", "wwowo", "wowwo", "woooo", "     "], ["kkkkk", "kkkkk", "kqqqk", " qqq "]),  # spirals, and the tongue hangs out: no X eyes, no teeth, or it is a skull
-    "Wide": (["wwww", "wwww", "wkkw", "wkkw", "wwww", "wwww"], [" kkk ", " kpk ", " kkk "]),
+    "Wide": ([" kkk ", "kwwwk", "kwwwk", "kwkwk", "kwwwk", " kkk "], [" kkk ", " kpk ", " kkk "]),
     "Happy": (["    ", " kk ", "kkkk", "k  k", "k  k", "    "], ["kkkkk", "kpppk", " kkk "]),
     "Under": (["    "] * 6, ["kkkkk", "kpppk", " kkk "]),  # the crown is over its eyes, and it laughs
     "Puff": (["kk  ", "kkkk", " lkk", "wokw", "wokw", " ww "], ["ppkpp", "ppkpp", "     "]),

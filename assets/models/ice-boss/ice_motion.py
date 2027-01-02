@@ -146,6 +146,6 @@ def nodes(p, at):
     for k in range(3):
         out[f"Tail{k}"] = (at[f"Tail{k}"], Quaternion(Z, r(-p["wag"] * (1 if k else .6))) @ Quaternion(X, r(-(p["tail"] if k == 0 else p["curl"]))), one(1))
     for n in EYES:
-        out["Eyes" + n] = (at["Eyes"], Quaternion(), one(1 if p["eyes"] == n else tiny))
+        out["Eyes" + n] = (at["Eyes"], Quaternion(), one((1.28 if n == "Dizzy" else 1) if p["eyes"] == n else tiny))
     out["Frost"] = (V((0, 0, 0)), Quaternion(), V((max(tiny, p["glow"]), 1, 1)))  # no picture: ice-boss.js reads the light from its scale
     return out

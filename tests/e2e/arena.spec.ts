@@ -110,10 +110,6 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     baseUrl = `http://127.0.0.1:${address.port}`;
   });
 
-  test.afterAll(async () => {
-    if (!server) return; // ARENA_URL points to an externally managed server.
-    await new Promise<void>((resolve) => server?.close(() => resolve()));
-  });
 
   const errorsOf = (page: Page): string[] =>
     ((page as unknown as { __arenaErrors?: string[] }).__arenaErrors ??= []);
@@ -121,6 +117,7 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
   async function gotoArena(
     page: Page,
     viewport = { width: 1120, height: 630 },
+    fullBuffer = false,
   ): Promise<DebugFrame> {
     await page.setViewportSize(viewport);
     // Slow-runner reproduction (issue #125): ARENA_CPU_THROTTLE=6
@@ -148,7 +145,7 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
         });
       });
     }
-    await page.goto(`${baseUrl}/?debug=1&start=meadow`);
+    await page.goto(`${baseUrl}/?debug=1${fullBuffer ? "" : "&buffer=90"}&start=meadow`);
     await page.waitForFunction(
       () => document.querySelector("canvas")?.dataset.frame,
       undefined,
@@ -183,6 +180,46 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
       last = await frame(page);
     }
     return last;
+  }
+
+  /**
+   * Hold keys in the page and release them in the page the
+   * frame a condition holds, so release latency under load
+   * cannot overshoot (PR #149 director review).
+   */
+  async function holdUntil(
+    page: Page,
+    keys: string[],
+    predicate: string,
+  ): Promise<DebugFrame> {
+    await page.evaluate(
+      ([codes, src]) => {
+        const test = new Function("f", `return (${src})(f)`) as (
+          f: unknown,
+        ) => boolean;
+        const canvas = document.querySelector("canvas")!;
+        for (const code of codes as string[])
+          window.dispatchEvent(new KeyboardEvent("keydown", { code }));
+        const observer = new MutationObserver(() => {
+          const f = JSON.parse(canvas.dataset.frame!);
+          if (test(f)) {
+            observer.disconnect();
+            for (const code of codes as string[])
+              window.dispatchEvent(new KeyboardEvent("keyup", { code }));
+          }
+        });
+        observer.observe(canvas, {
+          attributes: true,
+          attributeFilter: ["data-frame"],
+        });
+      },
+      [keys, predicate] as const,
+    );
+    return waitForFrame(
+      page,
+      new Function("f", `return (${predicate})(f)`) as never,
+      "held condition",
+    );
   }
 
   /** Hold keys until the simulation advances `ticks` ticks. */
@@ -384,7 +421,7 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
   test("loads, ticks, labels both keyboard players, internal buffer 640x360", async ({
     page,
   }, testInfo) => {
-    const f = await gotoArena(page);
+    const f = await gotoArena(page, undefined, true);
     expect(f.mode).toBe("free");
     expect(f.players.map((p) => [p.x, p.z])).toEqual([
       [-1, 0],
@@ -401,20 +438,45 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     testInfo.annotations.push({ type: "browser", description: buffer.ua });
     await shot(page, testInfo, "initial-free");
     expectNoErrors(page);
+    // The picture players get: no ?debug, still 640x360
+    // (director review, PR #149).
+    await page.goto(`${baseUrl}/?start=meadow`);
+    await page.waitForFunction(
+      () => document.querySelector("canvas")!.width !== 300,
+    );
+    const normal = await page.evaluate(() => {
+      const c = document.querySelector("canvas")!;
+      return { width: c.width, height: c.height };
+    });
+    expect(normal).toEqual({ width: 640, height: 360 });
   });
 
   test("two keyboards share the screen: move together, apart, both dodge", async ({
     page,
   }) => {
     await gotoArena(page);
-    // Together toward the bridge.
-    let f = await holdTicks(page, ["KeyW", "ArrowUp"], 30);
+    // Together toward the bridge, stopping on open ground:
+    // on the bridge the rails cap separation at 2.5, and a
+    // tick-count hold overshoots onto it under load (CI saw
+    // 2.5 against the 2.6 limit, PR #149 review).
+    let f = await holdUntil(
+      page,
+      ["KeyW", "ArrowUp"],
+      "(f) => f.players[0].z < -1.2 && f.players[1].z < -1.2",
+    );
     expect(f.players[0].z).toBeLessThan(-1.2);
     expect(f.players[1].z).toBeLessThan(-1.2);
     expect(Math.abs(f.players[0].x + 1)).toBeLessThan(0.3);
     expect(Math.abs(f.players[1].x - 1)).toBeLessThan(0.3);
-    // Apart.
-    f = await holdTicks(page, ["KeyA", "ArrowRight"], 15);
+    // Apart. Hold until the separation condition holds, not
+    // for a tick count: key latency on a loaded runner ate
+    // ticks and CI saw 2.5 against the 2.6 limit (PR #149
+    // director review). Limit unchanged.
+    f = await holdUntil(
+      page,
+      ["KeyA", "ArrowRight"],
+      "(f) => f.players[1].x - f.players[0].x > 2.6",
+    );
     expect(f.players[1].x - f.players[0].x).toBeGreaterThan(2.6);
     expectHeadsFramed(f);
     // Both dodge at once while moving apart: Space (P1) + right

@@ -140,10 +140,6 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     baseUrl = `http://127.0.0.1:${address.port}`;
   });
 
-  test.afterAll(async () => {
-    if (!server) return; // ARENA_URL points to an externally managed server.
-    await new Promise<void>((resolve) => server?.close(() => resolve()));
-  });
 
   const errors = new WeakMap<Page, string[]>();
   const frame = (page: Page) =>
@@ -159,7 +155,7 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
       ),
     );
 
-  async function open(page: Page, { meadow = false, hard = false, size = WIDE } = {}) {
+  async function open(page: Page, { meadow = false, hard = false, size = WIDE, full = false } = {}) {
     const seen: string[] = [];
     errors.set(page, seen);
     page.on("pageerror", (e) => seen.push(`pageerror: ${e.message}`));
@@ -171,7 +167,7 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
       if (r.status() >= 400) seen.push(`${r.status()}: ${r.url()}`);
     });
     await page.setViewportSize(size);
-    await page.goto(`${baseUrl}/?debug=frame${meadow ? "&start=meadow" : ""}${hard ? "&spell=hard" : ""}`);
+    await page.goto(`${baseUrl}/?debug=frame${full ? "" : "&buffer=90"}${meadow ? "&start=meadow" : ""}${hard ? "&spell=hard" : ""}`);
     const f = await until(
       page,
       "the game to load",
@@ -308,10 +304,10 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
           const canvas = document.querySelector("canvas")!;
           const observer = new MutationObserver(() => {
             observer.disconnect();
-            const copy = Object.assign(document.createElement("canvas"), { width: 160, height: 90 }),
+            const copy = Object.assign(document.createElement("canvas"), { width: canvas.width, height: canvas.height }),
               g = copy.getContext("2d")!;
-            g.drawImage(canvas, 0, 0, 160, 90);
-            const { data } = g.getImageData(0, 0, 160, 90);
+            g.drawImage(canvas, 0, 0);
+            const { data } = g.getImageData(0, 0, copy.width, copy.height);
             let open = 0;
             for (let i = 3; i < data.length; i += 4) if (data[i] < 255) open++;
             resolve(open);
@@ -419,7 +415,9 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
   test("a hero whom the tree hurt gets well on the warm rug, and the HUD shows full hearts", async ({
     page,
   }, info) => {
-    await open(page, { meadow: true });
+    // Full size: the see-through check below counts pixels,
+    // and at 90px it can miss a small hole (PR #149 review).
+    await open(page, { meadow: true, full: true });
     await view(page, "low");
     let f = await getHurt(page, (f) => f.home.pips.some((p) => p < 3));
     const who = f.home.pips.findIndex((p) => p < 3);

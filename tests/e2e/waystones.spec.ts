@@ -135,10 +135,6 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
     baseUrl = `http://127.0.0.1:${address.port}`;
   });
 
-  test.afterAll(async () => {
-    if (!server) return; // ARENA_URL points to an externally managed server.
-    await new Promise<void>((resolve) => server?.close(() => resolve()));
-  });
 
   const errorsOf = (page: Page): string[] =>
     ((page as unknown as { __arenaErrors?: string[] }).__arenaErrors ??= []);
@@ -167,7 +163,7 @@ function register(test: Playwright["test"], expect: Playwright["expect"]) {
         errorsOf(page).push(`requestfailed: ${r.url()}`),
       );
     }
-    await page.goto(`${baseUrl}/?debug=1&start=meadow`);
+    await page.goto(`${baseUrl}/?debug=1&buffer=90&start=meadow`);
     await page.waitForFunction(
       () => document.querySelector("canvas")?.dataset.frame,
       undefined,

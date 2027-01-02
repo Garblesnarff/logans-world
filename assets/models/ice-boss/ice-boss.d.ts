@@ -31,7 +31,7 @@ export interface IceBoss {
   facts: IceBossFacts;
   /** yaw 0: the face looks along -Z. Call it each frame while it moves. y: without it, the ground. */
   place(at: { x: number; z: number; y?: number; yaw?: number }): void;
-  /** then: the loop after the clip. Without it: next in ice-boss.json. In the mixture, Hurt and Healed go back to Stuck. rate for Glide: speed / 2.5. metres for Slide: a shorter way. */
+  /** You can schedule clips ahead, in the order of their ticks: all stay until clear(). A call removes the clips that start later than its tick. Before the tick of the first clip the boss is not to see. then: the loop after the clip. Without it: next in ice-boss.json. In the mixture, Hurt and Healed go back to Stuck. rate for Glide: speed / 2.5. metres for Slide: a shorter way. */
   play(clip: Clip, o: { tick: number; rate?: number; then?: Loop; metres?: number }): void;
   /** Hearts fly from the tree to its chest. Returns the tick on which the first one arrives. */
   heal(o: { tick: number; from: Point; hearts?: number }): number;

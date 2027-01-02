@@ -93,8 +93,8 @@ export async function createIceBoss(T, GLTFLoader, { reducedMotion = false, grou
   }
   /** The picture of clip i of the list on a tick, and how deep it stands. A new clip starts from what was to see when it began, also in the middle of another change. */
   function show(i, tick) {
-    const act = acts[i], n = now(act, tick), share = (tick - act.start + 1) / BLEND, deep = low(act, n);
-    if (i && share < 1 && !now(acts[i - 1], act.start).over) { const was = show(i - 1, act.start); pose(n, Math.max(0, share)); return mix(was, deep, Math.max(0, share)); }
+    const act = acts[i], n = now(act, tick), share = (tick - act.born + 1) / BLEND, deep = low(act, n);
+    if (act.from >= 0 && share < 1 && !now(acts[act.from], act.born).over) { const was = show(act.from, act.born); pose(n, Math.max(0, share)); return mix(was, deep, Math.max(0, share)); }
     if (n.from && (n.into + 1) / BLEND < 1) { const f = (n.into + 1) / BLEND, was = { name: n.from, k: facts.clips[n.from].ticks }; pose(was, 1); pose(n, f); return mix(low(act, was), deep, f); } // not the usual loop after this clip: go over into it
     pose(n, 1); return deep;
   }
@@ -152,12 +152,13 @@ export async function createIceBoss(T, GLTFLoader, { reducedMotion = false, grou
     place(p) { at = { x: num(p?.x, "x"), z: num(p?.z, "z"), y: num(p.y ?? ground(p.x, p.z) ?? 0, "y"), yaw: num(p.yaw ?? 0, "yaw") }; },
     /** Starts a clip. metres: for Slide, a shorter way, when a wall or the lava is near. The old pose goes over into it in 8 ticks. then: the loop after it. Without it: the one in ice-boss.json. */
     play(name, { tick, rate = 1, then, metres = SLIDE.length } = {}) {
-      num(tick, "tick"); const before = acts.filter((a) => a.start <= tick), act = before.at(-1), c = facts.clips[name], inGoo = !!act && held(act, now(act, tick)), next = then ?? (inGoo && ["Hurt", "Healed"].includes(name) ? "Stuck" : c?.next ?? null);
+      num(tick, "tick"); const act = acts.findLast((a) => a.start <= tick), c = facts.clips[name], inGoo = !!act && held(act, now(act, tick)), next = then ?? (inGoo && ["Hurt", "Healed"].includes(name) ? "Stuck" : c?.next ?? null);
       if (!c || (next && !facts.clips[next]?.loop)) throw new Error(`no clip ${name}, or ${next} is not a loop`);
       if (!(metres > 0 && metres <= SLIDE.length)) throw new RangeError("metres must be more than 0 and at most " + SLIDE.length);
       if (!(rate > 0)) throw new RangeError("rate must be more than 0");
-      if (name === act?.name && c.loop) { acts = [...before.slice(0, -1), { ...act, tick: tick - Math.max(0, tick - act.tick) * act.rate / rate, rate }]; return; } // the same loop at another speed: the stroke goes on from where it is
-      acts = [...before.slice(-5), { name, tick, rate, metres, then: next, start: tick, goo: name === "Stuck" || (inGoo && (HELD.includes(name) || name === "Exit")) }]; // hit, healed or beaten in the mixture: it still holds the boss, until Exit or a clip in which it is free
+      while (acts.length && acts.at(-1).start > tick) acts.pop(); // the newest call wins: clips that start later are gone. All others stay until clear()
+      if (name === act?.name && c.loop) { if (rate !== act.rate) acts.push({ ...act, start: tick, tick: tick - Math.max(0, tick - act.tick) * act.rate / rate, rate }); return; } // the same loop at another speed: the stroke goes on from where it is
+      acts.push({ name, tick, rate, metres, then: next, start: tick, born: tick, from: acts.length - 1, goo: name === "Stuck" || (inGoo && (HELD.includes(name) || name === "Exit")) }); // hit, healed or beaten in the mixture: it still holds the boss, until Exit or a clip in which it is free
     },
     /** Hearts fly from the tree to its chest. Returns the tick on which the first one arrives. */
     heal({ tick, from, hearts = 4 }) { num(tick, "tick"); for (const k of ["x", "y", "z"]) num(from?.[k], k); if (links.length > 2) links.shift(); links.push({ tick, from: { x: from.x, y: from.y, z: from.z }, hearts: Math.min(6, Math.max(1, hearts)) }); return tick + HEAL.travel; },
@@ -168,7 +169,7 @@ export async function createIceBoss(T, GLTFLoader, { reducedMotion = false, grou
     view(camera) { fx.view(camera); },
     sample(tick) {
       fx.begin(); hide();
-      const i = Math.max(0, acts.findLastIndex((a) => a.start <= tick)), act = acts[i] ?? null, n = act && now(act, tick); holder.visible = !!act && !n.over;
+      const i = acts.findLastIndex((a) => a.start <= tick), act = acts[i] ?? null, n = act && now(act, tick); holder.visible = !!act && !n.over;
       if (holder.visible) {
         holder.position.set(at.x, at.y, at.z); holder.rotation.y = at.yaw;
         holder.position.y -= show(i, tick);

@@ -6,6 +6,7 @@ export interface Place { x: number; y?: number; z: number; turn?: number; size?:
 export interface Grotto {
   root: Three.Group;
   /** The places without ice, for createIceFloor and for onIce. */
+  /** Only for previews. `mixed` is true as soon as mix() is called, before the mixture covers the lava. In the game the rules own the list of holes. */
   holes(): Hole[];
   /** Water flies from one place to the other. ticks: how long it runs. Returns the tick on which the first drop lands. */
   pour(o: { tick: number; from: Point; to: Point; ticks?: number }): number;

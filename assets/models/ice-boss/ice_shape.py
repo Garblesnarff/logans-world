@@ -167,17 +167,17 @@ def mitten(s=1):
     return cells
 
 
-FACES = {  # its left eye (the right one is the mirror), 4 wide. Then the mouth. k: ink, w: white, o: iris, l: lid, p: tongue
+FACES = {  # its left eye (the right one is the mirror), 4 or 5 wide. Then the mouth. k: ink, w: white, o: iris, l: lid, p: tongue, q: light tongue
     "Proud": (["kk  ", "llkk", "llll", "wokw", "wokw", " ww "], ["k    ", "kk  k", " kkk "]),
     "Open": ([" ww ", "wwww", "wokw", "wokw", "wokw", " ww "], ["k   k", "kkkkk", " ppp "]),
     "Shut": (["    ", "    ", "    ", "k  k", "kkkk", "    "], ["     ", " kkk ", "     "]),
-    "Dizzy": (["k  k", "k  k", " kk ", " kk ", "k  k", "k  k"], ["k k k", "kkkkk", "     "]),
+    "Dizzy": ([" ooo ", "owwwo", "wwowo", "wowwo", "woooo", "     "], ["kkkkk", "kkkkk", "kqqqk", " qqq "]),  # spirals, and the tongue hangs out: no X eyes, no teeth, or it is a skull
     "Wide": (["wwww", "wwww", "wkkw", "wkkw", "wwww", "wwww"], [" kkk ", " kpk ", " kkk "]),
     "Happy": (["    ", " kk ", "kkkk", "k  k", "k  k", "    "], ["kkkkk", "kpppk", " kkk "]),
     "Under": (["    "] * 6, ["kkkkk", "kpppk", " kkk "]),  # the crown is over its eyes, and it laughs
-    "Puff": (["kk  ", " kk ", "  kk", "  kk", " kk ", "kk  "], ["ppkpp", "ppkpp", "     "]),
+    "Puff": (["kk  ", "kkkk", " lkk", "wokw", "wokw", " ww "], ["ppkpp", "ppkpp", "     "]),
 }
-INKS = {"k": "ink", "w": "eye", "o": "iris", "l": "lid", "p": "tongue"}
+INKS = {"k": "ink", "w": "eye", "o": "iris", "l": "lid", "p": "tongue", "q": "cheek"}
 
 
 def face(name):
@@ -188,13 +188,13 @@ def face(name):
         y = front(cells, x, z)
         if c != " " and y is not None and y > 0:
             out[(x, max(y, 4) + 1, z)] = INKS[c]
-    for s in (-1, 1):  # one free column between the eyes: x -5 to -2 and 2 to 5
+    for s in (-1, 1):  # three free columns between the eyes: x 2 to 5, or 2 to 6
         for j, row in enumerate(eye):
             for i, c in enumerate(row):
-                put(s * (5 - i), 9 - j, c)
+                put(s * (1 + len(row) - i), 9 - j, c)
     for j, row in enumerate(mouth):
         for i, c in enumerate(row):
-            put(i - 2, 2 - j, c)
+            put(i - 2, len(mouth) - 1 - j, c)
     return out
 
 

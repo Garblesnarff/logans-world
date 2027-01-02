@@ -24,6 +24,24 @@ Everything in this table is a **proposal**:
 | 10 | How does it lose? | It runs out of speed like a top, falls on its side, and the crown slips over its eyes. Then it laughs and waves. It can come back |
 | 11 | What does it do when it comes back in a new role? | Idea only, not built: it freezes water, so that the heroes can cross it |
 
+## Ask Logan: show this, say this
+
+Open the picture, say the words, and write down his own words. Each answer can be no.
+
+| | Show | Say |
+|---|---|---|
+| 1 | `captures/moving.webp` | "What is its name? Is it Spinsicle, King Brrr or Slippy Whirl? Or do you have a better name?" |
+| 2 | `captures/three-ideas.webp` | "Here are three ice bosses. Which one do you want?" |
+| 3 | `captures/scale.webp` | "Here it is beside the tree and the dragon. Is it big enough?" |
+| 4 | `captures/moving.webp` | "How does it move? Do you like that?" |
+| 5 | `captures/ice.webp` | "It breaks a big crystal, and the floor is ice. Is that how you want it?" |
+| 6 | `captures/spun.webp` | "It spins you round two times, and then you are both dizzy. Is that fun, or too much?" |
+| 7 | `captures/tells.webp`, the right column | "Here it gets ready to slide at you. Do you want it to do that?" |
+| 8 | `captures/ice.webp`, the pictures beside the lava | "What happens to the ice beside the lava?" Then: "Here it melts. Is that right?" |
+| 9 | `captures/faces.webp` | "Is it funny, or is it scary? What is this face?" Point at Dizzy |
+| 10 | `captures/lose.webp` | "You win! It falls over, and its crown slips over its eyes. Do you like that?" |
+| 11 | The blue spring in `captures/ground.webp` | "When it comes back, what can it do? Can it freeze the water, so that you can walk on it?" |
+
 ## Pictures
 
 | | |
@@ -60,6 +78,7 @@ boss.clear(); boss.dispose();
 
 All numbers are in `ice-boss.json`: size, clips, cues, attacks, ice, sockets and the mixture. Ticks are 60 in a second. The types are in the `.d.ts` files.
 
+- **Before its first clip it is not to see.** This is intended: play `Return` or `Idle` when it must be there. You can schedule clips ahead, in the order of their ticks, and all stay until `clear()`. A call removes the clips that start later than its tick.
 - **Who is hit is a game decision.** The JSON gives the circle or the lane of each attack and the ticks of its tell and its strike. The picture has the same shape.
 - **Freeze**: circle of 3.4 m, tell 0 to 60, strike 60 to 90. **Twirl**: circle of 3 m, tell 0 to 48, strike 48 to 66, the hero is held from 66 to 112. **Slide**: lane of 7 by 3.4 m, tell 0 to 44, strike 44 to 74.
 - The game moves the boss. `slideAt(k)` and `turnAt(k)` tell how far. For a shorter slide give `metres` to `play` too.
@@ -70,6 +89,30 @@ All numbers are in `ice-boss.json`: size, clips, cues, attacks, ice, sockets and
 - In the mixture play `Stuck`. `Hurt` and `Healed` then go back to `Stuck`. The mixture stays until `Exit`, or until the game plays a clip in which it is free.
 - With reduced motion it does not spin, the hero is lifted but not turned, and a full ring of snowflakes shows the circle.
 
+### What the rules must provide
+
+| | The rules decide | The kit gives |
+|---|---|---|
+| The boss | Its position and yaw on each tick, and which clip starts when | `place`, `play`, `slideAt`, `turnAt` |
+| The heroes | Who is hit, who is caught and at which angle, who slides on the ice and how | Shapes and ticks in `attacks`, `onIce`, `holdAt`, the hero clips |
+| The ice | The list of patches: tick, x, z, y. **At most four at one time**. The rules must use the same limit, or the picture and the rules differ | `freeze`, `melt`, `iceAt`, `read` |
+| The holes | The list of lava and mixture places, and the tick on which lava becomes mixture | `floor.holes(list)` draws the edge of that list |
+| The throw | Where a hero goes after the spin, and that a wall or lava stops the way | 2.5 m in 30 ticks is a proposal |
+| The mixture | That the boss is caught in it, for how long, and how it comes out | `Stuck`, `Exit` |
+| The heal | When the tree heals, how much, and what stops it | `heal`, `Healed` |
+| The defeat | When it has lost, and if it comes back | `Defeat`, `Beaten`, `Return` |
+
+- **The rules own the holes, not the kit.** `grotto.holes()` is only for previews. It says `mixed` as soon as `mix()` is called, but the picture of the mixture needs more ticks to cover the lava. In the game, give the list of the rules to both `onIce` and `floor.holes`.
+- **Little time to walk out.** A hero walks 4 m in a second. From the centre of the circle, with no time to react:
+
+| | The way out | The hero walks in the tell | To spare |
+|---|---|---|---|
+| Twirl | 3.0 m | 3.2 m in 48 ticks | 3 ticks |
+| Freeze | 3.4 m | 4.0 m in 60 ticks | 9 ticks |
+
+  A child needs more than that. The rules can start an attack only when the hero is not near the centre, let a dodge get out, or wait longer before the strike. This needs a play test.
+- **The catch is a jump.** At tick 66 `holdAt` puts a caught hero on a circle of 2.3 m, wherever they stood. The rules can move the hero there between ticks 48 and 66, so that the camera and the picture do not jump.
+
 **The heroes.** `../adventurers/player-1-ice.glb` and `player-2-ice.glb` hold only three clips each, for the skeleton of the heroes that are there already: `IceSlide` (loop, 48 ticks), `IceSpun` (loop, 32) and `IceDizzy` (60, ends in `Idle`). `../adventurers/ice.json` has the numbers. Load them and give the clips to the mixer of the hero. No old file of the heroes is changed.
 
 **The ground patch.** `createGrotto` gives floor, ice blocks, a lava crack and a spring with water. It is for previews. It does not decide the plan of a dungeon.
@@ -78,7 +121,7 @@ All numbers are in `ice-boss.json`: size, clips, cues, attacks, ice, sockets and
 
 | | |
 |---|---|
-| Files | boss 764 KB, effects 50 KB, ground patch 300 KB, hero clips 38 KB each |
+| Files | boss 768 KB, effects 50 KB, ground patch 300 KB, hero clips 38 KB each |
 | The boss adds, with its shadow | 27 draw calls and 17,720 triangles. In an attack at most 36 and 24,320 |
 | The ice adds | 5 draw calls and 4,826 triangles for one patch |
 | The ground patch adds | 16 draw calls and 53,772 triangles |
@@ -94,6 +137,6 @@ Blender 5.3.1 as the Python module `bpy`, with `numpy` and `Pillow`. Run `python
 ## Not tested
 
 - Logan has not seen it. Nobody knows yet if a five-year-old says "ice", finds it funny, or understands the twirl.
-- It was not played. The tells give a walking hero time to get out from the middle, by calculation only.
+- It was not played. The tells give a walking hero a little time to get out from the middle, by calculation only.
 - It was not tested on a phone, on a television, or with a graphics card. The heroes' clips were not tested in the game.
 - There is no sound.

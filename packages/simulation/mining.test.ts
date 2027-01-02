@@ -1083,7 +1083,7 @@ describe("createMining, stepMining, resetMining, and replayMining", () => {
     expect(state.breakables.props[0].broken).toBe(true);
   });
 
-  test("issue #146 (3): on four touching ore cubes, published aimTargetPropId always matches strike hitPropId", () => {
+  test("issue #146 (3): on four touching ore cubes, state.swings[0].aimTargetPropId matches strike hitPropId on every tick from press to strike", () => {
     // Four 512 mm ore cubes touching along shared faces (2x2 wall or 4-cube seam)
     const fourOre: readonly MiningPropSpec[] = [
       { propId: "ore-0", material: "ore", minMm: { x: -1024, y: 550, z: -512 } },
@@ -1100,22 +1100,196 @@ describe("createMining, stepMining, resetMining, and replayMining", () => {
       const x = -1.6 + rand() * 3.2;
       const z = 0.05 + rand() * 1.4;
       const angle = (rand() - 0.5) * Math.PI * 1.5;
-      const run = runFullSwing(createMining(fourOre), fourOre, [
-        minerAt(1, x, z, Math.sin(angle), -Math.cos(angle), {
-          swingPressed: true,
-          swingId: `touch-${i}`,
-        }),
+      const fx = Math.sin(angle);
+      const fz = -Math.cos(angle);
+      let state = createMining(fourOre);
+      const aimByTick: (string | null)[] = [];
+
+      // Press tick (age 0)
+      const press = stepMining(state, fourOre, [
+        minerAt(1, x, z, fx, fz, { swingPressed: true, swingId: `touch-${i}` }),
       ]);
-      const started = run.events.find((e) => e.type === "swingStarted");
-      const struck = run.strikeTickEvents.find((e) => e.type === "swingStruck");
+      state = press.state;
+      const started = press.events.find((e) => e.type === "swingStarted");
       expect(started?.type).toBe("swingStarted");
+      aimByTick.push(state.swings[0].aimTargetPropId);
+
+      // Windup ticks (age 1 .. windupTicks - 1) and strike tick (age = windupTicks)
+      let strikeEvents: readonly MiningEvent[] = [];
+      for (let t = 1; t <= mining.windupTicks; t++) {
+        const step = stepMining(state, fourOre, [minerAt(1, x, z, fx, fz)]);
+        state = step.state;
+        aimByTick.push(state.swings[0].aimTargetPropId);
+        if (t === mining.windupTicks) strikeEvents = step.events;
+      }
+
+      const struck = strikeEvents.find((e) => e.type === "swingStruck");
       expect(struck?.type).toBe("swingStruck");
       if (started?.type === "swingStarted" && struck?.type === "swingStruck") {
         expect(started.aimTargetPropId).toBe(struck.hitPropId);
+        for (const aim of aimByTick) {
+          expect(aim).toBe(struck.hitPropId);
+        }
         if (struck.hitPropId !== null) hitsChecked += 1;
       }
     }
     expect(hitsChecked).toBeGreaterThan(20);
+  });
+
+  test("PR #153 review (2 & 4): seam repro (0.137, -9.229) facing (-0.994, -0.109) and max-reach fallback on touching cubes stay on aimed cube, within reach, within 27° half-arc, and carve solid voxels", () => {
+    // 1. Room ore seam from layout.js: cores at x = -1.768, -1.256, -0.744, -0.232, y = 0.806, z = -9.95, coreSize = 0.512
+    const seam: readonly MiningPropSpec[] = [
+      { propId: "ore-0", material: "ore", minMm: { x: -2024, y: 550, z: -10206 } },
+      { propId: "ore-1", material: "ore", minMm: { x: -1512, y: 550, z: -10206 } },
+      { propId: "ore-2", material: "ore", minMm: { x: -1000, y: 550, z: -10206 } },
+      { propId: "ore-3", material: "ore", minMm: { x: -488, y: 550, z: -10206 } },
+    ];
+    const sizeMm = { x: 512, y: 512, z: 512 };
+    const reachMm = Math.round(mining.reachMetres * 1000);
+    const halfArcRad = ((mining.aimHelpArcDegrees * Math.PI) / 180) / 2;
+
+    const assertFourHits = (
+      props: readonly MiningPropSpec[],
+      heroX: number,
+      heroZ: number,
+      fx: number,
+      fz: number,
+      idPrefix: string,
+      checkArc: boolean,
+    ): boolean => {
+      const stones = new Map(props.map((p) => [p.propId, new Stone()]));
+      const heroMmX = Math.round(heroX * 1000);
+      const heroMmZ = Math.round(heroZ * 1000);
+      const fLen = Math.hypot(fx, fz);
+      const nfx = fx / fLen;
+      const nfz = fz / fLen;
+      let state = createMining(props);
+      let enteredFallback = false;
+
+      for (let hit = 1; hit <= 4; hit++) {
+        const run = runFullSwing(state, props, [
+          minerAt(1, heroX, heroZ, fx, fz, {
+            swingPressed: true,
+            swingId: `${idPrefix}-${hit}`,
+          }),
+        ]);
+        state = run.state;
+        const started = run.events.find((e) => e.type === "swingStarted");
+        const struck = run.strikeTickEvents.find((e) => e.type === "swingStruck");
+        const carve = run.strikeTickEvents.find((e) => e.type === "carve");
+        expect(started?.type).toBe("swingStarted");
+        expect(struck?.type).toBe("swingStruck");
+        expect(carve?.type).toBe("carve");
+        if (
+          started?.type === "swingStarted" &&
+          struck?.type === "swingStruck" &&
+          carve?.type === "carve"
+        ) {
+          // Must never flip to a neighbour cube
+          expect(struck.hitPropId).toBe(started.aimTargetPropId);
+          expect(carve.propId).toBe(started.aimTargetPropId);
+
+          // Segment endpoints must stay within reachMetres of hero (1 mm integer rounding tolerance)
+          expect(
+            Math.hypot(struck.segment.startMm.x - heroMmX, struck.segment.startMm.z - heroMmZ),
+          ).toBeLessThanOrEqual(reachMm + 1);
+          expect(
+            Math.hypot(struck.segment.endMm.x - heroMmX, struck.segment.endMm.z - heroMmZ),
+          ).toBeLessThanOrEqual(reachMm + 1);
+
+          const sdx = struck.segment.endMm.x - struck.segment.startMm.x;
+          const sdz = struck.segment.endMm.z - struck.segment.startMm.z;
+          if (checkArc) {
+            // Candidate 1 redirected swings stay within aimHelpArcDegrees / 2 (27°) of hero facing
+            const slen = Math.hypot(sdx, sdz);
+            const angle = Math.acos(
+              Math.max(-1, Math.min(1, (sdx * nfx + sdz * nfz) / slen)),
+            );
+            expect(angle).toBeLessThanOrEqual(halfArcRad + 0.01);
+          }
+
+          if (
+            struck.segment.startMm.x !== heroMmX ||
+            struck.segment.startMm.z !== heroMmZ
+          ) {
+            enteredFallback = true;
+          }
+
+          // Real voxels must be removed on the targeted cube
+          const stone = stones.get(carve.propId)!;
+          const before = stone.removed;
+          const cell = resolveCarvePoint(
+            carve.pointMm,
+            { x: sdx, y: struck.segment.endMm.y - struck.segment.startMm.y, z: sdz },
+            sizeMm,
+            (x, y, z) => stone.solid(x, y, z),
+          );
+          expect(cell).not.toBeNull();
+          stone.cut(cell!.x, cell!.y, cell!.z, carve.cutRadiusMm);
+          expect(stone.removed).toBeGreaterThan(before);
+        }
+      }
+      return enteredFallback;
+    };
+
+    // Review repro on full room ore seam: stays on ore-2, within reach, within 27° half-arc
+    assertFourHits(seam, 0.137, -9.229, -0.994, -0.109, "seam-repro", true);
+
+    // Room ore seam pose that enters the fallback branch on hit 2+: stays on ore-0 (never flips to ore-1),
+    // keeps both segment endpoints inside reachMetres, and carves solid voxels on every hit.
+    const usedFallback = assertFourHits(
+      seam,
+      -1.5838,
+      -9.6552,
+      0.9846,
+      -0.1748,
+      "fallback-repro",
+      false,
+    );
+    expect(usedFallback).toBe(true);
+  });
+
+  test("PR #153 review (3): two heroes striking the same corner on the same tick both remove real voxels", () => {
+    const originPillar: readonly MiningPropSpec[] = [
+      { propId: "p", material: "pillar", minMm: { x: -256, y: 550, z: -256 } },
+    ];
+    const sizeMm = { x: 512, y: 512, z: 512 };
+    const stone = new Stone();
+    const fx = Math.sin(4.091);
+    const fz = Math.cos(4.091);
+    const run = runFullSwing(createMining(originPillar), originPillar, [
+      minerAt(1, 0.707, 0.092, fx, fz, { swingPressed: true, swingId: "dual-1" }),
+      minerAt(2, 0.707, 0.092, fx, fz, { swingPressed: true, swingId: "dual-2" }),
+    ]);
+
+    const struckEvents = run.strikeTickEvents.filter((e) => e.type === "swingStruck");
+    const carveEvents = run.strikeTickEvents.filter((e) => e.type === "carve");
+    expect(struckEvents).toHaveLength(2);
+    expect(carveEvents).toHaveLength(2);
+
+    for (const carve of carveEvents) {
+      if (carve.type !== "carve") continue;
+      const struck = struckEvents.find(
+        (e) => e.type === "swingStruck" && e.swingId === carve.hitId,
+      );
+      expect(struck?.type).toBe("swingStruck");
+      if (struck?.type === "swingStruck") {
+        const before = stone.removed;
+        const cell = resolveCarvePoint(
+          carve.pointMm,
+          {
+            x: struck.segment.endMm.x - struck.segment.startMm.x,
+            y: struck.segment.endMm.y - struck.segment.startMm.y,
+            z: struck.segment.endMm.z - struck.segment.startMm.z,
+          },
+          sizeMm,
+          (x, y, z) => stone.solid(x, y, z),
+        );
+        expect(cell).not.toBeNull();
+        stone.cut(cell!.x, cell!.y, cell!.z, carve.cutRadiusMm);
+        expect(stone.removed).toBeGreaterThan(before);
+      }
+    }
   });
 });
 
